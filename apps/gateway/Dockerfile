@@ -1,0 +1,54 @@
+# syntax=docker/dockerfile:1
+# gateway 이미지. 빌드 컨텍스트는 레포 루트 (infra/compose.yaml 참고).
+# 실행은 Node 네이티브 TypeScript(타입 제거)로 하므로 gateway 번들 단계가 없다 (ADR 004).
+
+ARG NODE_VERSION=26
+ARG PNPM_VERSION=12.25.1
+
+FROM node:${NODE_VERSION}-trixie-slim AS base
+ARG PNPM_VERSION
+ENV CI=true \
+    PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH
+RUN npm install -g pnpm@${PNPM_VERSION} && npm cache clean --force
+WORKDIR /repo
+
+# 네이티브 모듈(node-pty, argon2 등) 빌드 도구 + 의존성 미리 받기
+FROM base AS fetch
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm fetch
+
+# 개발용 (compose.dev.yaml): 전체 의존성 + 소스, 소스 변경은 compose watch로 동기화
+FROM fetch AS dev
+COPY . .
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --offline --frozen-lockfile
+ENV NODE_ENV=development
+EXPOSE 8080 5173
+CMD ["pnpm", "--filter", "@desk/gateway", "dev"]
+
+FROM dev AS build
+RUN pnpm --filter @desk/web build
+
+# 운영 의존성만 설치
+FROM fetch AS prod-deps
+COPY . .
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --offline --frozen-lockfile --prod --filter "@desk/gateway..."
+
+FROM base AS runtime
+ENV NODE_ENV=production \
+    PORT=8080 \
+    CONFIG_DIR=/config \
+    DATA_DIR=/data
+COPY --from=prod-deps --chown=node:node /repo /repo
+COPY --from=build --chown=node:node /repo/apps/web/dist /repo/apps/web/dist
+RUN mkdir -p /config /data/files && chown -R node:node /config /data
+USER node
+EXPOSE 8080
+VOLUME ["/config", "/data/files"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+CMD ["node", "apps/gateway/src/main.ts"]

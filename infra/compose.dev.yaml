@@ -1,0 +1,67 @@
+# 개발용 오버라이드: gateway/web 핫리로드
+# 사용법 (infra/ 에서): docker compose -f compose.yaml -f compose.dev.yaml up --watch
+#   - web(Vite):   http://localhost:5173  (/api 는 gateway로 프록시)
+#   - gateway API: http://localhost:8080
+# 소스는 바인드 마운트 대신 compose watch로 동기화한다 (컨테이너의 node_modules와 호스트를 분리).
+services:
+  gateway:
+    image: desk-station-gateway:dev
+    build:
+      target: dev
+    command: ["pnpm", "--filter", "@desk/gateway", "dev"]
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+    develop:
+      watch:
+        - action: sync
+          path: ../apps/gateway/src
+          target: /repo/apps/gateway/src
+        - action: sync
+          path: ../packages
+          target: /repo/packages
+          ignore:
+            - "**/node_modules/**"
+        - action: sync
+          path: ../modules
+          target: /repo/modules
+          ignore:
+            - "**/node_modules/**"
+        - action: rebuild
+          path: ../pnpm-lock.yaml
+
+  web:
+    image: desk-station-gateway:dev
+    build:
+      context: ..
+      dockerfile: apps/gateway/Dockerfile
+      target: dev
+    command: ["pnpm", "--filter", "@desk/web", "dev", "--host", "0.0.0.0"]
+    environment:
+      GATEWAY_URL: http://gateway:8080
+    ports:
+      - "${WEB_DEV_PORT:-5173}:5173"
+    networks:
+      - public
+    depends_on:
+      - gateway
+    develop:
+      watch:
+        - action: sync
+          path: ../apps/web
+          target: /repo/apps/web
+          ignore:
+            - "node_modules/**"
+            - "dist/**"
+        - action: sync
+          path: ../packages
+          target: /repo/packages
+          ignore:
+            - "**/node_modules/**"
+        - action: sync
+          path: ../modules
+          target: /repo/modules
+          ignore:
+            - "**/node_modules/**"
+        - action: rebuild
+          path: ../pnpm-lock.yaml
