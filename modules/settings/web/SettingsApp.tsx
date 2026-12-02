@@ -5,6 +5,7 @@ import {
   BellIcon,
   BlocksIcon,
   LaptopIcon,
+  NetworkIcon,
   PaletteIcon,
   ScrollTextIcon,
   ShieldIcon,
@@ -14,11 +15,12 @@ import "./rjsf.css";
 import { AuditSection } from "./sections/Audit.tsx";
 import { GeneralSection } from "./sections/General.tsx";
 import { ModulesSection } from "./sections/Modules.tsx";
+import { NetworkDriveSection } from "./sections/NetworkDrive.tsx";
 import { NotificationsSection } from "./sections/Notifications.tsx";
 import { SecuritySection } from "./sections/Security.tsx";
 import { SessionsSection } from "./sections/Sessions.tsx";
 
-// 설정 앱 (T1.42): 일반, 모듈별 설정, 보안, 기기(세션), 알림, 감사 로그
+// 설정 앱 (T1.42): 일반, 모듈별 설정, 보안, 기기(세션), 네트워크 드라이브(T2.35), 알림, 감사 로그
 
 const TABS: Array<{
   id: string;
@@ -30,6 +32,12 @@ const TABS: Array<{
   { id: "modules", label: "앱 설정", icon: BlocksIcon, Section: ModulesSection },
   { id: "security", label: "보안", icon: ShieldIcon, Section: SecuritySection },
   { id: "sessions", label: "기기", icon: LaptopIcon, Section: SessionsSection },
+  {
+    id: "network-drive",
+    label: "네트워크 드라이브",
+    icon: NetworkIcon,
+    Section: NetworkDriveSection,
+  },
   { id: "notifications", label: "알림", icon: BellIcon, Section: NotificationsSection },
   { id: "audit", label: "감사 로그", icon: ScrollTextIcon, Section: AuditSection },
 ];
