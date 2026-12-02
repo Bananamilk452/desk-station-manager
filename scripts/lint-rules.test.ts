@@ -1,0 +1,111 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+// .oxlintrc.json의 no-restricted-imports가 packages/llm 밖의 LLM SDK import를 막는지 검증한다 (T0.4).
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const oxlintBin = join(repoRoot, "node_modules", "oxlint", "bin", "oxlint");
+
+const files: Record<string, string> = {
+  "packages/llm/src/ok.ts": 'import { openai } from "@ai-sdk/openai";\nexport const m = openai;\n',
+  "apps/gateway/src/bad-ai-sdk.ts":
+    'import { anthropic } from "@ai-sdk/anthropic";\nexport const m = anthropic;\n',
+  "apps/gateway/src/bad-vendor.ts": 'import OpenAI from "openai";\nexport const c = OpenAI;\n',
+  "modules/agent/server/bad-community.ts":
+    'import { createOllama } from "ollama-ai-provider";\nexport const o = createOllama;\n',
+  "apps/web/src/ok-react.ts":
+    'import { useChat } from "@ai-sdk/react";\nexport const u = useChat;\n',
+};
+
+interface Diagnostic {
+  code: string;
+  filename: string;
+}
+
+let dir = "";
+let diagnostics: Diagnostic[] = [];
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "desk-lint-"));
+  const config: Record<string, unknown> = JSON.parse(
+    readFileSync(join(repoRoot, ".oxlintrc.json"), "utf8"),
+  );
+  delete config["$schema"];
+  writeFileSync(join(dir, ".oxlintrc.json"), JSON.stringify(config));
+  for (const [rel, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), content);
+  }
+  let out = "";
+  try {
+    out = execFileSync(
+      process.execPath,
+      [oxlintBin, "--format", "json", "-c", ".oxlintrc.json", "."],
+      {
+        cwd: dir,
+        encoding: "utf8",
+      },
+    );
+  } catch (err) {
+    // 진단이 있으면 oxlint가 0이 아닌 코드로 끝나므로 stdout을 그대로 쓴다.
+    if (
+      err !== null &&
+      typeof err === "object" &&
+      "stdout" in err &&
+      typeof err.stdout === "string"
+    ) {
+      out = err.stdout;
+    }
+  }
+  const parsed: unknown = JSON.parse(out);
+  const list =
+    parsed !== null && typeof parsed === "object" && "diagnostics" in parsed
+      ? parsed.diagnostics
+      : [];
+  diagnostics = (Array.isArray(list) ? list : [])
+    .filter(isDiagnostic)
+    .filter((d) => d.code.includes("no-restricted-imports"));
+});
+
+function isDiagnostic(value: unknown): value is Diagnostic {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    "code" in value &&
+    typeof value.code === "string" &&
+    "filename" in value &&
+    typeof value.filename === "string"
+  );
+}
+
+afterAll(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
+
+const flagged = (rel: string) =>
+  diagnostics.some((d) => d.filename.replaceAll("\\", "/").endsWith(rel));
+
+describe("LLM import 제한", () => {
+  it("packages/llm 안에서는 provider import를 허용한다", () => {
+    expect(flagged("packages/llm/src/ok.ts")).toBe(false);
+  });
+
+  it("밖에서 @ai-sdk provider를 막는다", () => {
+    expect(flagged("apps/gateway/src/bad-ai-sdk.ts")).toBe(true);
+  });
+
+  it("밖에서 벤더 SDK를 막는다", () => {
+    expect(flagged("apps/gateway/src/bad-vendor.ts")).toBe(true);
+  });
+
+  it("밖에서 커뮤니티 provider를 막는다", () => {
+    expect(flagged("modules/agent/server/bad-community.ts")).toBe(true);
+  });
+
+  it("UI 훅(@ai-sdk/react)은 허용한다", () => {
+    expect(flagged("apps/web/src/ok-react.ts")).toBe(false);
+  });
+});

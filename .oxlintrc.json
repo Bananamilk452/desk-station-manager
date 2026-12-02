@@ -1,0 +1,69 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "react", "vitest"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "**/drizzle/meta/**",
+    "playwright-report/**"
+  ],
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/consistent-type-imports": "error",
+    "no-console": ["warn", { "allow": ["warn", "error"] }],
+    "react/react-in-jsx-scope": "off",
+    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "@ai-sdk/*",
+              "!@ai-sdk/react",
+              "!@ai-sdk/provider",
+              "!@ai-sdk/provider-utils",
+              "openai",
+              "openai/*",
+              "@anthropic-ai/*",
+              "@google/genai",
+              "@google/generative-ai",
+              "@google-cloud/vertexai",
+              "@mistralai/*",
+              "groq-sdk",
+              "cohere-ai",
+              "ollama",
+              "ollama/*",
+              "@aws-sdk/client-bedrock*",
+              "@openrouter/*",
+              "*-ai-provider",
+              "*-ai-provider/*"
+            ],
+            "message": "LLM provider/vendor SDK는 packages/llm 안에서만 import합니다 (SPEC 10절 6항)."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["packages/llm/**"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "e2e/**", "scripts/**", "**/cli/**"],
+      "rules": {
+        "no-console": "off"
+      }
+    }
+  ]
+}
