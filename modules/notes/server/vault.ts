@@ -27,10 +27,15 @@ export function etagOf(content: string | Buffer): string {
   return createHash("sha256").update(content).digest("hex").slice(0, 20);
 }
 
-/** 볼트 상대 경로 → 파일 볼륨 가상 경로. `..`은 normalizeVirtualPath가 거부하므로 볼트 밖으로 나갈 수 없다. */
+/**
+ * 메모 경로 → 파일 볼륨 가상 경로. `/`로 시작하면 파일 볼륨 절대 경로(볼트 밖 .md를 파일 관리자에서 열 때),
+ * 아니면 볼트 기준 상대 경로다. `..`은 normalizeVirtualPath가 거부하므로 상대 경로로 볼트 밖에 나갈 수 없고,
+ * 어느 쪽이든 최종 디스크 경로는 resolveSafePath가 파일 볼륨 하위인지 다시 검사한다.
+ */
 export function vaultVirtual(vault: string, rel: string): string {
   const v = normalizeVirtualPath(vault);
   const r = normalizeVirtualPath(rel);
+  if (rel.startsWith("/")) return r;
   if (r === "/") return v;
   return v === "/" ? r : `${v}${r}`;
 }

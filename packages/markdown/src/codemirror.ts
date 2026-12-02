@@ -8,6 +8,7 @@ import {
 } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { yamlFrontmatter } from "@codemirror/lang-yaml";
 import {
   bracketMatching,
   defaultHighlightStyle,
@@ -130,7 +131,8 @@ export function createMarkdownEditor(opts: MarkdownEditorOptions): MarkdownEdito
     closeBrackets(),
     highlightSelectionMatches(),
     EditorView.lineWrapping,
-    markdown({ base: markdownLanguage, codeLanguages: languages }),
+    // 맨 앞의 --- YAML 블록(프론트매터)을 마크다운 제목으로 오인하지 않게 한다
+    yamlFrontmatter({ content: markdown({ base: markdownLanguage, codeLanguages: languages }) }),
     syntaxHighlighting(markdownHighlight),
     syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
     autocompletion({ override: [wikilinkCompletion(opts.noteNames ?? (() => []))] }),
@@ -212,8 +214,9 @@ export function createCodeViewer(parent: HTMLElement, doc: string, filename: str
         highlightSelectionMatches(),
         keymap.of(searchKeymap),
         lang.of([]),
-        theme,
+        // 앞에 둔 확장이 우선한다
         codeTheme,
+        theme,
       ],
     }),
   });

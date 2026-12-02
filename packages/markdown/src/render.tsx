@@ -189,6 +189,7 @@ function MdImage({ src, alt }: { src: string; alt: string }) {
 }
 
 const VOID = new Set(["br", "hr", "img", "input", "col", "wbr"]);
+const TABLE_PARTS = new Set(["table", "thead", "tbody", "tfoot", "tr", "colgroup"]);
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^-/, "");
 
 function propValue(v: unknown): string | number | boolean | null {
@@ -228,7 +229,11 @@ function toReact(node: RootContent, key: number): ReactNode {
   }
   if (node.tagName === "input") props["readOnly"] = true;
   if (VOID.has(node.tagName)) return createElement(node.tagName, props);
-  return createElement(node.tagName, props, ...node.children.map(toReact));
+  // 표 요소 안의 공백 텍스트는 React가 거부한다
+  const children = TABLE_PARTS.has(node.tagName)
+    ? node.children.filter((c) => !(c.type === "text" && c.value.trim() === ""))
+    : node.children;
+  return createElement(node.tagName, props, ...children.map(toReact));
 }
 
 export function MarkdownView({

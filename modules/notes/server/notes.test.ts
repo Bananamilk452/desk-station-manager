@@ -42,6 +42,9 @@ describe("vaultVirtual", () => {
   it("볼트 밖으로 나가는 상대 경로를 거부한다", () => {
     expect(vaultVirtual("/Notes", "a/b.md")).toBe("/Notes/a/b.md");
     expect(vaultVirtual("/", "a.md")).toBe("/a.md");
+    // 절대 경로는 파일 볼륨 기준 (파일 관리자에서 볼트 밖 .md 열기)
+    expect(vaultVirtual("/Notes", "/Docs/readme.md")).toBe("/Docs/readme.md");
+    expect(vaultVirtual("/Notes", "")).toBe("/Notes");
     expect(() => vaultVirtual("/Notes", "../outside.md")).toThrow(/상위/);
     expect(() => vaultVirtual("/Notes", "a/../../outside.md")).toThrow(/상위/);
   });
@@ -95,7 +98,13 @@ describe("메모 읽기/쓰기 (T2.24, T2.29)", () => {
     ).toBe(409);
   });
 
-  it("볼트 밖, md 아닌 파일, 내부 폴더는 거부", async () => {
+  it("파일 볼륨 절대 경로로 볼트 밖 .md도 연다 (내부 폴더는 거부)", async () => {
+    const r = noteSchema.parse((await call("GET", "/note?path=/outside.md")).body);
+    expect(r.content).toBe("secret");
+    expect((await call("GET", "/note?path=/.desk/x.md")).status).toBe(403);
+  });
+
+  it("상대 경로 탈출, md 아닌 파일, 잘못된 이름은 거부", async () => {
     expect((await call("GET", "/note?path=../outside.md")).status).toBe(400);
     expect(
       (await call("GET", `/note?path=${encodeURIComponent("work/../../outside.md")}`)).status,

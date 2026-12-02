@@ -38,6 +38,10 @@
 .desk-markdown li + li {
   margin-top: 0.2em;
 }
+.desk-markdown li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -1.2em;
+}
 .desk-markdown li > input[type="checkbox"] {
   margin-right: 0.4em;
   accent-color: var(--primary);

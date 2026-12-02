@@ -143,7 +143,7 @@ export const serverModule = defineServerModule({
     // 볼트 폴더가 없으면 만든다 (첫 실행 안내용 메모 포함)
     const s = await readNotesSettings(ctx);
     const v = vaultOf(ctx);
-    const dir = await v.resolve(s.vaultPath, "/").catch(() => null);
+    const dir = await v.resolve(s.vaultPath, "").catch(() => null);
     if (dir !== null && !dir.exists) {
       await v
         .write(s.vaultPath, "시작하기.md", WELCOME, null)

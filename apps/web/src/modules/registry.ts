@@ -1,10 +1,12 @@
 import type { WebModule } from "@desk/module-sdk/web";
 import { webModule as demoClock } from "@desk/module-demo-clock/web";
 import { webModule as demoNotepad } from "@desk/module-demo-notepad/web";
+import { webModule as files } from "@desk/module-files/web";
+import { webModule as notes } from "@desk/module-notes/web";
 import { webModule as settings } from "@desk/module-settings/web";
 
 // 웹 쪽 모듈 레지스트리 (T1.35). 앱 코드는 app.entry로 창을 열 때 처음 로드한다 (React.lazy, T1.48).
 // 서버의 GET /api/modules 목록과 합쳐서, 양쪽에 다 있는 모듈만 런처에 보인다.
-export const webModules: WebModule[] = [settings, demoClock, demoNotepad];
+export const webModules: WebModule[] = [files, notes, settings, demoClock, demoNotepad];
 
 export const webModuleMap = new Map(webModules.map((m) => [m.manifest.id, m]));
