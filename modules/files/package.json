@@ -1,0 +1,38 @@
+{
+  "name": "@desk/module-files",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./manifest": "./manifest.ts",
+    "./server": "./server/index.ts",
+    "./web": "./web/index.ts",
+    "./safe-path": "./server/safe-path.ts",
+    "./fs-utils": "./server/fs-utils.ts",
+    "./shared/*": "./shared/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@desk/module-sdk": "workspace:*",
+    "@desk/shared": "workspace:*",
+    "@hono/zod-validator": "0.9.1",
+    "archiver": "8.0.0",
+    "chokidar": "6.0.0",
+    "hono": "4.13.23",
+    "sharp": "0.35.6",
+    "yauzl": "3.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/archiver": "8.0.0",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/yauzl": "3.4.0",
+    "react": "19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

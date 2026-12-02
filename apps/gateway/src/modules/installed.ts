@@ -1,7 +1,8 @@
 import type { ServerModule } from "@desk/module-sdk/server";
 import { serverModule as demoClock } from "@desk/module-demo-clock/server";
 import { serverModule as demoNotepad } from "@desk/module-demo-notepad/server";
+import { serverModule as files } from "@desk/module-files/server";
 import { serverModule as settings } from "@desk/module-settings/server";
 
 /** gateway에 설치된 모듈. 웹 쪽 목록은 apps/web/src/modules/registry.ts */
-export const installedModules: ServerModule[] = [settings, demoClock, demoNotepad];
+export const installedModules: ServerModule[] = [settings, files, demoClock, demoNotepad];
