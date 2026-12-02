@@ -50,6 +50,6 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("secret store + system keys", (
 
   it("다른 마스터 키로는 읽을 수 없다", async () => {
     const other = createSecretStore(tdb.db, await createSecretBox(new Uint8Array(randomBytes(32))));
-    await expect(other.get(SESSION_KEY_NAME)).rejects.toThrow();
+    await expect(other.get(SESSION_KEY_NAME)).rejects.toThrow(/복호화/);
   });
 });

@@ -1,5 +1,5 @@
 import { pino, type DestinationStream, type Logger } from "pino";
-import { redactDeep } from "./core/redact.ts";
+import { isRecord, redactDeep, scrubString } from "./core/redact.ts";
 
 // pino의 경로 기반 redact는 알려진 위치를 빠르게 가리고, formatters.log의 redactDeep이
 // 이름이 민감한 키와 등록된 시크릿 원문을 전부 가린다 (T1.5).
@@ -28,16 +28,17 @@ export function createLogger(
     formatters: {
       log: (object: Record<string, unknown>) => {
         const out = redactDeep(object);
-        return out !== null && typeof out === "object" && !Array.isArray(out)
-          ? (out as Record<string, unknown>)
-          : {};
+        return isRecord(out) ? out : {};
       },
     },
     hooks: {
       // 메시지 문자열 안의 등록된 시크릿도 가린다.
       logMethod(this: Logger, args: Parameters<Logger["info"]>, method: Logger["info"]) {
-        const mapped = args.map((a) => (typeof a === "string" ? redactDeep(a) : a));
-        return method.apply(this, mapped as Parameters<Logger["info"]>);
+        for (let i = 0; i < args.length; i++) {
+          const a = args[i];
+          if (typeof a === "string") args[i] = scrubString(a);
+        }
+        return method.apply(this, args);
       },
     },
     ...(pretty && destination === undefined

@@ -15,6 +15,15 @@ afterEach(() => {
 
 const missingSecret = () => join(dir, "no-such-secret");
 
+function captureError(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (err) {
+    return err;
+  }
+  return undefined;
+}
+
 describe("parseMasterKey", () => {
   it("base64와 hex를 받는다", () => {
     const raw = randomBytes(32);
@@ -25,14 +34,10 @@ describe("parseMasterKey", () => {
 
   it("길이가 틀리면 거부하고 에러 메시지에 값을 넣지 않는다", () => {
     const short = randomBytes(16).toString("base64");
-    try {
-      parseMasterKey(short, "MASTER_KEY");
-      expect.unreachable();
-    } catch (err) {
-      expect(err).toBeInstanceOf(MasterKeyError);
-      expect(String(err)).toContain("MASTER_KEY");
-      expect(String(err)).not.toContain(short);
-    }
+    const err = captureError(() => parseMasterKey(short, "MASTER_KEY"));
+    expect(err).toBeInstanceOf(MasterKeyError);
+    expect(String(err)).toContain("MASTER_KEY");
+    expect(String(err)).not.toContain(short);
   });
 
   it("형식이 틀리면 거부한다", () => {
@@ -71,9 +76,8 @@ describe("loadMasterKey", () => {
     expect(first.source).toBe("generated");
     const path = join(configDir, "master.key");
     expect(readFileSync(path, "utf8").trim()).toBe(Buffer.from(first.key).toString("base64"));
-    if (process.platform !== "win32") {
-      expect(statSync(path).mode & 0o777).toBe(0o600);
-    }
+    const mode = process.platform === "win32" ? 0o600 : statSync(path).mode & 0o777;
+    expect(mode).toBe(0o600);
 
     const second = loadMasterKey({ configDir });
     expect(second.source).toBe("config-file");

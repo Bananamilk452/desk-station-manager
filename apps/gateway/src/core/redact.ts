@@ -19,6 +19,10 @@ export function clearRegisteredSecrets(): void {
   knownSecrets.clear();
 }
 
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 export function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEY.test(key);
 }
@@ -55,7 +59,8 @@ export function redactDeep(value: unknown, depth = 0, seen = new WeakSet<object>
 
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
-    out[k] = isSensitiveKey(k) && v !== undefined && v !== null ? REDACTED : redactDeep(v, depth + 1, seen);
+    out[k] =
+      isSensitiveKey(k) && v !== undefined && v !== null ? REDACTED : redactDeep(v, depth + 1, seen);
   }
   return out;
 }

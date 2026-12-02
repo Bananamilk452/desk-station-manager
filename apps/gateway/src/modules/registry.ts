@@ -1,0 +1,151 @@
+import {
+  serializeManifest,
+  type HealthStatus,
+  type ModuleManifest,
+  type SerializedModule,
+} from "@desk/module-sdk";
+import type {
+  AgentToolDef,
+  ModuleContext,
+  ModuleFetch,
+  SearchSourceDef,
+  ServerModule,
+} from "@desk/module-sdk/server";
+import type { AuditService } from "../core/audit.ts";
+import type { SettingsService } from "../core/settings.ts";
+import type { Logger } from "../logger.ts";
+import type { NotificationService } from "../notifications/service.ts";
+
+// 모듈 로더 (T1.33). 시작할 때 매니페스트를 검증하고 라우트/설정/검색 소스/알림 카테고리/에이전트 도구를 등록한다.
+
+export interface LoadedModule {
+  manifest: ModuleManifest;
+  server: ServerModule | null;
+  ctx: ModuleContext;
+  fetch: ModuleFetch | null;
+  /** gateway 내장 모듈 (앱 런처에 나오지 않음) */
+  builtin: boolean;
+}
+
+export interface ModuleRegistry {
+  list: () => LoadedModule[];
+  get: (id: string) => LoadedModule | undefined;
+  serialized: () => SerializedModule[];
+  health: () => Promise<Record<string, HealthStatus>>;
+  searchSources: () => Array<SearchSourceDef & { moduleId: string }>;
+  agentTools: () => Array<AgentToolDef & { moduleId: string }>;
+  init: () => Promise<void>;
+}
+
+export interface LoadModulesDeps {
+  builtin: ModuleManifest[];
+  modules: ServerModule[];
+  settings: SettingsService;
+  notifications: NotificationService;
+  audit: AuditService;
+  logger: Logger;
+}
+
+export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
+  const loaded = new Map<string, LoadedModule>();
+  const sources: Array<SearchSourceDef & { moduleId: string }> = [];
+  const tools: Array<AgentToolDef & { moduleId: string }> = [];
+
+  const makeCtx = (manifest: ModuleManifest): ModuleContext => {
+    const logger = deps.logger.child({ module: manifest.id });
+    return {
+      moduleId: manifest.id,
+      logger: {
+        debug: (o, m) => logger.debug(o, m),
+        info: (o, m) => logger.info(o, m),
+        warn: (o, m) => logger.warn(o, m),
+        error: (o, m) => logger.error(o, m),
+      },
+      notify: async (input) => {
+        await deps.notifications.notify(input);
+      },
+      getSettings: () =>
+        manifest.settings?.scope === "system" ? deps.settings.getValues(manifest.id) : Promise.resolve({}),
+      getSecret: (field) => deps.settings.getSecret(manifest.id, field),
+      audit: (e) =>
+        deps.audit.record({
+          action: `${manifest.id}.${e.action}`,
+          ...(e.target === undefined ? {} : { target: e.target }),
+          ...(e.success === undefined ? {} : { success: e.success }),
+          ...(e.meta === undefined ? {} : { meta: e.meta }),
+        }),
+    };
+  };
+
+  const add = (manifest: ModuleManifest, server: ServerModule | null, builtin: boolean) => {
+    if (loaded.has(manifest.id)) throw new Error(`모듈 id 중복: ${manifest.id}`);
+    const ctx = makeCtx(manifest);
+    if (manifest.settings !== undefined) {
+      deps.settings.register({
+        moduleId: manifest.id,
+        def: manifest.settings,
+        ...(server?.onSettingsChange === undefined
+          ? {}
+          : { onChange: (v: Record<string, unknown>) => server.onSettingsChange?.(v, ctx) ?? Promise.resolve() }),
+      });
+    }
+    for (const n of manifest.notifications ?? []) {
+      deps.notifications.registerCategory({ ...n, moduleId: manifest.id, moduleName: manifest.name });
+    }
+    const fetch = server?.routes?.(ctx) ?? null;
+    for (const s of server?.searchSources?.(ctx) ?? []) sources.push({ ...s, moduleId: manifest.id });
+    for (const t of server?.agentTools?.(ctx) ?? []) tools.push({ ...t, moduleId: manifest.id });
+    loaded.set(manifest.id, { manifest, server, ctx, fetch, builtin });
+  };
+
+  for (const m of deps.builtin) add(m, null, true);
+  for (const s of deps.modules) add(s.manifest, s, false);
+
+  return {
+    list: () => [...loaded.values()],
+    get: (id) => loaded.get(id),
+    serialized: () => [...loaded.values()].filter((m) => !m.builtin).map((m) => serializeManifest(m.manifest)),
+    health: async () => {
+      const out: Record<string, HealthStatus> = {};
+      await Promise.all(
+        [...loaded.values()].map(async (m) => {
+          if (m.server?.health === undefined) return;
+          try {
+            out[m.manifest.id] = await withTimeout(m.server.health(m.ctx), 3000);
+          } catch (err) {
+            out[m.manifest.id] = { status: "down", message: err instanceof Error ? err.message : "health check failed" };
+          }
+        }),
+      );
+      return out;
+    },
+    searchSources: () => sources,
+    agentTools: () => tools,
+    init: async () => {
+      for (const m of loaded.values()) {
+        if (m.server?.init === undefined) continue;
+        try {
+          await m.server.init(m.ctx);
+        } catch (err) {
+          deps.logger.error({ err, module: m.manifest.id }, "module init failed");
+        }
+      }
+    },
+  };
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("timeout")), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(t);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
+}

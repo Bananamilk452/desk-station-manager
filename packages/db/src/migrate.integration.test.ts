@@ -48,6 +48,6 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("postgres migrations", () => {
     await handle.db.insert(schema.owner).values({ id: 1, webauthnUserId: "u" });
     await expect(
       handle.db.insert(schema.owner).values({ id: 2, webauthnUserId: "u2" }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/owner_single_row|Failed query/);
   });
 });

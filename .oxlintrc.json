@@ -64,6 +64,13 @@
       "rules": {
         "no-console": "off"
       }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/src/test/**", "e2e/**"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/no-unnecessary-type-parameters": "off"
+      }
     }
   ]
 }

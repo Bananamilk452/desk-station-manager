@@ -1,4 +1,4 @@
-import sodium from "libsodium-wrappers";
+import sodium, { from_string, ready, to_string } from "libsodium-wrappers";
 
 // 시크릿 암호화 (ADR 005): libsodium XChaCha20-Poly1305 IETF AEAD.
 // 저장 형식: "v1." + base64url(nonce(24) || ciphertext+tag)
@@ -17,7 +17,7 @@ export interface SecretBox {
 }
 
 export async function createSecretBox(masterKey: Uint8Array): Promise<SecretBox> {
-  await sodium.ready;
+  await ready;
   if (masterKey.length !== sodium.crypto_aead_xchacha20poly1305_ietf_KEYBYTES) {
     throw new Error("마스터 키 길이가 올바르지 않습니다");
   }
@@ -25,11 +25,11 @@ export async function createSecretBox(masterKey: Uint8Array): Promise<SecretBox>
   const nonceBytes = sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES;
 
   const encrypt = (plaintext: string | Uint8Array, aad: string): string => {
-    const message = typeof plaintext === "string" ? sodium.from_string(plaintext) : plaintext;
+    const message = typeof plaintext === "string" ? from_string(plaintext) : plaintext;
     const nonce = sodium.randombytes_buf(nonceBytes);
     const ct = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
       message,
-      sodium.from_string(aad),
+      from_string(aad),
       null,
       nonce,
       key,
@@ -51,7 +51,7 @@ export async function createSecretBox(masterKey: Uint8Array): Promise<SecretBox>
       return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
         null,
         raw.subarray(nonceBytes),
-        sodium.from_string(aad),
+        from_string(aad),
         raw.subarray(0, nonceBytes),
         key,
       );
@@ -64,6 +64,6 @@ export async function createSecretBox(masterKey: Uint8Array): Promise<SecretBox>
   return {
     encrypt,
     decrypt,
-    decryptString: (payload, aad) => sodium.to_string(decrypt(payload, aad)),
+    decryptString: (payload, aad) => to_string(decrypt(payload, aad)),
   };
 }

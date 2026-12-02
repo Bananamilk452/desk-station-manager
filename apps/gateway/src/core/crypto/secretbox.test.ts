@@ -36,12 +36,14 @@ describe("secretbox", () => {
     const raw = Buffer.from(ct.slice(3), "base64url");
     raw[raw.length - 1] = (raw[raw.length - 1] ?? 0) ^ 1;
     const tampered = `v1.${raw.toString("base64url")}`;
-    expect(() => box.decrypt(tampered, "a")).toThrow(DecryptError);
+    let message = "";
     try {
       box.decrypt(tampered, "a");
     } catch (err) {
-      expect(String(err)).not.toContain("top-secret");
+      message = String(err);
     }
+    expect(message).toContain("DecryptError");
+    expect(message).not.toContain("top-secret");
   });
 
   it("형식이 틀리면 거부한다", async () => {
@@ -52,7 +54,7 @@ describe("secretbox", () => {
   });
 
   it("32바이트가 아닌 키를 거부한다", async () => {
-    await expect(createSecretBox(new Uint8Array(16))).rejects.toThrow();
+    await expect(createSecretBox(new Uint8Array(16))).rejects.toThrow(/길이/);
   });
 
   it("바이너리 평문도 다룬다", async () => {

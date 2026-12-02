@@ -10,7 +10,10 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@desk/module-demo-clock": "workspace:*",
+    "@desk/module-demo-notepad": "workspace:*",
     "@desk/module-sdk": "workspace:*",
+    "@desk/module-settings": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/ui": "workspace:*",
     "@rjsf/core": "6.11.0",
@@ -22,6 +25,7 @@
     "radix-ui": "1.8.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "zod": "4.6.7",
     "zustand": "5.1.0"
   },
   "devDependencies": {

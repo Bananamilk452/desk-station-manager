@@ -215,9 +215,18 @@ importers:
       '@desk/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@desk/module-demo-clock':
+        specifier: workspace:*
+        version: link:../../modules/demo-clock
+      '@desk/module-demo-notepad':
+        specifier: workspace:*
+        version: link:../../modules/demo-notepad
       '@desk/module-sdk':
         specifier: workspace:*
         version: link:../../packages/module-sdk
+      '@desk/module-settings':
+        specifier: workspace:*
+        version: link:../../modules/settings
       '@desk/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -261,9 +270,18 @@ importers:
 
   apps/web:
     dependencies:
+      '@desk/module-demo-clock':
+        specifier: workspace:*
+        version: link:../../modules/demo-clock
+      '@desk/module-demo-notepad':
+        specifier: workspace:*
+        version: link:../../modules/demo-notepad
       '@desk/module-sdk':
         specifier: workspace:*
         version: link:../../packages/module-sdk
+      '@desk/module-settings':
+        specifier: workspace:*
+        version: link:../../modules/settings
       '@desk/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -297,6 +315,9 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
       zustand:
         specifier: 5.1.0
         version: 5.1.0(@types/react@19.3.3)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
@@ -326,6 +347,75 @@ importers:
         specifier: 8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
+  modules/demo-clock:
+    dependencies:
+      '@desk/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@desk/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@desk/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      hono:
+        specifier: 4.13.23
+        version: 4.13.23
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+
+  modules/demo-notepad:
+    dependencies:
+      '@desk/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@desk/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@desk/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+
+  modules/settings:
+    dependencies:
+      '@desk/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@desk/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@desk/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+
   packages/db:
     dependencies:
       drizzle-orm:
@@ -346,19 +436,16 @@ importers:
 
   packages/module-sdk:
     dependencies:
+      '@desk/shared':
+        specifier: workspace:*
+        version: link:../shared
       zod:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@types/json-schema':
-        specifier: 7.0.15
-        version: 7.0.15
       '@types/react':
         specifier: 19.3.3
         version: 19.3.3
-      hono:
-        specifier: 4.13.23
-        version: 4.13.23
       react:
         specifier: 19.3.1
         version: 19.3.1
