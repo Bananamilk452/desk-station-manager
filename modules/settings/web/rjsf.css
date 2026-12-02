@@ -1,0 +1,76 @@
+/* rjsf 기본 마크업을 shadcn 토큰(사쿠라 테마)에 맞춘다 */
+.desk-rjsf fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.desk-rjsf legend {
+  display: none;
+}
+.desk-rjsf .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.desk-rjsf label.control-label,
+.desk-rjsf .form-group > label {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.desk-rjsf input[type="text"],
+.desk-rjsf input[type="number"],
+.desk-rjsf input[type="password"],
+.desk-rjsf input[type="email"],
+.desk-rjsf input[type="url"],
+.desk-rjsf select,
+.desk-rjsf textarea {
+  height: 2rem;
+  border-radius: calc(var(--radius) * 0.8);
+  border: 1px solid var(--input);
+  background: transparent;
+  padding: 0 0.625rem;
+  font-size: 0.875rem;
+  color: var(--foreground);
+}
+.desk-rjsf textarea {
+  height: auto;
+  min-height: 4rem;
+  padding: 0.5rem 0.625rem;
+}
+.desk-rjsf input:focus-visible,
+.desk-rjsf select:focus-visible,
+.desk-rjsf textarea:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 50%, transparent);
+  border-color: var(--ring);
+}
+.desk-rjsf .checkbox label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+.desk-rjsf input[type="checkbox"] {
+  accent-color: var(--primary);
+  width: 1rem;
+  height: 1rem;
+}
+.desk-rjsf .field-description,
+.desk-rjsf .help-block {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  margin: 0;
+}
+.desk-rjsf .error-detail,
+.desk-rjsf .text-danger {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--destructive);
+}
+.desk-rjsf .panel.errors {
+  display: none;
+}

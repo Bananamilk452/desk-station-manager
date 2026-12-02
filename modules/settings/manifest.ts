@@ -9,7 +9,17 @@ export const manifest = defineModule({
   description: "모듈 설정, 보안, 세션, 알림, 감사 로그",
   app: { defaultSize: { w: 860, h: 600 }, minSize: { w: 560, h: 400 }, singleton: true },
   actions: [
-    { id: "settings.security", title: "보안 설정 열기", keywords: ["passkey", "password", "패스키"], run: { type: "open-app", appId: "settings", params: { tab: "security" } } },
-    { id: "settings.notifications", title: "알림 설정 열기", keywords: ["push", "푸시"], run: { type: "open-app", appId: "settings", params: { tab: "notifications" } } },
+    {
+      id: "settings.security",
+      title: "보안 설정 열기",
+      keywords: ["passkey", "password", "패스키"],
+      run: { type: "open-app", appId: "settings", params: { tab: "security" } },
+    },
+    {
+      id: "settings.notifications",
+      title: "알림 설정 열기",
+      keywords: ["push", "푸시"],
+      run: { type: "open-app", appId: "settings", params: { tab: "notifications" } },
+    },
   ],
 });
