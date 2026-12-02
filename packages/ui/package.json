@@ -15,5 +15,8 @@
   },
   "peerDependencies": {
     "react": "^19.0.0"
+  },
+  "dependencies": {
+    "radix-ui": "1.8.1"
   }
 }
