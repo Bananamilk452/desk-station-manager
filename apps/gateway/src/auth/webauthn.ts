@@ -76,7 +76,8 @@ export class ChallengeStore {
     if (handle === undefined) return null;
     const item = this.#items.get(handle);
     this.#items.delete(handle);
-    if (item === undefined || item.purpose !== purpose || item.expiresAt <= this.#now()) return null;
+    if (item === undefined || item.purpose !== purpose || item.expiresAt <= this.#now())
+      return null;
     return item;
   }
 

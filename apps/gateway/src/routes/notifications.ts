@@ -25,10 +25,14 @@ export function notificationRoutes(core: Core) {
         return streamSSE(c, async (stream) => {
           const queue: BusEvent[] = [];
           let wake: (() => void) | null = null;
-          const connId = core.bus.connect(session.id, (e) => {
-            queue.push(e);
-            wake?.();
-          }, c.req.query("active") !== "0");
+          const connId = core.bus.connect(
+            session.id,
+            (e) => {
+              queue.push(e);
+              wake?.();
+            },
+            c.req.query("active") !== "0",
+          );
           const state = { closed: false };
           stream.onAbort(() => {
             state.closed = true;
@@ -56,11 +60,15 @@ export function notificationRoutes(core: Core) {
           core.bus.disconnect(connId);
         });
       })
-      .post("/presence", validate("json", z.object({ connectionId: z.string().max(64), active: z.boolean() })), (c) => {
-        const session = requireSession(c);
-        const body = c.req.valid("json");
-        return c.json({ ok: core.bus.setActive(body.connectionId, session.id, body.active) });
-      })
+      .post(
+        "/presence",
+        validate("json", z.object({ connectionId: z.string().max(64), active: z.boolean() })),
+        (c) => {
+          const session = requireSession(c);
+          const body = c.req.valid("json");
+          return c.json({ ok: core.bus.setActive(body.connectionId, session.id, body.active) });
+        },
+      )
 
       // 알림 센터 (T1.54)
       .get(
@@ -100,11 +108,19 @@ export function notificationRoutes(core: Core) {
       })
       .post(
         "/:id/actions/:actionId",
-        validate("param", idParam.extend({ actionId: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/) })),
+        validate(
+          "param",
+          idParam.extend({ actionId: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/) }),
+        ),
         async (c) => {
           const { id, actionId } = c.req.valid("param");
           await core.notifications.runAction(id, actionId);
-          await core.audit.record({ action: "notifications.action", target: `${id}:${actionId}`, req: c.var.req, sessionId: c.var.session?.id ?? null });
+          await core.audit.record({
+            action: "notifications.action",
+            target: `${id}:${actionId}`,
+            req: c.var.req,
+            sessionId: c.var.session?.id ?? null,
+          });
           return c.json({ ok: true });
         },
       )
@@ -127,21 +143,25 @@ export function notificationRoutes(core: Core) {
       )
 
       // 테스트 알림 (T1.59)
-      .post("/test", validate("json", z.object({ channel: z.enum(["toast", "push", "both"]).default("both") })), async (c) => {
-        const { channel } = c.req.valid("json");
-        const result = await core.notifications.notify(
-          {
-            category: "notifications.test",
-            title: "테스트 알림",
-            body: `채널: ${channel} · ${new Date().toLocaleTimeString("ko-KR")}`,
-            severity: "success",
-            link: "/app/settings?tab=notifications",
-            actions: [{ id: "ok", title: "확인" }],
-          },
-          { channel },
-        );
-        return c.json(result);
-      })
+      .post(
+        "/test",
+        validate("json", z.object({ channel: z.enum(["toast", "push", "both"]).default("both") })),
+        async (c) => {
+          const { channel } = c.req.valid("json");
+          const result = await core.notifications.notify(
+            {
+              category: "notifications.test",
+              title: "테스트 알림",
+              body: `채널: ${channel} · ${new Date().toLocaleTimeString("ko-KR")}`,
+              severity: "success",
+              link: "/app/settings?tab=notifications",
+              actions: [{ id: "ok", title: "확인" }],
+            },
+            { channel },
+          );
+          return c.json(result);
+        },
+      )
 
       // Web Push 구독 (T1.56)
       .get("/push/subscriptions", async (c) => {
@@ -164,7 +184,10 @@ export function notificationRoutes(core: Core) {
         validate(
           "json",
           z.object({
-            endpoint: z.string().max(2048).refine(isValidPushEndpoint, "지원하지 않는 Push 엔드포인트입니다"),
+            endpoint: z
+              .string()
+              .max(2048)
+              .refine(isValidPushEndpoint, "지원하지 않는 Push 엔드포인트입니다"),
             keys: z.object({
               p256dh: z.string().regex(/^[A-Za-z0-9_-]{40,200}={0,2}$/),
               auth: z.string().regex(/^[A-Za-z0-9_-]{8,64}={0,2}$/),
@@ -188,14 +211,25 @@ export function notificationRoutes(core: Core) {
             .values(values)
             .onConflictDoUpdate({ target: schema.pushSubscriptions.endpoint, set: values })
             .returning({ id: schema.pushSubscriptions.id });
-          await core.audit.record({ action: "notifications.push.subscribe", req: c.var.req, sessionId: session.id, target: new URL(body.endpoint).host });
+          await core.audit.record({
+            action: "notifications.push.subscribe",
+            req: c.var.req,
+            sessionId: session.id,
+            target: new URL(body.endpoint).host,
+          });
           return c.json({ id: row?.id ?? null });
         },
       )
-      .post("/push/unsubscribe", validate("json", z.object({ endpoint: z.string().max(2048) })), async (c) => {
-        await core.db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.endpoint, c.req.valid("json").endpoint));
-        return c.json({ ok: true });
-      })
+      .post(
+        "/push/unsubscribe",
+        validate("json", z.object({ endpoint: z.string().max(2048) })),
+        async (c) => {
+          await core.db
+            .delete(schema.pushSubscriptions)
+            .where(eq(schema.pushSubscriptions.endpoint, c.req.valid("json").endpoint));
+          return c.json({ ok: true });
+        },
+      )
       .delete("/push/subscriptions/:id", validate("param", idParam), async (c) => {
         const res = await core.db
           .delete(schema.pushSubscriptions)

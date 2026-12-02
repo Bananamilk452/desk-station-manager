@@ -74,7 +74,9 @@ describe("서명 값", () => {
   it("변조를 거부한다", () => {
     const t = signValue(key, "setup", { a: 1 }, 1000, 0);
     const [body, mac] = t.split(".");
-    const forged = Buffer.from(JSON.stringify({ a: 2, p: "setup", exp: 9e15 })).toString("base64url");
+    const forged = Buffer.from(JSON.stringify({ a: 2, p: "setup", exp: 9e15 })).toString(
+      "base64url",
+    );
     expect(verifySignedValue(key, "setup", `${forged}.${mac}`, 0)).toBeNull();
     expect(verifySignedValue(key, "setup", `${body}.x${mac}`, 0)).toBeNull();
     expect(verifySignedValue(key, "setup", "garbage", 0)).toBeNull();

@@ -26,6 +26,8 @@ describe("gateway 자체 TLS (T1.28)", () => {
   });
 
   it("파일이 없으면 경로만 담아 실패한다", () => {
-    expect(() => tlsServerOptions({ TLS_CERT: join(dir, "nope.pem"), TLS_KEY: join(dir, "k.pem") })).toThrow(/TLS_CERT.*nope\.pem/);
+    expect(() =>
+      tlsServerOptions({ TLS_CERT: join(dir, "nope.pem"), TLS_KEY: join(dir, "k.pem") }),
+    ).toThrow(/TLS_CERT.*nope\.pem/);
   });
 });

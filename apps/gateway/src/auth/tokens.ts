@@ -39,8 +39,16 @@ export function normalizeRecoveryCode(input: string): string {
  * 서명된 단기 값 (설정 마법사 진행, 패스워드+패스키 2단계 로그인 등).
  * 형식: base64url(json).hmac — 서버 메모리 상태 없이 쿠키에 담는다.
  */
-export function signValue(key: Buffer, purpose: string, payload: Record<string, unknown>, ttlMs: number, now = Date.now()): string {
-  const body = Buffer.from(JSON.stringify({ ...payload, p: purpose, exp: now + ttlMs })).toString("base64url");
+export function signValue(
+  key: Buffer,
+  purpose: string,
+  payload: Record<string, unknown>,
+  ttlMs: number,
+  now = Date.now(),
+): string {
+  const body = Buffer.from(JSON.stringify({ ...payload, p: purpose, exp: now + ttlMs })).toString(
+    "base64url",
+  );
   return `${body}.${hmac(key, `${purpose}.${body}`)}`;
 }
 

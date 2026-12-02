@@ -32,7 +32,9 @@ interface Entry {
   windowCount: number;
 }
 
-export type LimitDecision = { allowed: true } | { allowed: false; retryAfterMs: number; reason: "locked" | "rate" };
+export type LimitDecision =
+  | { allowed: true }
+  | { allowed: false; retryAfterMs: number; reason: "locked" | "rate" };
 
 export class LoginLimiter {
   readonly #entries = new Map<string, Entry>();
@@ -65,7 +67,8 @@ export class LoginLimiter {
       const e = this.#get(key);
       if (e.lockedUntil > now) {
         const retry = e.lockedUntil - now;
-        if (worst.allowed || retry > worst.retryAfterMs) worst = { allowed: false, retryAfterMs: retry, reason: "locked" };
+        if (worst.allowed || retry > worst.retryAfterMs)
+          worst = { allowed: false, retryAfterMs: retry, reason: "locked" };
         continue;
       }
       if (now - e.windowStart >= this.#policy.windowMs) {
@@ -74,7 +77,8 @@ export class LoginLimiter {
       }
       if (e.windowCount >= this.#policy.maxAttemptsPerWindow) {
         const retry = e.windowStart + this.#policy.windowMs - now;
-        if (worst.allowed || retry > worst.retryAfterMs) worst = { allowed: false, retryAfterMs: retry, reason: "rate" };
+        if (worst.allowed || retry > worst.retryAfterMs)
+          worst = { allowed: false, retryAfterMs: retry, reason: "rate" };
       }
     }
     if (worst.allowed) {

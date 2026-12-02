@@ -26,7 +26,10 @@ export interface PushSender {
 }
 
 /** web-push 구현. 410/404는 예외 대신 상태 코드로 돌려준다. */
-export function createWebPushSender(vapid: { publicKey: string; privateKey: string }, subject: string): PushSender {
+export function createWebPushSender(
+  vapid: { publicKey: string; privateKey: string },
+  subject: string,
+): PushSender {
   return {
     send: async (sub, payload, opts) => {
       try {
@@ -51,22 +54,35 @@ export interface RegisteredCategory extends NotificationCategoryDef {
   moduleName: string;
 }
 
-export type NotifyResult = { id: string; collapsed: boolean } | { skipped: "disabled" | "rate_limited" };
+export type NotifyResult =
+  | { id: string; collapsed: boolean }
+  | { skipped: "disabled" | "rate_limited" };
 
 export interface NotificationService {
   registerCategory: (c: RegisteredCategory) => void;
   categories: () => RegisteredCategory[];
   notify: (input: NotifyInput, opts?: { channel?: NotificationChannel }) => Promise<NotifyResult>;
   /** 작업 큐 워커가 호출 */
-  deliver: (id: string, channel?: NotificationChannel) => Promise<{ toast: boolean; push: boolean; pushSent: number; pushRemoved: number }>;
-  list: (q: { unreadOnly: boolean; category?: string; cursor?: string; limit: number }) => Promise<{ items: NotificationItem[]; unreadCount: number; nextCursor: string | null }>;
+  deliver: (
+    id: string,
+    channel?: NotificationChannel,
+  ) => Promise<{ toast: boolean; push: boolean; pushSent: number; pushRemoved: number }>;
+  list: (q: {
+    unreadOnly: boolean;
+    category?: string;
+    cursor?: string;
+    limit: number;
+  }) => Promise<{ items: NotificationItem[]; unreadCount: number; nextCursor: string | null }>;
   markRead: (id: string) => Promise<boolean>;
   markAllRead: () => Promise<number>;
   remove: (id: string) => Promise<boolean>;
   removeRead: () => Promise<number>;
   getPrefs: (alwaysBoth: boolean) => Promise<NotificationPrefs>;
   setPref: (category: string, enabled: boolean, channel: NotificationChannel) => Promise<void>;
-  registerActionHandler: (category: string, fn: (notificationId: string, actionId: string) => Promise<void>) => void;
+  registerActionHandler: (
+    category: string,
+    fn: (notificationId: string, actionId: string) => Promise<void>,
+  ) => void;
   runAction: (id: string, actionId: string) => Promise<void>;
 }
 
@@ -81,7 +97,10 @@ export interface NotificationServiceDeps {
 }
 
 export function toItem(r: typeof schema.notifications.$inferSelect): NotificationItem {
-  const severity = r.severity === "success" || r.severity === "warning" || r.severity === "error" ? r.severity : "info";
+  const severity =
+    r.severity === "success" || r.severity === "warning" || r.severity === "error"
+      ? r.severity
+      : "info";
   return {
     id: r.id,
     category: r.category,
@@ -106,8 +125,11 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
 
   const prefOf = async (category: string) => {
     const def = categories.get(category);
-    if (def === undefined) throw new AppError(ErrorCode.NotFound, `알 수 없는 알림 카테고리: ${category}`);
-    const row = await db.query.notificationPrefs.findFirst({ where: eq(schema.notificationPrefs.category, category) });
+    if (def === undefined)
+      throw new AppError(ErrorCode.NotFound, `알 수 없는 알림 카테고리: ${category}`);
+    const row = await db.query.notificationPrefs.findFirst({
+      where: eq(schema.notificationPrefs.category, category),
+    });
     const channel = toChannel(row?.channel, def.defaultChannel);
     return { def, enabled: row?.enabled ?? def.defaultEnabled, channel };
   };
@@ -144,7 +166,10 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
         values.tag === null
           ? undefined
           : await db.query.notifications.findFirst({
-              where: and(eq(schema.notifications.tag, values.tag), isNull(schema.notifications.readAt)),
+              where: and(
+                eq(schema.notifications.tag, values.tag),
+                isNull(schema.notifications.readAt),
+              ),
             });
       if (existing !== undefined) {
         await db
@@ -154,20 +179,34 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
         id = existing.id;
         collapsed = true;
       } else {
-        const [row] = await db.insert(schema.notifications).values(values).returning({ id: schema.notifications.id });
+        const [row] = await db
+          .insert(schema.notifications)
+          .values(values)
+          .returning({ id: schema.notifications.id });
         if (row === undefined) throw new Error("notification insert failed");
         id = row.id;
       }
 
-      await deps.jobs.enqueue(DELIVER_JOB, { id, ...(opts.channel === undefined ? {} : { channel: opts.channel }) });
+      await deps.jobs.enqueue(DELIVER_JOB, {
+        id,
+        ...(opts.channel === undefined ? {} : { channel: opts.channel }),
+      });
       return { id, collapsed };
     },
 
     deliver: async (id, channelOverride) => {
-      const row = await db.query.notifications.findFirst({ where: eq(schema.notifications.id, id) });
+      const row = await db.query.notifications.findFirst({
+        where: eq(schema.notifications.id, id),
+      });
       if (row === undefined) return { toast: false, push: false, pushSent: 0, pushRemoved: 0 };
-      const channel = channelOverride ?? (categories.has(row.category) ? (await prefOf(row.category)).channel : "auto");
-      const plan = planDelivery(channel, channelOverride === undefined && (await deps.alwaysBoth()), bus.hasActiveClient());
+      const channel =
+        channelOverride ??
+        (categories.has(row.category) ? (await prefOf(row.category)).channel : "auto");
+      const plan = planDelivery(
+        channel,
+        channelOverride === undefined && (await deps.alwaysBoth()),
+        bus.hasActiveClient(),
+      );
       const item = toItem(row);
 
       // 알림 센터 갱신을 위해 SSE에는 항상 보낸다. toast 플래그로 토스트 표시 여부를 알린다.
@@ -188,7 +227,8 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
           severity: item.severity,
           count: item.count,
         });
-        const urgency = item.severity === "error" || item.severity === "warning" ? "high" : "normal";
+        const urgency =
+          item.severity === "error" || item.severity === "warning" ? "high" : "normal";
         const topic = pushTopic(item.tag);
         await Promise.all(
           subs.map(async (s) => {
@@ -200,18 +240,29 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
               );
               if (res.statusCode === 404 || res.statusCode === 410) {
                 // 만료된 구독은 자동 정리 (T1.56)
-                await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.id, s.id));
+                await db
+                  .delete(schema.pushSubscriptions)
+                  .where(eq(schema.pushSubscriptions.id, s.id));
                 pushRemoved++;
               } else if (res.statusCode >= 200 && res.statusCode < 300) {
-                await db.update(schema.pushSubscriptions).set({ lastSuccessAt: sql`now()` }).where(eq(schema.pushSubscriptions.id, s.id));
+                await db
+                  .update(schema.pushSubscriptions)
+                  .set({ lastSuccessAt: sql`now()` })
+                  .where(eq(schema.pushSubscriptions.id, s.id));
                 pushSent++;
               } else {
                 logger.warn({ statusCode: res.statusCode, subscription: s.id }, "push rejected");
-                await db.update(schema.pushSubscriptions).set({ lastFailureAt: sql`now()` }).where(eq(schema.pushSubscriptions.id, s.id));
+                await db
+                  .update(schema.pushSubscriptions)
+                  .set({ lastFailureAt: sql`now()` })
+                  .where(eq(schema.pushSubscriptions.id, s.id));
               }
             } catch (err) {
               logger.warn({ err, subscription: s.id }, "push send failed");
-              await db.update(schema.pushSubscriptions).set({ lastFailureAt: sql`now()` }).where(eq(schema.pushSubscriptions.id, s.id));
+              await db
+                .update(schema.pushSubscriptions)
+                .set({ lastFailureAt: sql`now()` })
+                .where(eq(schema.pushSubscriptions.id, s.id));
             }
           }),
         );
@@ -228,7 +279,10 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
         if (ts !== undefined && cid !== undefined) {
           const d = new Date(ts);
           conds.push(
-            or(lt(schema.notifications.updatedAt, d), and(eq(schema.notifications.updatedAt, d), lt(schema.notifications.id, cid))),
+            or(
+              lt(schema.notifications.updatedAt, d),
+              and(eq(schema.notifications.updatedAt, d), lt(schema.notifications.id, cid)),
+            ),
           );
         }
       }
@@ -239,12 +293,18 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
         .orderBy(desc(schema.notifications.updatedAt), desc(schema.notifications.id))
         .limit(limit + 1);
       const page = rows.slice(0, limit);
-      const [unread] = await db.select({ n: count() }).from(schema.notifications).where(isNull(schema.notifications.readAt));
+      const [unread] = await db
+        .select({ n: count() })
+        .from(schema.notifications)
+        .where(isNull(schema.notifications.readAt));
       const last = page.at(-1);
       return {
         items: page.map(toItem),
         unreadCount: unread?.n ?? 0,
-        nextCursor: rows.length > limit && last !== undefined ? `${last.updatedAt.toISOString()}|${last.id}` : null,
+        nextCursor:
+          rows.length > limit && last !== undefined
+            ? `${last.updatedAt.toISOString()}|${last.id}`
+            : null,
       };
     },
 
@@ -267,7 +327,10 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
       return res.length;
     },
     remove: async (id) => {
-      const res = await db.delete(schema.notifications).where(eq(schema.notifications.id, id)).returning({ id: schema.notifications.id });
+      const res = await db
+        .delete(schema.notifications)
+        .where(eq(schema.notifications.id, id))
+        .returning({ id: schema.notifications.id });
       bus.broadcast({ event: "changed", data: {} });
       return res.length > 0;
     },
@@ -302,20 +365,27 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
       };
     },
     setPref: async (category, enabled, channel) => {
-      if (!categories.has(category)) throw new AppError(ErrorCode.NotFound, "알 수 없는 알림 카테고리입니다");
+      if (!categories.has(category))
+        throw new AppError(ErrorCode.NotFound, "알 수 없는 알림 카테고리입니다");
       await db
         .insert(schema.notificationPrefs)
         .values({ category, enabled, channel })
-        .onConflictDoUpdate({ target: schema.notificationPrefs.category, set: { enabled, channel, updatedAt: sql`now()` } });
+        .onConflictDoUpdate({
+          target: schema.notificationPrefs.category,
+          set: { enabled, channel, updatedAt: sql`now()` },
+        });
     },
 
     registerActionHandler: (category, fn) => {
       actionHandlers.set(category, fn);
     },
     runAction: async (id, actionId) => {
-      const row = await db.query.notifications.findFirst({ where: eq(schema.notifications.id, id) });
+      const row = await db.query.notifications.findFirst({
+        where: eq(schema.notifications.id, id),
+      });
       if (row === undefined) throw new AppError(ErrorCode.NotFound, "알림을 찾을 수 없습니다");
-      if (!(row.actions ?? []).some((a) => a.id === actionId)) throw new AppError(ErrorCode.BadRequest, "알 수 없는 액션입니다");
+      if (!(row.actions ?? []).some((a) => a.id === actionId))
+        throw new AppError(ErrorCode.BadRequest, "알 수 없는 액션입니다");
       const handler = actionHandlers.get(row.category);
       if (handler !== undefined) await handler(id, actionId);
       await service.markRead(id);

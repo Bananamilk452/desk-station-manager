@@ -27,8 +27,8 @@
 | R1 ✅ | oxlint(타입 인식 규칙, `no-restricted-imports`)와 oxfmt의 성숙도/지원 범위 (ADR 001) | 3 | 0단계 |
 | ~~R2~~ | ~~pg_bigm의 현재 Postgres 버전 호환과 이미지 빌드 방법~~ (Meilisearch 전용 결정으로 불필요, ADR 002) | 7.7 | - |
 | R3 ✅ | pg-boss 유지보수 상태 (대안 포함) (ADR 003) | 3 | 0단계 |
-| R4 🔍 | Web Push 브라우저/iOS 지원 현황, 내부망 HTTPS(Caddy DNS-01) 구성 | 6.4, 7.11 | 1단계 |
-| R5 🔍 | 창 관리자 참고 구현(daedalOS, Puter) 라이선스 | 7.15 | 1단계 |
+| R4 ✅ | Web Push 브라우저/iOS 지원 현황, 내부망 HTTPS(Caddy DNS-01) 구성 (ADR 011) | 6.4, 7.11 | 1단계 |
+| R5 ✅ | 창 관리자 참고 구현(daedalOS, Puter) 라이선스 (ADR 009) | 7.15 | 1단계 |
 | R6 🔍 | Gmail/Outlook/Google Calendar OAuth scope, 개인용 앱 등록 절차, "테스트" 상태 리프레시 토큰 만료 정책 | 7.3 | 3단계 |
 | R7 🔍 | KDE Connect 연락처 플러그인 접근 방법 (연락처 가져오기 경로 1) | 7.5, 7.13 | 3단계(해당 경로는 8단계로 미뤄도 됨) |
 | R8 🔍 | mbsync 양방향 플래그 동기화 vs ImapFlow 직접 구현 | 7.6 | 4단계 |
@@ -84,83 +84,83 @@
 **완료 기준**: 마법사를 마친 뒤 로그인하고, 더미 모듈 창 2개를 띄우고, 테스트 푸시를 받는다.
 
 ### DB 스키마
-- [ ] T1.1 테이블: `owner`, `credentials`, `sessions`, `recovery_codes`, `settings`, `secrets`, `audit_log`, `notifications`, `push_subscriptions`, `notification_prefs`
+- [x] T1.1 테이블: `owner`, `credentials`, `sessions`, `recovery_codes`, `settings`, `secrets`, `audit_log`, `notifications`, `push_subscriptions`, `notification_prefs`
 
 ### 시크릿/키 관리
-- [ ] T1.2 🔒 마스터 키 로딩: 환경변수 → Docker secret → 없으면 생성해 config 볼륨 파일에 저장 (권한 0600)
-- [ ] T1.3 🔒 시크릿 암호화/복호화 유틸 (`libsodium` 또는 `age`, ADR로 선택)
-- [ ] T1.4 🔒 세션 키, VAPID 키 최초 기동 시 자동 생성과 암호화 저장
-- [ ] T1.5 🔒 로그/에러/응답에서 시크릿 마스킹 (로거 redact 설정, 테스트)
+- [x] T1.2 🔒 마스터 키 로딩: 환경변수 → Docker secret → 없으면 생성해 config 볼륨 파일에 저장 (권한 0600)
+- [x] T1.3 🔒 시크릿 암호화/복호화 유틸 (`libsodium` 또는 `age`, ADR로 선택)
+- [x] T1.4 🔒 세션 키, VAPID 키 최초 기동 시 자동 생성과 암호화 저장
+- [x] T1.5 🔒 로그/에러/응답에서 시크릿 마스킹 (로거 redact 설정, 테스트)
 
 ### 최초 실행 마법사 (6.2)
-- [ ] T1.6 🔒 1회용 설정 토큰 생성과 로그 출력, 검증 API
-- [ ] T1.7 `/api/setup/*` 라우트, 설치 완료 후 영구 잠금 (🔒 테스트)
-- [ ] T1.8 기본 정보 단계: 언어, 시간대, `PUBLIC_ORIGIN`, HTTPS 여부 검사 결과 표시
-- [ ] T1.9 🔒 패스워드 설정: 최소 12자 정책, argon2id 해시 (`@node-rs/argon2`)
-- [ ] T1.10 🔒 패스키 등록 (`@simplewebauthn/*`), 보안 컨텍스트가 아니면 이유 설명 후 건너뛰기
-- [ ] T1.11 🔒 복구 코드 발급: 1회 표시, 해시 저장
-- [ ] T1.12 마스터 키 백업 경고, SMB 445 인터넷 포워딩 금지 경고
-- [ ] T1.13 선택 단계 자리 (LLM provider, 외부 계정, 알림 허용): 이후 단계에서 연결
-- [ ] T1.14 마법사 UI (설치 전에는 마법사만 열리도록 라우팅)
+- [x] T1.6 🔒 1회용 설정 토큰 생성과 로그 출력, 검증 API
+- [x] T1.7 `/api/setup/*` 라우트, 설치 완료 후 영구 잠금 (🔒 테스트)
+- [x] T1.8 기본 정보 단계: 언어, 시간대, `PUBLIC_ORIGIN`, HTTPS 여부 검사 결과 표시
+- [x] T1.9 🔒 패스워드 설정: 최소 12자 정책, argon2id 해시 (`@node-rs/argon2`)
+- [x] T1.10 🔒 패스키 등록 (`@simplewebauthn/*`), 보안 컨텍스트가 아니면 이유 설명 후 건너뛰기
+- [x] T1.11 🔒 복구 코드 발급: 1회 표시, 해시 저장
+- [x] T1.12 마스터 키 백업 경고, SMB 445 인터넷 포워딩 금지 경고
+- [x] T1.13 선택 단계 자리 (LLM provider, 외부 계정, 알림 허용): 이후 단계에서 연결
+- [x] T1.14 마법사 UI (설치 전에는 마법사만 열리도록 라우팅)
 
 ### 인증/세션 (6.3)
-- [ ] T1.15 🔒 인증 미들웨어: 기본 전 라우트 인증, 예외(`/api/setup/*` 설치 전, 로그인 경로)
-- [ ] T1.16 🔒 패스워드 로그인, 패스키 로그인
-- [ ] T1.17 🔒 로그인 정책 `passkey_or_password`(기본) / `password_and_passkey`
-- [ ] T1.18 🔒 세션: 서버 측 저장, HttpOnly + Secure + SameSite=Strict 쿠키
-- [ ] T1.19 기기(세션) 목록과 원격 로그아웃 UI/API
-- [ ] T1.20 🔒 재인증(step-up) 미들웨어와 UI (패스키 우선, 없으면 패스워드). 유효 시간 정책
-- [ ] T1.21 🔒 브루트포스 방어: IP/계정 단위 지수 백오프, 로그인 rate limit
-- [ ] T1.22 로그인 시도 감사 로그, 실패 누적 시 알림 (알림 코어 완성 후 연결)
-- [ ] T1.23 🔒 복구 코드 로그인
-- [ ] T1.24 🔒 CLI `pnpm cli reset-password`
-- [ ] T1.25 패스키 관리 화면 (추가/삭제), RP ID와 공개 주소 변경 경고
+- [x] T1.15 🔒 인증 미들웨어: 기본 전 라우트 인증, 예외(`/api/setup/*` 설치 전, 로그인 경로)
+- [x] T1.16 🔒 패스워드 로그인, 패스키 로그인
+- [x] T1.17 🔒 로그인 정책 `passkey_or_password`(기본) / `password_and_passkey`
+- [x] T1.18 🔒 세션: 서버 측 저장, HttpOnly + Secure + SameSite=Strict 쿠키
+- [x] T1.19 기기(세션) 목록과 원격 로그아웃 UI/API
+- [x] T1.20 🔒 재인증(step-up) 미들웨어와 UI (패스키 우선, 없으면 패스워드). 유효 시간 정책
+- [x] T1.21 🔒 브루트포스 방어: IP/계정 단위 지수 백오프, 로그인 rate limit
+- [x] T1.22 로그인 시도 감사 로그, 실패 누적 시 알림 (알림 코어 완성 후 연결)
+- [x] T1.23 🔒 복구 코드 로그인
+- [x] T1.24 🔒 CLI `pnpm cli reset-password`
+- [x] T1.25 패스키 관리 화면 (추가/삭제), RP ID와 공개 주소 변경 경고
 
 ### 보안 공통 (6.4)
-- [ ] T1.26 🔒 보안 헤더 (CSP, HSTS 등), Origin 검증
-- [ ] T1.27 🔒 IP allowlist (기본: 사설망) 설정
-- [ ] T1.28 gateway 자체 TLS (`TLS_CERT`, `TLS_KEY`) 옵션
-- [ ] T1.29 🔍 compose `caddy` 선택 프로필과 `Caddyfile.example` (R4: 내부망 DNS-01)
-- [ ] T1.30 HTTP 접속 시 기능 제한 배너 (패스키, 푸시, 계정 연동 비활성)
-- [ ] T1.31 감사 로그 서비스 (`audit_log` 기록 API, 조회 화면은 설정에)
+- [x] T1.26 🔒 보안 헤더 (CSP, HSTS 등), Origin 검증
+- [x] T1.27 🔒 IP allowlist (기본: 사설망) 설정
+- [x] T1.28 gateway 자체 TLS (`TLS_CERT`, `TLS_KEY`) 옵션
+- [x] T1.29 🔍 compose `caddy` 선택 프로필과 `Caddyfile.example` (R4: 내부망 DNS-01)
+- [x] T1.30 HTTP 접속 시 기능 제한 배너 (패스키, 푸시, 계정 연동 비활성)
+- [x] T1.31 감사 로그 서비스 (`audit_log` 기록 API, 조회 화면은 설정에)
 
 ### 모듈 SDK (5.2)
-- [ ] T1.32 `ModuleManifest` 타입, `defineModule()`, `ActionDef`/`SearchSourceDef`/`NotificationCategoryDef`/`AgentToolDef`/`HealthStatus` 인터페이스
-- [ ] T1.33 Gateway 모듈 로더: 라우트 마운트, 설정 스키마/검색 소스/알림 카테고리/에이전트 도구 등록
-- [ ] T1.34 `GET /api/modules`: 직렬화 가능한 매니페스트 부분 반환
-- [ ] T1.35 웹 쪽 모듈 레지스트리: `app.entry` lazy 로딩 연결
-- [ ] T1.36 더미 모듈 2개 (창 동작 검증용)
-- [ ] T1.37 ADR: 매니페스트는 안정 계약, 변경 시 ADR 필요
+- [x] T1.32 `ModuleManifest` 타입, `defineModule()`, `ActionDef`/`SearchSourceDef`/`NotificationCategoryDef`/`AgentToolDef`/`HealthStatus` 인터페이스
+- [x] T1.33 Gateway 모듈 로더: 라우트 마운트, 설정 스키마/검색 소스/알림 카테고리/에이전트 도구 등록
+- [x] T1.34 `GET /api/modules`: 직렬화 가능한 매니페스트 부분 반환
+- [x] T1.35 웹 쪽 모듈 레지스트리: `app.entry` lazy 로딩 연결
+- [x] T1.36 더미 모듈 2개 (창 동작 검증용)
+- [x] T1.37 ADR: 매니페스트는 안정 계약, 변경 시 ADR 필요
 
 ### 설정 서비스 (5.3)
-- [ ] T1.38 `system` / `device` 범위 설정 저장/조회 API (zod 검증)
-- [ ] T1.39 시크릿 필드 분리 저장 (`secrets` 테이블, 암호화), 시크릿 조회는 재인증 필요
-- [ ] T1.40 `onSettingsChange` 훅 호출
-- [ ] T1.41 JSON Schema 기반 폼 자동 생성 (`@rjsf/core` 또는 JSON Forms, ADR로 선택)
-- [ ] T1.42 `modules/settings`: 설정 앱 (모듈별 설정, 보안, 세션, 감사 로그)
+- [x] T1.38 `system` / `device` 범위 설정 저장/조회 API (zod 검증)
+- [x] T1.39 시크릿 필드 분리 저장 (`secrets` 테이블, 암호화), 시크릿 조회는 재인증 필요
+- [x] T1.40 `onSettingsChange` 훅 호출
+- [x] T1.41 JSON Schema 기반 폼 자동 생성 (`@rjsf/core` 또는 JSON Forms, ADR로 선택)
+- [x] T1.42 `modules/settings`: 설정 앱 (모듈별 설정, 보안, 세션, 감사 로그)
 
 ### 셸 UI (7.15)
-- [ ] T1.43 바탕화면, 작업표시줄 (실행 중 창, 알림 아이콘), 앱 런처
-- [ ] T1.44 🔍 창 관리자 Zustand 스토어: 위치/크기/z-index/최소화/최대화/포커스 (R5)
-- [ ] T1.45 드래그/리사이즈 (`react-rnd` 또는 pointer 이벤트), 가장자리 스냅
-- [ ] T1.46 `singleton` 앱 처리, 작업표시줄 연동
-- [ ] T1.47 레이아웃 복원 (`device` 설정)
-- [ ] T1.48 앱별 `React.lazy` 분할 로딩, 창 단위 에러 바운더리
-- [ ] T1.49 다크/라이트 테마
-- [ ] T1.50 `packages/ui` 공용 컴포넌트 (버튼, 다이얼로그, 토스트, 폼 등)
+- [x] T1.43 바탕화면, 작업표시줄 (실행 중 창, 알림 아이콘), 앱 런처
+- [x] T1.44 🔍 창 관리자 Zustand 스토어: 위치/크기/z-index/최소화/최대화/포커스 (R5)
+- [x] T1.45 드래그/리사이즈 (`react-rnd` 또는 pointer 이벤트), 가장자리 스냅
+- [x] T1.46 `singleton` 앱 처리, 작업표시줄 연동
+- [x] T1.47 레이아웃 복원 (`device` 설정)
+- [x] T1.48 앱별 `React.lazy` 분할 로딩, 창 단위 에러 바운더리
+- [x] T1.49 다크/라이트 테마
+- [x] T1.50 `packages/ui` 공용 컴포넌트 (버튼, 다이얼로그, 토스트, 폼 등)
 
 ### 알림 코어 (7.11)
-- [ ] T1.51 `notify({ category, title, body, link, actions?, severity })` 서비스
-- [ ] T1.52 매니페스트의 알림 카테고리 등록, `notification_prefs` (카테고리별 on/off, 채널)
-- [ ] T1.53 SSE 채널 (`streamSSE`): 앱이 열려 있으면 실시간 토스트
-- [ ] T1.54 알림 센터 UI (읽음/삭제/필터)
-- [ ] T1.55 Service Worker (Push 처리, 알림 클릭 시 딥링크, 액션 버튼)
-- [ ] T1.56 Web Push 발송 (`web-push` + VAPID), 기기별 구독 등록/해제, 410 응답 시 자동 정리
-- [ ] T1.57 채널 정책: 활성 탭이면 토스트만, 아니면 Push ("항상 둘 다" 옵션)
-- [ ] T1.58 같은 `tag` 묶기, 카테고리별 rate limit
-- [ ] T1.59 테스트 알림 버튼
-- [ ] T1.60 🔍 브라우저/iOS(홈 화면 PWA, 16.4+) 지원 상태 점검과 안내 (R4)
-- [ ] T1.61 알림 발송을 작업 큐 작업으로 처리
+- [x] T1.51 `notify({ category, title, body, link, actions?, severity })` 서비스
+- [x] T1.52 매니페스트의 알림 카테고리 등록, `notification_prefs` (카테고리별 on/off, 채널)
+- [x] T1.53 SSE 채널 (`streamSSE`): 앱이 열려 있으면 실시간 토스트
+- [x] T1.54 알림 센터 UI (읽음/삭제/필터)
+- [x] T1.55 Service Worker (Push 처리, 알림 클릭 시 딥링크, 액션 버튼)
+- [x] T1.56 Web Push 발송 (`web-push` + VAPID), 기기별 구독 등록/해제, 410 응답 시 자동 정리
+- [x] T1.57 채널 정책: 활성 탭이면 토스트만, 아니면 Push ("항상 둘 다" 옵션)
+- [x] T1.58 같은 `tag` 묶기, 카테고리별 rate limit
+- [x] T1.59 테스트 알림 버튼
+- [x] T1.60 🔍 브라우저/iOS(홈 화면 PWA, 16.4+) 지원 상태 점검과 안내 (R4)
+- [x] T1.61 알림 발송을 작업 큐 작업으로 처리
 
 ---
 

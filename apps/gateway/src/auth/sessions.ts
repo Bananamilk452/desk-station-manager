@@ -39,7 +39,11 @@ export function cookieOptions(req: RequestInfo, maxAgeSec: number) {
   };
 }
 
-export function createSessionService(db: Database, sessionKey: Buffer, now: () => number = Date.now): SessionService {
+export function createSessionService(
+  db: Database,
+  sessionKey: Buffer,
+  now: () => number = Date.now,
+): SessionService {
   const idOf = (token: string) => hmac(sessionKey, `session.${token}`);
 
   return {
@@ -73,17 +77,24 @@ export function createSessionService(db: Database, sessionKey: Buffer, now: () =
         return null;
       }
       if (t - row.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
-        await db.update(schema.sessions).set({ lastSeenAt: new Date(t) }).where(eq(schema.sessions.id, id));
+        await db
+          .update(schema.sessions)
+          .set({ lastSeenAt: new Date(t) })
+          .where(eq(schema.sessions.id, id));
       }
       return row;
     },
     destroy: async (c, session) => {
-      if (session !== null) await db.delete(schema.sessions).where(eq(schema.sessions.id, session.id));
+      if (session !== null)
+        await db.delete(schema.sessions).where(eq(schema.sessions.id, session.id));
       deleteCookie(c, SESSION_COOKIE, { path: "/" });
     },
     markReauth: async (sessionId) => {
       const at = new Date(now());
-      await db.update(schema.sessions).set({ reauthAt: at }).where(eq(schema.sessions.id, sessionId));
+      await db
+        .update(schema.sessions)
+        .set({ reauthAt: at })
+        .where(eq(schema.sessions.id, sessionId));
       return at;
     },
     isReauthValid: (session, t = now()) =>
@@ -97,7 +108,10 @@ export function createSessionService(db: Database, sessionKey: Buffer, now: () =
         .orderBy(desc(schema.sessions.lastSeenAt));
     },
     revoke: async (id) => {
-      const res = await db.delete(schema.sessions).where(eq(schema.sessions.id, id)).returning({ id: schema.sessions.id });
+      const res = await db
+        .delete(schema.sessions)
+        .where(eq(schema.sessions.id, id))
+        .returning({ id: schema.sessions.id });
       return res.length > 0;
     },
     revokeAll: async (exceptId) => {

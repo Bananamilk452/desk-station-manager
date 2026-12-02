@@ -57,7 +57,9 @@ export async function createSecretBox(masterKey: Uint8Array): Promise<SecretBox>
       );
     } catch {
       // 원인(키 불일치/변조)은 구분하지 않는다.
-      throw new DecryptError("시크릿을 복호화할 수 없습니다 (마스터 키가 바뀌었거나 데이터가 손상됨)");
+      throw new DecryptError(
+        "시크릿을 복호화할 수 없습니다 (마스터 키가 바뀌었거나 데이터가 손상됨)",
+      );
     }
   };
 

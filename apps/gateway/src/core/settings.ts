@@ -151,16 +151,22 @@ export function createSettingsService(db: Database, secrets: SecretStore): Setti
       const candidate: Record<string, unknown> = stripSecrets(e, input);
       for (const f of sFields) {
         const update = secretUpdates.get(f);
-        candidate[f] = update !== undefined ? (update ?? undefined) : ((await secrets.get(secretKeyOf(moduleId, f))) ?? undefined);
+        candidate[f] =
+          update !== undefined
+            ? (update ?? undefined)
+            : ((await secrets.get(secretKeyOf(moduleId, f))) ?? undefined);
       }
       const parsed = e.def.schema.safeParse(candidate);
       if (!parsed.success) {
-        const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+        const msg = parsed.error.issues
+          .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
+          .join("; ");
         throw new AppError(ErrorCode.ValidationFailed, msg);
       }
       const values = stripSecrets(e, parsed.data);
       const problem = e.validate?.(values, opts.req ?? null);
-      if (problem !== undefined && problem !== null) throw new AppError(ErrorCode.ValidationFailed, problem);
+      if (problem !== undefined && problem !== null)
+        throw new AppError(ErrorCode.ValidationFailed, problem);
 
       await db
         .insert(schema.settings)
@@ -183,7 +189,8 @@ export function createSettingsService(db: Database, secrets: SecretStore): Setti
     },
     getSecret: async (moduleId, field) => {
       const e = entryOf(moduleId);
-      if (!secretFields(e).has(field)) throw new AppError(ErrorCode.NotFound, "시크릿 필드가 아닙니다");
+      if (!secretFields(e).has(field))
+        throw new AppError(ErrorCode.NotFound, "시크릿 필드가 아닙니다");
       return secrets.get(secretKeyOf(moduleId, field));
     },
     subscribe: (moduleId, fn) => {

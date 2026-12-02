@@ -4,7 +4,12 @@ import { createTestDatabase, TEST_DATABASE_URL, type TestDatabase } from "@desk/
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createSecretBox } from "./crypto/secretbox.ts";
 import { scrubString } from "./redact.ts";
-import { createSecretStore, ensureSystemKeys, SESSION_KEY_NAME, VAPID_KEY_NAME } from "./secrets.ts";
+import {
+  createSecretStore,
+  ensureSystemKeys,
+  SESSION_KEY_NAME,
+  VAPID_KEY_NAME,
+} from "./secrets.ts";
 
 describe.skipIf(TEST_DATABASE_URL === undefined)("secret store + system keys", () => {
   let tdb: TestDatabase;

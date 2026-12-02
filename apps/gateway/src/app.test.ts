@@ -31,6 +31,8 @@ describe("gateway app", () => {
     const app = createApp({ version: "test", logger, checks: {} });
     const res = await app.request("/api/nope");
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: { code: "UNAVAILABLE", message: expect.any(String) } });
+    expect(await res.json()).toEqual({
+      error: { code: "UNAVAILABLE", message: expect.any(String) },
+    });
   });
 });

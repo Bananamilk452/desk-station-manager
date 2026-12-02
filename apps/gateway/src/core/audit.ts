@@ -16,7 +16,11 @@ export interface AuditEntry {
 /** 감사 로그 (T1.31). meta는 저장 전에 시크릿을 가린다. 기록 실패는 요청을 실패시키지 않는다. */
 export interface AuditService {
   record: (entry: AuditEntry) => Promise<void>;
-  list: (q: { cursor?: number; limit: number; action?: string }) => Promise<{ items: AuditItem[]; nextCursor: string | null }>;
+  list: (q: {
+    cursor?: number;
+    limit: number;
+    action?: string;
+  }) => Promise<{ items: AuditItem[]; nextCursor: string | null }>;
 }
 
 export function createAuditService(db: Database, logger: Logger): AuditService {

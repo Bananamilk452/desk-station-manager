@@ -7,7 +7,10 @@ import { isOriginAllowed } from "../security/origin.ts";
 import { resolveRequestInfo } from "../security/request-info.ts";
 
 /** 연결 정보 계산 + 보안 헤더 (T1.26) */
-export function requestContext(opts: { trustProxy: boolean; fallbackIp?: string | undefined }): MiddlewareHandler<AppEnv> {
+export function requestContext(opts: {
+  trustProxy: boolean;
+  fallbackIp?: string | undefined;
+}): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const req = resolveRequestInfo(c, {
       trustProxy: opts.trustProxy,

@@ -19,7 +19,10 @@ export interface SetupTokenManager {
   active: () => boolean;
 }
 
-export function createSetupTokenManager(opts: { configDir: string; presetToken?: string | undefined }): SetupTokenManager {
+export function createSetupTokenManager(opts: {
+  configDir: string;
+  presetToken?: string | undefined;
+}): SetupTokenManager {
   let token: string | null = null;
   const filePath = join(opts.configDir, SETUP_TOKEN_FILENAME);
 
@@ -44,7 +47,8 @@ export function createSetupTokenManager(opts: { configDir: string; presetToken?:
       }
       return token;
     },
-    verify: (candidate) => token !== null && candidate.length < 256 && safeEqual(candidate.trim(), token),
+    verify: (candidate) =>
+      token !== null && candidate.length < 256 && safeEqual(candidate.trim(), token),
     revoke: () => {
       token = null;
       if (existsSync(filePath)) rmSync(filePath, { force: true });

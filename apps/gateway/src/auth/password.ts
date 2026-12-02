@@ -15,7 +15,6 @@ export function graphemeLength(value: string): number {
   return n;
 }
 
-
 export function checkPasswordPolicy(password: string): PasswordPolicyResult {
   const length = graphemeLength(password.normalize("NFC"));
   if (length < PASSWORD_MIN_LENGTH) {

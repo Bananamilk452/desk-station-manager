@@ -76,7 +76,10 @@ export function resolveClientIp(
   trustProxy: boolean,
 ): string | null {
   if (trustProxy && forwardedFor !== undefined && forwardedFor.trim() !== "") {
-    const parts = forwardedFor.split(",").map((s) => s.trim()).filter(Boolean);
+    const parts = forwardedFor
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     const last = parts.at(-1);
     if (last !== undefined) {
       const n = normalizeIp(last);

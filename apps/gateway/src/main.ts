@@ -93,15 +93,17 @@ async function main(): Promise<void> {
   }
 
   const tls = tlsServerOptions(env);
-  const server = serve(
-    { fetch: app.fetch, hostname: env.HOST, port: env.PORT, ...tls },
-    (info) => {
-      logger.info(
-        { port: info.port, tls: tls !== null, publicOrigin: env.PUBLIC_ORIGIN ?? null, modules: installedModules.map((m) => m.manifest.id) },
-        "gateway listening",
-      );
-    },
-  );
+  const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT, ...tls }, (info) => {
+    logger.info(
+      {
+        port: info.port,
+        tls: tls !== null,
+        publicOrigin: env.PUBLIC_ORIGIN ?? null,
+        modules: installedModules.map((m) => m.manifest.id),
+      },
+      "gateway listening",
+    );
+  });
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, "shutting down");

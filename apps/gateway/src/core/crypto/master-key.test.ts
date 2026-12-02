@@ -50,7 +50,11 @@ describe("loadMasterKey", () => {
     const raw = randomBytes(32);
     const secret = join(dir, "secret");
     writeFileSync(secret, randomBytes(32).toString("base64"));
-    const mk = loadMasterKey({ envValue: raw.toString("base64"), secretFile: secret, configDir: dir });
+    const mk = loadMasterKey({
+      envValue: raw.toString("base64"),
+      secretFile: secret,
+      configDir: dir,
+    });
     expect(mk.source).toBe("env");
     expect(Buffer.from(mk.key)).toEqual(raw);
   });

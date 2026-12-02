@@ -16,7 +16,9 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("설치 마법사 API (T1.6~T1.
     const status = await c.json("GET", "/api/system/status");
     expect(status.status).toBe(200);
     expect(status.body).toMatchObject({ installed: false, secureContext: true });
-    expect((await c.json("GET", "/api/auth/me")).body).toMatchObject({ error: { code: "SETUP_REQUIRED" } });
+    expect((await c.json("GET", "/api/auth/me")).body).toMatchObject({
+      error: { code: "SETUP_REQUIRED" },
+    });
     expect((await c.json("GET", "/api/notifications")).status).toBe(409);
   });
 
@@ -43,17 +45,38 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("설치 마법사 API (T1.6~T1.
     // 설정 쿠키: HttpOnly, SameSite=Strict
     expect(c.lastSetCookies.join(";")).toMatch(/desk_setup=.*HttpOnly.*SameSite=Strict/i);
 
-    const state = await c.json<{ httpsCheck: { secureContext: boolean; https: boolean } }>("GET", "/api/setup/state");
+    const state = await c.json<{ httpsCheck: { secureContext: boolean; https: boolean } }>(
+      "GET",
+      "/api/setup/state",
+    );
     expect(state.body.httpsCheck).toMatchObject({ https: false, secureContext: true });
 
-    const badTz = await c.json("PUT", "/api/setup/basics", { locale: "ko", timezone: "Mars/Base", publicOrigin: null });
+    const badTz = await c.json("PUT", "/api/setup/basics", {
+      locale: "ko",
+      timezone: "Mars/Base",
+      publicOrigin: null,
+    });
     expect(badTz.status).toBe(400);
-    const badOrigin = await c.json("PUT", "/api/setup/basics", { locale: "ko", timezone: "Asia/Seoul", publicOrigin: "https://x.com/path" });
+    const badOrigin = await c.json("PUT", "/api/setup/basics", {
+      locale: "ko",
+      timezone: "Asia/Seoul",
+      publicOrigin: "https://x.com/path",
+    });
     expect(badOrigin.status).toBe(400);
-    const basics = await c.json("PUT", "/api/setup/basics", { locale: "en", timezone: "Europe/Berlin", publicOrigin: "https://Desk.Example.com" });
-    expect(basics.body).toMatchObject({ basics: { locale: "en", timezone: "Europe/Berlin", publicOrigin: "https://desk.example.com" } });
+    const basics = await c.json("PUT", "/api/setup/basics", {
+      locale: "en",
+      timezone: "Europe/Berlin",
+      publicOrigin: "https://Desk.Example.com",
+    });
+    expect(basics.body).toMatchObject({
+      basics: { locale: "en", timezone: "Europe/Berlin", publicOrigin: "https://desk.example.com" },
+    });
     // 이후 테스트에서 localhost로 패스키를 등록하기 위해 공개 주소를 비운다.
-    await c.json("PUT", "/api/setup/basics", { locale: "ko", timezone: "Asia/Seoul", publicOrigin: null });
+    await c.json("PUT", "/api/setup/basics", {
+      locale: "ko",
+      timezone: "Asia/Seoul",
+      publicOrigin: null,
+    });
 
     // 완료는 패스워드와 복구 코드가 있어야 한다
     expect((await c.json("POST", "/api/setup/complete")).status).toBe(400);
@@ -64,12 +87,20 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("설치 마법사 API (T1.6~T1.
     const pw = await c.json("POST", "/api/setup/password", { password: PASSWORD });
     expect(pw.body).toMatchObject({ passwordSet: true });
 
-    const opts = await c.json<{ challenge: string; rp: { id: string } }>("POST", "/api/setup/passkey/options");
+    const opts = await c.json<{ challenge: string; rp: { id: string } }>(
+      "POST",
+      "/api/setup/passkey/options",
+    );
     expect(opts.body.rp.id).toBe("localhost");
-    const pk = await c.json("POST", "/api/setup/passkey/verify", { response: regResponse("cred-1"), name: "노트북" });
+    const pk = await c.json("POST", "/api/setup/passkey/verify", {
+      response: regResponse("cred-1"),
+      name: "노트북",
+    });
     expect(pk.body).toMatchObject({ passkeyCount: 1 });
     // 챌린지는 1회용
-    const replay = await c.json("POST", "/api/setup/passkey/verify", { response: regResponse("cred-2") });
+    const replay = await c.json("POST", "/api/setup/passkey/verify", {
+      response: regResponse("cred-2"),
+    });
     expect(replay.status).toBe(400);
 
     const codes = await c.json<{ codes: string[] }>("POST", "/api/setup/recovery-codes");
@@ -85,8 +116,17 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("설치 마법사 API (T1.6~T1.
     expect(c.cookies.has("desk_session")).toBe(true);
 
     // 설치 후에는 /api/setup/*이 영구히 잠긴다
-    for (const [m, p] of [["POST", "/api/setup/token"], ["GET", "/api/setup/state"], ["POST", "/api/setup/password"], ["POST", "/api/setup/complete"]] as const) {
-      const r = await c.json(m, p, m === "POST" ? { token: h.setupToken, password: PASSWORD } : undefined);
+    for (const [m, p] of [
+      ["POST", "/api/setup/token"],
+      ["GET", "/api/setup/state"],
+      ["POST", "/api/setup/password"],
+      ["POST", "/api/setup/complete"],
+    ] as const) {
+      const r = await c.json(
+        m,
+        p,
+        m === "POST" ? { token: h.setupToken, password: PASSWORD } : undefined,
+      );
       expect(r.status, `${m} ${p}`).toBe(410);
       expect(r.body).toMatchObject({ error: { code: "SETUP_LOCKED" } });
     }
@@ -94,18 +134,30 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("설치 마법사 API (T1.6~T1.
 
     const me = await c.json("GET", "/api/auth/me");
     expect(me.status).toBe(200);
-    expect(me.body).toMatchObject({ passkeyCount: 1, owner: { loginPolicy: "passkey_or_password" } });
+    expect(me.body).toMatchObject({
+      passkeyCount: 1,
+      owner: { loginPolicy: "passkey_or_password" },
+    });
 
     const audit = await c.json<{ items: Array<{ action: string }> }>("GET", "/api/audit");
     expect(audit.body.items.map((i) => i.action)).toEqual(
-      expect.arrayContaining(["setup.token", "setup.password", "setup.passkey", "setup.recovery_codes", "setup.complete"]),
+      expect.arrayContaining([
+        "setup.token",
+        "setup.password",
+        "setup.passkey",
+        "setup.recovery_codes",
+        "setup.complete",
+      ]),
     );
   });
 
   it("평문 HTTP LAN 접속에서는 패스키 등록을 이유와 함께 거부한다", async () => {
     const c = h.client({ ip: "192.168.0.7" });
     await c.json("POST", "/api/setup/token", { token: h.setupToken });
-    const r = await c.json("POST", "/api/setup/passkey/options", undefined, { host: "192.168.0.2:8080", origin: "http://192.168.0.2:8080" });
+    const r = await c.json("POST", "/api/setup/passkey/options", undefined, {
+      host: "192.168.0.2:8080",
+      origin: "http://192.168.0.2:8080",
+    });
     expect(r.status).toBe(400);
     expect(JSON.stringify(r.body)).toContain("HTTPS");
   });

@@ -40,14 +40,27 @@ export const envSchema = z
     IP_ALLOWLIST: optionalString.pipe(
       z
         .string()
-        .transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean))
-        .refine((list) => list.every((e) => parseCidr(e) !== null), "CIDR 목록 형식이 올바르지 않습니다")
+        .transform((v) =>
+          v
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        )
+        .refine(
+          (list) => list.every((e) => parseCidr(e) !== null),
+          "CIDR 목록 형식이 올바르지 않습니다",
+        )
         .optional(),
     ),
     /** 자동 설치용으로 설정 토큰을 미리 정한다 (24자 이상) */
     DESK_SETUP_TOKEN: optionalString.pipe(z.string().min(24, "24자 이상이어야 합니다").optional()),
     /** VAPID subject (mailto: 또는 https:) */
-    PUSH_SUBJECT: optionalString.pipe(z.string().regex(/^(mailto:|https:\/\/)/, "mailto: 또는 https:// 로 시작해야 합니다").optional()),
+    PUSH_SUBJECT: optionalString.pipe(
+      z
+        .string()
+        .regex(/^(mailto:|https:\/\/)/, "mailto: 또는 https:// 로 시작해야 합니다")
+        .optional(),
+    ),
   })
   .refine((e) => (e.TLS_CERT === undefined) === (e.TLS_KEY === undefined), {
     message: "TLS_CERT와 TLS_KEY는 함께 설정해야 합니다",

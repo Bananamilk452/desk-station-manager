@@ -1,13 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { securityHeaders } from "./headers.ts";
-import { createAllowlist, DEFAULT_ALLOWLIST, normalizeIp, parseCidr, resolveClientIp } from "./ip.ts";
+import {
+  createAllowlist,
+  DEFAULT_ALLOWLIST,
+  normalizeIp,
+  parseCidr,
+  resolveClientIp,
+} from "./ip.ts";
 import { isOriginAllowed } from "./origin.ts";
 
 describe("IP allowlist", () => {
   const list = createAllowlist(DEFAULT_ALLOWLIST);
 
   it("사설망/루프백을 허용한다", () => {
-    for (const ip of ["127.0.0.1", "10.1.2.3", "172.18.0.1", "192.168.0.10", "::1", "fd12::1", "fe80::1%eth0"]) {
+    for (const ip of [
+      "127.0.0.1",
+      "10.1.2.3",
+      "172.18.0.1",
+      "192.168.0.10",
+      "::1",
+      "fd12::1",
+      "fe80::1%eth0",
+    ]) {
       expect.soft(list.allows(ip)).toBe(true);
     }
   });
@@ -63,27 +77,73 @@ describe("클라이언트 IP", () => {
 });
 
 describe("Origin 검증", () => {
-  const base = { selfOrigin: "http://localhost:8080", allowedOrigins: ["https://desk.example.com"] };
+  const base = {
+    selfOrigin: "http://localhost:8080",
+    allowedOrigins: ["https://desk.example.com"],
+  };
 
   it("안전한 메서드는 통과", () => {
-    expect(isOriginAllowed({ ...base, method: "GET", origin: "https://evil.com", secFetchSite: undefined })).toBe(true);
+    expect(
+      isOriginAllowed({
+        ...base,
+        method: "GET",
+        origin: "https://evil.com",
+        secFetchSite: undefined,
+      }),
+    ).toBe(true);
   });
 
   it("자기 origin과 PUBLIC_ORIGIN을 허용", () => {
-    expect(isOriginAllowed({ ...base, method: "POST", origin: "http://localhost:8080", secFetchSite: undefined })).toBe(true);
-    expect(isOriginAllowed({ ...base, method: "DELETE", origin: "https://desk.example.com", secFetchSite: undefined })).toBe(true);
+    expect(
+      isOriginAllowed({
+        ...base,
+        method: "POST",
+        origin: "http://localhost:8080",
+        secFetchSite: undefined,
+      }),
+    ).toBe(true);
+    expect(
+      isOriginAllowed({
+        ...base,
+        method: "DELETE",
+        origin: "https://desk.example.com",
+        secFetchSite: undefined,
+      }),
+    ).toBe(true);
   });
 
   it("다른 origin, null origin을 거부", () => {
-    expect(isOriginAllowed({ ...base, method: "POST", origin: "https://evil.com", secFetchSite: "cross-site" })).toBe(false);
-    expect(isOriginAllowed({ ...base, method: "POST", origin: "null", secFetchSite: undefined })).toBe(false);
-    expect(isOriginAllowed({ ...base, method: "POST", origin: "http://localhost:8081", secFetchSite: undefined })).toBe(false);
+    expect(
+      isOriginAllowed({
+        ...base,
+        method: "POST",
+        origin: "https://evil.com",
+        secFetchSite: "cross-site",
+      }),
+    ).toBe(false);
+    expect(
+      isOriginAllowed({ ...base, method: "POST", origin: "null", secFetchSite: undefined }),
+    ).toBe(false);
+    expect(
+      isOriginAllowed({
+        ...base,
+        method: "POST",
+        origin: "http://localhost:8081",
+        secFetchSite: undefined,
+      }),
+    ).toBe(false);
   });
 
   it("Origin이 없으면 Sec-Fetch-Site=same-origin만 허용", () => {
-    expect(isOriginAllowed({ ...base, method: "POST", origin: undefined, secFetchSite: "same-origin" })).toBe(true);
-    expect(isOriginAllowed({ ...base, method: "POST", origin: undefined, secFetchSite: "same-site" })).toBe(false);
-    expect(isOriginAllowed({ ...base, method: "POST", origin: undefined, secFetchSite: undefined })).toBe(false);
+    expect(
+      isOriginAllowed({ ...base, method: "POST", origin: undefined, secFetchSite: "same-origin" }),
+    ).toBe(true);
+    expect(
+      isOriginAllowed({ ...base, method: "POST", origin: undefined, secFetchSite: "same-site" }),
+    ).toBe(false);
+    expect(
+      isOriginAllowed({ ...base, method: "POST", origin: undefined, secFetchSite: undefined }),
+    ).toBe(false);
   });
 });
 

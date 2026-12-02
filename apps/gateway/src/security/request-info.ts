@@ -40,12 +40,21 @@ export interface RequestInfoOptions {
 export function resolveRequestInfo(c: Context, opts: RequestInfoOptions): RequestInfo {
   const socket = nodeSocket(c);
   const url = new URL(c.req.url);
-  const forwardedProto = opts.trustProxy ? c.req.header("x-forwarded-proto")?.split(",")[0]?.trim() : undefined;
-  const https = socket?.encrypted === true || url.protocol === "https:" || forwardedProto === "https";
-  const forwardedHost = opts.trustProxy ? c.req.header("x-forwarded-host")?.split(",")[0]?.trim() : undefined;
+  const forwardedProto = opts.trustProxy
+    ? c.req.header("x-forwarded-proto")?.split(",")[0]?.trim()
+    : undefined;
+  const https =
+    socket?.encrypted === true || url.protocol === "https:" || forwardedProto === "https";
+  const forwardedHost = opts.trustProxy
+    ? c.req.header("x-forwarded-host")?.split(",")[0]?.trim()
+    : undefined;
   const host = forwardedHost ?? c.req.header("host") ?? url.host;
   const selfOrigin = `${https ? "https" : "http"}://${host}`;
-  const ip = resolveClientIp(socket?.remoteAddress ?? opts.fallbackIp, c.req.header("x-forwarded-for"), opts.trustProxy);
+  const ip = resolveClientIp(
+    socket?.remoteAddress ?? opts.fallbackIp,
+    c.req.header("x-forwarded-for"),
+    opts.trustProxy,
+  );
   return {
     ip,
     userAgent: c.req.header("user-agent")?.slice(0, 512) ?? null,

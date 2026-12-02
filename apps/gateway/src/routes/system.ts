@@ -29,13 +29,17 @@ export function moduleRoutes(core: Core) {
   return new Hono<AppEnv>()
     .get("/", (c) => c.json({ items: core.modules.serialized() }))
     .get("/health", async (c) => c.json(await core.modules.health()))
-    .all("/:moduleId/*", validate("param", z.object({ moduleId: z.string().regex(MODULE_ID_PATTERN) })), async (c) => {
-      const mod = core.modules.get(c.req.valid("param").moduleId);
-      if (mod?.fetch == null) throw new AppError(ErrorCode.NotFound, "모듈 API가 없습니다");
-      const url = new URL(c.req.url);
-      url.pathname = url.pathname.replace(`/api/modules/${mod.manifest.id}`, "") || "/";
-      return mod.fetch(new Request(url, c.req.raw));
-    });
+    .all(
+      "/:moduleId/*",
+      validate("param", z.object({ moduleId: z.string().regex(MODULE_ID_PATTERN) })),
+      async (c) => {
+        const mod = core.modules.get(c.req.valid("param").moduleId);
+        if (mod?.fetch == null) throw new AppError(ErrorCode.NotFound, "모듈 API가 없습니다");
+        const url = new URL(c.req.url);
+        url.pathname = url.pathname.replace(`/api/modules/${mod.manifest.id}`, "") || "/";
+        return mod.fetch(new Request(url, c.req.raw));
+      },
+    );
 }
 
 export function auditRoutes(core: Core) {

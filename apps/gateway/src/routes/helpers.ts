@@ -28,9 +28,14 @@ export async function setPassword(core: Core, password: string): Promise<void> {
   const passwordHash = await hashPassword(password);
   const existing = await passwordCredential(core);
   if (existing === undefined) {
-    await core.db.insert(schema.credentials).values({ type: "password", passwordHash, name: "password" });
+    await core.db
+      .insert(schema.credentials)
+      .values({ type: "password", passwordHash, name: "password" });
   } else {
-    await core.db.update(schema.credentials).set({ passwordHash }).where(eq(schema.credentials.id, existing.id));
+    await core.db
+      .update(schema.credentials)
+      .set({ passwordHash })
+      .where(eq(schema.credentials.id, existing.id));
   }
 }
 

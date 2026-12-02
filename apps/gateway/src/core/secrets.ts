@@ -52,7 +52,9 @@ export interface SystemKeys {
 }
 
 /** 최초 기동 시 세션 키와 VAPID 키를 만들어 암호화 저장하고, 이후엔 읽어 온다 (T1.4). */
-export async function ensureSystemKeys(store: SecretStore): Promise<SystemKeys & { created: string[] }> {
+export async function ensureSystemKeys(
+  store: SecretStore,
+): Promise<SystemKeys & { created: string[] }> {
   const created: string[] = [];
 
   let sessionKeyB64 = await store.get(SESSION_KEY_NAME);

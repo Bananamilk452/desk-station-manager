@@ -26,7 +26,8 @@ function healthRoute(deps: AppDeps) {
   return new Hono<AppEnv>().get("/health", async (c) => {
     const entries = await Promise.all(
       Object.entries(deps.checks).map(
-        async ([name, check]) => [name, (await check().catch(() => false)) ? "ok" : "down"] as const,
+        async ([name, check]) =>
+          [name, (await check().catch(() => false)) ? "ok" : "down"] as const,
       ),
     );
     const checks = Object.fromEntries(entries);
@@ -59,7 +60,13 @@ function apiRoutes(deps: AppDeps, core: Core) {
 export function createApp(deps: AppDeps): Hono<AppEnv> {
   const core = deps.core;
   const app = new Hono<AppEnv>();
-  app.use("*", requestContext({ trustProxy: core?.config.trustProxy ?? false, fallbackIp: core?.config.fallbackIp }));
+  app.use(
+    "*",
+    requestContext({
+      trustProxy: core?.config.trustProxy ?? false,
+      fallbackIp: core?.config.fallbackIp,
+    }),
+  );
 
   if (core === undefined) {
     // DB 없이 뜬 경우 (테스트, 장애): 상태 확인만 연다.

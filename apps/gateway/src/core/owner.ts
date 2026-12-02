@@ -9,7 +9,14 @@ export interface OwnerService {
   get: () => Promise<OwnerRow | null>;
   /** 마법사 시작 시 기본 행을 만든다 */
   ensure: () => Promise<OwnerRow>;
-  update: (patch: Partial<Pick<OwnerRow, "locale" | "timezone" | "publicOrigin" | "loginPolicy" | "displayName" | "setupCompletedAt">>) => Promise<OwnerRow>;
+  update: (
+    patch: Partial<
+      Pick<
+        OwnerRow,
+        "locale" | "timezone" | "publicOrigin" | "loginPolicy" | "displayName" | "setupCompletedAt"
+      >
+    >,
+  ) => Promise<OwnerRow>;
   isInstalled: () => Promise<boolean>;
   loginPolicy: () => Promise<LoginPolicy>;
   invalidate: () => void;
@@ -40,7 +47,11 @@ export function createOwnerService(db: Database): OwnerService {
       return row;
     },
     update: async (patch) => {
-      const [row] = await db.update(schema.owner).set(patch).where(eq(schema.owner.id, 1)).returning();
+      const [row] = await db
+        .update(schema.owner)
+        .set(patch)
+        .where(eq(schema.owner.id, 1))
+        .returning();
       if (row === undefined) throw new Error("owner 행이 없습니다");
       cache = row;
       return row;

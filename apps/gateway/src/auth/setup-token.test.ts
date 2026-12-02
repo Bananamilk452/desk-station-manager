@@ -41,7 +41,9 @@ describe("설정 토큰", () => {
   it("미리 정한 토큰(DESK_SETUP_TOKEN)을 쓸 수 있고 짧으면 거부한다", () => {
     const preset = "preset-token-0123456789-abcdef";
     expect(createSetupTokenManager({ configDir: dir, presetToken: preset }).issue()).toBe(preset);
-    expect(() => createSetupTokenManager({ configDir: dir, presetToken: "short" }).issue()).toThrow(/24자/);
+    expect(() => createSetupTokenManager({ configDir: dir, presetToken: "short" }).issue()).toThrow(
+      /24자/,
+    );
   });
 
   it("기동마다 새 토큰을 만든다", () => {

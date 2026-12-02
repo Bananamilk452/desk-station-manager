@@ -1,16 +1,19 @@
 import { and, eq, schema } from "@desk/db";
 import { AppError, ErrorCode } from "@desk/shared";
-import type {
-  AuthenticationResponseJSON,
-  RegistrationResponseJSON,
-} from "@simplewebauthn/server";
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { AppEnv } from "../context.ts";
 import type { Core } from "../core/index.ts";
 import { cookieOptions } from "./sessions.ts";
-import { CHALLENGE_COOKIE, RP_NAME, rpIdOf, webauthnOrigin, type ChallengePurpose } from "./webauthn.ts";
+import {
+  CHALLENGE_COOKIE,
+  RP_NAME,
+  rpIdOf,
+  webauthnOrigin,
+  type ChallengePurpose,
+} from "./webauthn.ts";
 
 // 패스키 등록/인증 흐름 (T1.10, T1.16, T1.20, T1.25). 마법사, 로그인, 재인증, 설정 화면이 같이 쓴다.
 
@@ -47,9 +50,14 @@ function toRegistrationJSON(r: RegistrationInput): RegistrationResponseJSON {
     id: r.id,
     rawId: r.rawId,
     type: r.type,
-    response: { clientDataJSON: r.response.clientDataJSON, attestationObject: r.response.attestationObject },
+    response: {
+      clientDataJSON: r.response.clientDataJSON,
+      attestationObject: r.response.attestationObject,
+    },
     clientExtensionResults: r.clientExtensionResults,
-    ...(r.authenticatorAttachment === undefined ? {} : { authenticatorAttachment: r.authenticatorAttachment }),
+    ...(r.authenticatorAttachment === undefined
+      ? {}
+      : { authenticatorAttachment: r.authenticatorAttachment }),
   };
 }
 
@@ -62,10 +70,14 @@ function toAuthenticationJSON(r: AuthenticationInput): AuthenticationResponseJSO
       clientDataJSON: r.response.clientDataJSON,
       authenticatorData: r.response.authenticatorData,
       signature: r.response.signature,
-      ...(typeof r.response["userHandle"] === "string" ? { userHandle: r.response["userHandle"] } : {}),
+      ...(typeof r.response["userHandle"] === "string"
+        ? { userHandle: r.response["userHandle"] }
+        : {}),
     },
     clientExtensionResults: r.clientExtensionResults,
-    ...(r.authenticatorAttachment === undefined ? {} : { authenticatorAttachment: r.authenticatorAttachment }),
+    ...(r.authenticatorAttachment === undefined
+      ? {}
+      : { authenticatorAttachment: r.authenticatorAttachment }),
   };
 }
 
@@ -82,7 +94,13 @@ async function originFor(c: Context<AppEnv>, core: Core) {
   return webauthnOrigin(c.var.req.selfOrigin, await core.publicOrigin());
 }
 
-function putChallenge(c: Context<AppEnv>, core: Core, purpose: ChallengePurpose, challenge: string, origin: string) {
+function putChallenge(
+  c: Context<AppEnv>,
+  core: Core,
+  purpose: ChallengePurpose,
+  challenge: string,
+  origin: string,
+) {
   const handle = core.challenges.put(purpose, challenge, origin);
   setCookie(c, CHALLENGE_COOKIE, handle, cookieOptions(c.var.req, 300));
 }
@@ -90,7 +108,8 @@ function putChallenge(c: Context<AppEnv>, core: Core, purpose: ChallengePurpose,
 function takeChallenge(c: Context<AppEnv>, core: Core, purpose: ChallengePurpose) {
   const pending = core.challenges.take(getCookie(c, CHALLENGE_COOKIE), purpose);
   deleteCookie(c, CHALLENGE_COOKIE, { path: "/" });
-  if (pending === null) throw new AppError(ErrorCode.BadRequest, "패스키 요청이 만료되었습니다. 다시 시도하세요");
+  if (pending === null)
+    throw new AppError(ErrorCode.BadRequest, "패스키 요청이 만료되었습니다. 다시 시도하세요");
   return pending;
 }
 
@@ -112,14 +131,22 @@ export async function startPasskeyRegistration(c: Context<AppEnv>, core: Core) {
     attestationType: "none",
     excludeCredentials: existing
       .filter((p) => p.credentialId !== null)
-      .map((p) => ({ id: p.credentialId ?? "", ...(p.transports === null ? {} : { transports: p.transports }) })),
+      .map((p) => ({
+        id: p.credentialId ?? "",
+        ...(p.transports === null ? {} : { transports: p.transports }),
+      })),
     authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
   });
   putChallenge(c, core, "register", options.challenge, origin);
   return options;
 }
 
-export async function finishPasskeyRegistration(c: Context<AppEnv>, core: Core, response: z.infer<typeof registrationResponseSchema>, name: string | undefined) {
+export async function finishPasskeyRegistration(
+  c: Context<AppEnv>,
+  core: Core,
+  response: z.infer<typeof registrationResponseSchema>,
+  name: string | undefined,
+) {
   requireSecureContext(c);
   const pending = takeChallenge(c, core, "register");
   let verification;
@@ -136,7 +163,8 @@ export async function finishPasskeyRegistration(c: Context<AppEnv>, core: Core, 
     core.logger.warn({ err }, "passkey registration verify failed");
     throw new AppError(ErrorCode.BadRequest, "패스키를 확인할 수 없습니다");
   }
-  if (!verification.verified) throw new AppError(ErrorCode.BadRequest, "패스키를 확인할 수 없습니다");
+  if (!verification.verified)
+    throw new AppError(ErrorCode.BadRequest, "패스키를 확인할 수 없습니다");
   const info = verification.registrationInfo;
   const [row] = await core.db
     .insert(schema.credentials)
@@ -156,7 +184,11 @@ export async function finishPasskeyRegistration(c: Context<AppEnv>, core: Core, 
   return row;
 }
 
-export async function startPasskeyAuthentication(c: Context<AppEnv>, core: Core, purpose: "login" | "reauth") {
+export async function startPasskeyAuthentication(
+  c: Context<AppEnv>,
+  core: Core,
+  purpose: "login" | "reauth",
+) {
   requireSecureContext(c);
   const origin = await originFor(c, core);
   const options = await core.webauthn.generateAuthenticationOptions({
@@ -165,7 +197,10 @@ export async function startPasskeyAuthentication(c: Context<AppEnv>, core: Core,
     // 단일 사용자이므로 등록된 패스키를 모두 허용 목록으로 준다 (discoverable 아닌 보안 키도 동작).
     allowCredentials: (await passkeys(core))
       .filter((p) => p.credentialId !== null)
-      .map((p) => ({ id: p.credentialId ?? "", ...(p.transports === null ? {} : { transports: p.transports }) })),
+      .map((p) => ({
+        id: p.credentialId ?? "",
+        ...(p.transports === null ? {} : { transports: p.transports }),
+      })),
   });
   putChallenge(c, core, purpose, options.challenge, origin);
   return options;
@@ -181,7 +216,10 @@ export async function finishPasskeyAuthentication(
   requireSecureContext(c);
   const pending = takeChallenge(c, core, purpose);
   const cred = await core.db.query.credentials.findFirst({
-    where: and(eq(schema.credentials.type, "passkey"), eq(schema.credentials.credentialId, response.id)),
+    where: and(
+      eq(schema.credentials.type, "passkey"),
+      eq(schema.credentials.credentialId, response.id),
+    ),
   });
   if (cred === undefined || cred.publicKey === null || cred.credentialId === null) return null;
   try {
@@ -201,7 +239,11 @@ export async function finishPasskeyAuthentication(
     if (!result.verified) return null;
     await core.db
       .update(schema.credentials)
-      .set({ counter: result.authenticationInfo.newCounter, lastUsedAt: new Date(), backedUp: result.authenticationInfo.credentialBackedUp })
+      .set({
+        counter: result.authenticationInfo.newCounter,
+        lastUsedAt: new Date(),
+        backedUp: result.authenticationInfo.credentialBackedUp,
+      })
       .where(eq(schema.credentials.id, cred.id));
     return cred;
   } catch (err) {

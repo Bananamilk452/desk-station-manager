@@ -21,7 +21,12 @@ import { createAuditService, type AuditService } from "./audit.ts";
 import type { SecretBox } from "./crypto/secretbox.ts";
 import type { MasterKeySource } from "./crypto/master-key.ts";
 import { createOwnerService, type OwnerService } from "./owner.ts";
-import { createSecretStore, ensureSystemKeys, type SecretStore, type SystemKeys } from "./secrets.ts";
+import {
+  createSecretStore,
+  ensureSystemKeys,
+  type SecretStore,
+  type SystemKeys,
+} from "./secrets.ts";
 import { createSettingsService, type SettingsService } from "./settings.ts";
 import { z } from "zod";
 
@@ -90,7 +95,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
 
   const subject =
     config.pushSubject ??
-    (config.envPublicOrigin?.startsWith("https://") === true ? config.envPublicOrigin : "mailto:desk-station@example.com");
+    (config.envPublicOrigin?.startsWith("https://") === true
+      ? config.envPublicOrigin
+      : "mailto:desk-station@example.com");
 
   const notifications = createNotificationService({
     db,
@@ -107,13 +114,24 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     await notifications.deliver(parsed.id, parsed.channel);
   });
 
-  const modules = loadModules({ builtin: CORE_MODULES, modules: opts.modules, settings, notifications, audit, logger });
+  const modules = loadModules({
+    builtin: CORE_MODULES,
+    modules: opts.modules,
+    settings,
+    notifications,
+    audit,
+    logger,
+  });
 
   // IP allowlist: 환경변수 > 설정 값 > 기본(사설망)
   let allowlist = createAllowlist(config.ipAllowlistOverride ?? DEFAULT_ALLOWLIST);
   const applyAllowlist = (entries: unknown) => {
     if (config.ipAllowlistOverride !== null) return;
-    if (Array.isArray(entries) && entries.every((e) => typeof e === "string") && entries.length > 0) {
+    if (
+      Array.isArray(entries) &&
+      entries.every((e) => typeof e === "string") &&
+      entries.length > 0
+    ) {
       allowlist = createAllowlist(entries);
     }
   };
@@ -143,7 +161,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     limiter: opts.limiter ?? new LoginLimiter(),
     challenges: new ChallengeStore(),
     webauthn: opts.webauthn ?? simpleWebAuthn,
-    setupToken: createSetupTokenManager({ configDir: config.configDir, presetToken: config.presetSetupToken }),
+    setupToken: createSetupTokenManager({
+      configDir: config.configDir,
+      presetToken: config.presetSetupToken,
+    }),
     jobs: opts.jobs,
     allowlist: () => allowlist,
     publicOrigin,

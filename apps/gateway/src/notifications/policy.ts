@@ -8,15 +8,24 @@ export interface DeliveryPlan {
   push: boolean;
 }
 
-export function planDelivery(channel: NotificationChannel, alwaysBoth: boolean, hasActiveClient: boolean): DeliveryPlan {
+export function planDelivery(
+  channel: NotificationChannel,
+  alwaysBoth: boolean,
+  hasActiveClient: boolean,
+): DeliveryPlan {
   if (alwaysBoth || channel === "both") return { toast: true, push: true };
   if (channel === "toast") return { toast: true, push: false };
   if (channel === "push") return { toast: false, push: true };
   return hasActiveClient ? { toast: true, push: false } : { toast: false, push: true };
 }
 
-export function toChannel(value: string | undefined, fallback: NotificationChannel): NotificationChannel {
-  return value === "auto" || value === "toast" || value === "push" || value === "both" ? value : fallback;
+export function toChannel(
+  value: string | undefined,
+  fallback: NotificationChannel,
+): NotificationChannel {
+  return value === "auto" || value === "toast" || value === "push" || value === "both"
+    ? value
+    : fallback;
 }
 
 /** 카테고리별 분당 발송 제한 (T1.58). 고정 창 카운터. */
@@ -51,7 +60,13 @@ export function isValidPushEndpoint(endpoint: string): boolean {
   }
   if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return false;
   const host = url.hostname;
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) return false;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".local")
+  )
+    return false;
   if (/^\d+\.\d+\.\d+\.\d+$/.test(host) || host.startsWith("[")) return false;
   return host.includes(".");
 }

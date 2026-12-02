@@ -41,7 +41,12 @@ export function fakeWebAuthn(): WebAuthnAdapter & { lastChallenge: () => string 
         registrationInfo: {
           fmt: "none",
           aaguid: "00000000-0000-0000-0000-000000000000",
-          credential: { id: opts.response.id, publicKey: new Uint8Array([1, 2, 3]), counter: 0, transports: ["internal"] },
+          credential: {
+            id: opts.response.id,
+            publicKey: new Uint8Array([1, 2, 3]),
+            counter: 0,
+            transports: ["internal"],
+          },
           credentialType: "public-key",
           attestationObject: new Uint8Array(),
           userVerified: true,
@@ -51,7 +56,8 @@ export function fakeWebAuthn(): WebAuthnAdapter & { lastChallenge: () => string 
         },
       });
     },
-    generateAuthenticationOptions: (opts) => Promise.resolve({ challenge: challenge(), rpId: opts.rpID }),
+    generateAuthenticationOptions: (opts) =>
+      Promise.resolve({ challenge: challenge(), rpId: opts.rpID }),
     verifyAuthenticationResponse: (opts) =>
       Promise.resolve({
         verified: opts.response.response.signature === "valid",
@@ -73,7 +79,11 @@ export function fakePush() {
   const statusByEndpoint = new Map<string, number>();
   const sender: PushSender = {
     send: (sub, payload, opts) => {
-      sent.push({ endpoint: sub.endpoint, payload, ...(opts.topic === undefined ? {} : { topic: opts.topic }) });
+      sent.push({
+        endpoint: sub.endpoint,
+        payload,
+        ...(opts.topic === undefined ? {} : { topic: opts.topic }),
+      });
       return Promise.resolve({ statusCode: statusByEndpoint.get(sub.endpoint) ?? 201 });
     },
   };
@@ -95,11 +105,23 @@ export interface Client {
   cookies: Map<string, string>;
   /** 마지막 응답의 Set-Cookie 원문 */
   lastSetCookies: string[];
-  req: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<Response>;
-  json: <T = Record<string, unknown>>(method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; body: T }>;
+  req: (
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) => Promise<Response>;
+  json: <T = Record<string, unknown>>(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) => Promise<{ status: number; body: T }>;
 }
 
-export async function createHarness(opts: { modules?: ServerModule[]; fallbackIp?: string } = {}): Promise<Harness> {
+export async function createHarness(
+  opts: { modules?: ServerModule[]; fallbackIp?: string } = {},
+): Promise<Harness> {
   const url = process.env["TEST_DATABASE_URL"];
   if (url === undefined) throw new Error("TEST_DATABASE_URL is required");
   const tdb = await createTestDatabase(url);
@@ -194,7 +216,11 @@ export const PASSWORD = "correct horse battery staple";
 /** 마법사를 끝까지 진행하고 로그인된 클라이언트를 돌려준다 */
 export async function completeSetup(h: Harness, client = h.client()) {
   await client.json("POST", "/api/setup/token", { token: h.setupToken });
-  await client.json("PUT", "/api/setup/basics", { locale: "ko", timezone: "Asia/Seoul", publicOrigin: null });
+  await client.json("PUT", "/api/setup/basics", {
+    locale: "ko",
+    timezone: "Asia/Seoul",
+    publicOrigin: null,
+  });
   await client.json("POST", "/api/setup/password", { password: PASSWORD });
   const codes = await client.json<{ codes: string[] }>("POST", "/api/setup/recovery-codes");
   const done = await client.json("POST", "/api/setup/complete");
