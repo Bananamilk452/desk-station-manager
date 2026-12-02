@@ -26,6 +26,8 @@ export const envSchema = z
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "postgres:// URL이어야 합니다"),
     CONFIG_DIR: z.string().default("/config"),
     DATA_DIR: z.string().default("/data"),
+    /** 썸네일 등 지워도 되는 캐시 */
+    CACHE_DIR: z.string().default("/cache"),
     WEB_DIST_DIR: optionalString,
     LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
     /** 마스터 키 (base64/hex 32바이트). 없으면 MASTER_KEY_FILE → CONFIG_DIR/master.key 순서 */

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestDatabase, type TestDatabase } from "@desk/db/testing";
@@ -126,6 +126,10 @@ export async function createHarness(
   if (url === undefined) throw new Error("TEST_DATABASE_URL is required");
   const tdb = await createTestDatabase(url);
   const configDir = mkdtempSync(join(tmpdir(), "desk-h-"));
+  const dataDir = join(configDir, "data");
+  const cacheDir = join(configDir, "cache");
+  mkdirSync(join(dataDir, "files"), { recursive: true });
+  mkdirSync(cacheDir, { recursive: true });
   const push = fakePush();
   const webauthn = fakeWebAuthn();
   const logger = pino({ level: "silent" });
@@ -135,6 +139,8 @@ export async function createHarness(
       trustProxy: true,
       ipAllowlistOverride: null,
       configDir,
+      dataDir,
+      cacheDir,
       masterKey: { source: "env", path: null },
       fallbackIp: opts.fallbackIp ?? "127.0.0.1",
     },

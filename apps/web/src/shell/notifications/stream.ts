@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { dispatchModuleEvent } from "../events.ts";
 
 // SSE 알림 채널 (T1.53) + 탭 활성 상태 보고 (T1.57).
 // 활성 탭이 하나라도 있으면 서버는 토스트만 보내고, 없으면 Push를 보낸다.
@@ -48,6 +49,9 @@ export function useNotificationStream(opts: {
       if (!parsed.success) return;
       void queryClient.invalidateQueries({ queryKey: ["notifications"] });
       if (parsed.data.toast) showToast(parsed.data.notification, onOpenLink);
+    });
+    es.addEventListener("module", (e) => {
+      dispatchModuleEvent(JSON.parse(String(e.data)));
     });
     es.addEventListener("changed", () => {
       void queryClient.invalidateQueries({ queryKey: ["notifications"] });

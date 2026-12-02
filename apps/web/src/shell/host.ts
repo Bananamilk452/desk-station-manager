@@ -5,6 +5,7 @@ import { disablePush, enablePush, getPushState, shownNotifications } from "../li
 import { useThemeStore } from "../lib/theme.ts";
 import { registerPasskey } from "../lib/webauthn.ts";
 import { webModuleMap } from "../modules/registry.ts";
+import { subscribeModuleEvent } from "./events.ts";
 import { useReauthStore } from "./reauth.tsx";
 import { useWindowStore } from "./windows/store.ts";
 
@@ -66,4 +67,18 @@ export const hostApi: HostApi = {
   },
   registerPasskey: (name) => withReauth(() => registerPasskey("/api/auth/passkeys", name)),
   withReauth,
+  events: { subscribe: subscribeModuleEvent },
+  appForFile,
 };
+
+/** 매니페스트 app.opens로 파일을 열 앱을 찾는다 (T2.21) */
+export function appForFile(path: string): string | null {
+  const name = path.split("/").pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const ext = name.slice(dot + 1).toLowerCase();
+  for (const m of webModuleMap.values()) {
+    if (m.manifest.app?.opens?.includes(ext) === true) return m.manifest.id;
+  }
+  return null;
+}
