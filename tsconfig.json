@@ -1,0 +1,9 @@
+{
+  // 루트 수준 파일(테스트/설정/E2E) 타입체크용. 각 패키지는 자기 tsconfig.json을 쓴다.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom"],
+    "types": ["node"]
+  },
+  "include": ["vitest.config.ts", "playwright.config.ts", "scripts", "e2e"]
+}
