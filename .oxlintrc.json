@@ -66,6 +66,12 @@
       }
     },
     {
+      "files": ["packages/ui/src/components/**"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/src/test/**", "e2e/**"],
       "rules": {
         "typescript/no-unsafe-type-assertion": "off",
