@@ -1,0 +1,38 @@
+import { fileURLToPath } from "node:url";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Pool } from "pg";
+import * as schema from "./schema/index.ts";
+
+export type Schema = typeof schema;
+export type Database = NodePgDatabase<Schema>;
+
+export const MIGRATIONS_DIR = fileURLToPath(new URL("../drizzle", import.meta.url));
+
+export interface DbHandle {
+  pool: Pool;
+  db: Database;
+  close: () => Promise<void>;
+}
+
+export function createDb(connectionString: string, options: { max?: number } = {}): DbHandle {
+  const pool = new Pool({ connectionString, max: options.max ?? 10 });
+  const db = drizzle(pool, { schema });
+  return { pool, db, close: () => pool.end() };
+}
+
+/** 기동 시 호출한다. 적용되지 않은 마이그레이션을 순서대로 실행한다. */
+export async function runMigrations(db: Database): Promise<void> {
+  await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+}
+
+export async function pingDb(pool: Pool): Promise<boolean> {
+  try {
+    await pool.query("select 1");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export { schema };
