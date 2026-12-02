@@ -400,6 +400,9 @@ data: {"source":"mail","tookMs":143}
 
 ### 7.15 셸 UI (apps/web)
 - 바탕화면, 작업표시줄(실행 중 창, 알림 아이콘), 창 관리자, 앱 런처, 알림 센터, 테마(다크/라이트), 위젯(선택).
+- **UI 컴포넌트는 shadcn/ui(Radix 기반, `radix-nova` 스타일)를 `packages/ui`에 설치해 쓴다.** 직접 만든 범용 컴포넌트를 따로 두지 않고, 필요한 컴포넌트는 shadcn CLI(`pnpm dlx shadcn add <name> -c packages/ui`)로 추가한다. 클래스 결합은 shadcn의 `cn()`을 쓴다.
+- **기본 테마는 사쿠라(벚꽃) 색 기반**이다. shadcn 테마 토큰(`--primary`, `--background` 등)을 벚꽃 분홍(oklch hue 350 전후)으로 정의한다. 라이트: 연한 벚꽃잎 배경 + 진한 벚꽃 강조색. 다크: 밤 벚꽃(짙은 자주빛 남색) 배경 + 밝은 벚꽃 강조색. 토큰은 `packages/ui/src/styles/globals.css` 한 곳에서 관리한다.
+- **기본 글꼴은 Pretendard**(Variable, OFL-1.1)다. CSP(`font-src 'self'`)를 지키기 위해 CDN을 쓰지 않고 `pretendard` 패키지의 dynamic subset CSS/woff2를 번들에 포함한다.
 - **창 관리자**: 상태(위치/크기/z-index/최소화/최대화)는 Zustand 스토어로 직접 관리한다. 드래그/리사이즈는 `react-rnd` 또는 자체 pointer 이벤트로 구현하고, 가장자리 스냅, 창 포커스/z-order, 작업표시줄 연동, 레이아웃 복원(`device` 설정)을 직접 만든다. 도킹/타일링은 1차 범위에서 제외한다. 참고 구현: daedalOS, Puter (구조와 동작 참고용. 코드 복사 전 라이선스 확인 `[확인 필요]`).
 - 각 앱은 `React.lazy`로 분할 로딩하고 창 단위 에러 바운더리로 격리한다.
 - PWA 설치 지원 (manifest, Service Worker는 앱 셸 캐시와 Push 처리).

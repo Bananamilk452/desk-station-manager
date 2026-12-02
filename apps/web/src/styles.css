@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "@desk/ui/globals.css";
 
 html,
 body,
@@ -9,6 +9,5 @@ body,
 body {
   margin: 0;
   overflow: hidden;
-  font-family:
-    system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-family: var(--font-sans);
 }

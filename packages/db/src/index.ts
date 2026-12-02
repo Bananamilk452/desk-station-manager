@@ -36,3 +36,20 @@ export async function pingDb(pool: Pool): Promise<boolean> {
 }
 
 export { schema };
+export {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";

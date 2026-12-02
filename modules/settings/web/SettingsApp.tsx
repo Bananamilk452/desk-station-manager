@@ -1,0 +1,83 @@
+import type { AppProps } from "@desk/module-sdk/web";
+import { cn } from "@desk/ui/lib/utils";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  BellIcon,
+  BlocksIcon,
+  LaptopIcon,
+  PaletteIcon,
+  ScrollTextIcon,
+  ShieldIcon,
+} from "lucide-react";
+import { useState, type ComponentType } from "react";
+import "./rjsf.css";
+import { AuditSection } from "./sections/Audit.tsx";
+import { GeneralSection } from "./sections/General.tsx";
+import { ModulesSection } from "./sections/Modules.tsx";
+import { NotificationsSection } from "./sections/Notifications.tsx";
+import { SecuritySection } from "./sections/Security.tsx";
+import { SessionsSection } from "./sections/Sessions.tsx";
+
+// 설정 앱 (T1.42): 일반, 모듈별 설정, 보안, 기기(세션), 알림, 감사 로그
+
+const TABS: Array<{
+  id: string;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+  Section: ComponentType;
+}> = [
+  { id: "general", label: "일반", icon: PaletteIcon, Section: GeneralSection },
+  { id: "modules", label: "앱 설정", icon: BlocksIcon, Section: ModulesSection },
+  { id: "security", label: "보안", icon: ShieldIcon, Section: SecuritySection },
+  { id: "sessions", label: "기기", icon: LaptopIcon, Section: SessionsSection },
+  { id: "notifications", label: "알림", icon: BellIcon, Section: NotificationsSection },
+  { id: "audit", label: "감사 로그", icon: ScrollTextIcon, Section: AuditSection },
+];
+
+// 앱 창마다 독립된 쿼리 캐시 (셸과 분리)
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+});
+
+export default function SettingsApp({ params }: AppProps) {
+  const [tab, setTab] = useState(params["tab"] ?? "general");
+  // 딥링크로 다시 열리면(params.tab 변경) 해당 탭으로 이동한다
+  const [lastParam, setLastParam] = useState(params["tab"]);
+  if (params["tab"] !== lastParam) {
+    setLastParam(params["tab"]);
+    if (params["tab"] !== undefined) setTab(params["tab"]);
+  }
+  const current = TABS.find((t) => t.id === tab) ?? TABS[0];
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <div className="flex h-full min-h-0">
+        <nav
+          className="flex w-44 shrink-0 flex-col gap-0.5 border-r bg-sidebar p-2"
+          aria-label="설정 메뉴"
+        >
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={cn(
+                "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors",
+                t.id === current?.id
+                  ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                  : "text-sidebar-foreground hover:bg-sidebar-accent/60",
+              )}
+              aria-current={t.id === current?.id ? "page" : undefined}
+            >
+              <t.icon className="size-4 text-sidebar-primary" />
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        <div className="min-w-0 flex-1 overflow-auto p-5">
+          {current !== undefined && <current.Section />}
+        </div>
+      </div>
+    </QueryClientProvider>
+  );
+}

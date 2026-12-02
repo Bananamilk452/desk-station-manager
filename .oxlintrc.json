@@ -19,7 +19,7 @@
     "typescript/consistent-type-imports": "error",
     "no-console": ["warn", { "allow": ["warn", "error"] }],
     "react/react-in-jsx-scope": "off",
-    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
+    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css", "**/zod-config.ts"] }],
     "no-restricted-imports": [
       "error",
       {
@@ -63,6 +63,25 @@
       "files": ["**/*.test.ts", "**/*.test.tsx", "e2e/**", "scripts/**", "**/cli/**"],
       "rules": {
         "no-console": "off"
+      }
+    },
+    {
+      "files": ["apps/web/public/sw.js"],
+      "rules": {
+        "unicorn/require-post-message-target-origin": "off"
+      }
+    },
+    {
+      "files": ["packages/ui/src/components/**"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/src/test/**", "e2e/**"],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/no-unnecessary-type-parameters": "off"
       }
     }
   ]

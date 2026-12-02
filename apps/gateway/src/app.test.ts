@@ -30,7 +30,9 @@ describe("gateway app", () => {
   it("없는 API는 표준 에러 형식으로 404", async () => {
     const app = createApp({ version: "test", logger, checks: {} });
     const res = await app.request("/api/nope");
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: { code: "NOT_FOUND", message: expect.any(String) } });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: { code: "UNAVAILABLE", message: expect.any(String) },
+    });
   });
 });

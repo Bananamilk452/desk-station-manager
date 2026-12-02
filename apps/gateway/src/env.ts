@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseCidr } from "./security/ip.ts";
 
 const optionalString = z
   .string()
@@ -27,6 +28,39 @@ export const envSchema = z
     DATA_DIR: z.string().default("/data"),
     WEB_DIST_DIR: optionalString,
     LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
+    /** 마스터 키 (base64/hex 32바이트). 없으면 MASTER_KEY_FILE → CONFIG_DIR/master.key 순서 */
+    MASTER_KEY: optionalString,
+    MASTER_KEY_FILE: optionalString,
+    /** 리버스 프록시 뒤에 있을 때 X-Forwarded-* 헤더를 신뢰한다 */
+    TRUST_PROXY: z
+      .enum(["true", "false", "1", "0", ""])
+      .default("false")
+      .transform((v) => v === "true" || v === "1"),
+    /** 쉼표로 구분한 CIDR. 설정 화면 값보다 우선한다 (잠겼을 때 복구용) */
+    IP_ALLOWLIST: optionalString.pipe(
+      z
+        .string()
+        .transform((v) =>
+          v
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        )
+        .refine(
+          (list) => list.every((e) => parseCidr(e) !== null),
+          "CIDR 목록 형식이 올바르지 않습니다",
+        )
+        .optional(),
+    ),
+    /** 자동 설치용으로 설정 토큰을 미리 정한다 (24자 이상) */
+    DESK_SETUP_TOKEN: optionalString.pipe(z.string().min(24, "24자 이상이어야 합니다").optional()),
+    /** VAPID subject (mailto: 또는 https:) */
+    PUSH_SUBJECT: optionalString.pipe(
+      z
+        .string()
+        .regex(/^(mailto:|https:\/\/)/, "mailto: 또는 https:// 로 시작해야 합니다")
+        .optional(),
+    ),
   })
   .refine((e) => (e.TLS_CERT === undefined) === (e.TLS_KEY === undefined), {
     message: "TLS_CERT와 TLS_KEY는 함께 설정해야 합니다",

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -6,9 +7,18 @@ const gatewayUrl = process.env["GATEWAY_URL"] ?? "http://localhost:8080";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@rjsf/validator-ajv8": fileURLToPath(new URL("./src/lib/rjsf-ajv-stub.ts", import.meta.url)),
+    },
+    // 워크스페이스 패키지(modules/*, packages/ui)가 같은 React 인스턴스를 쓰게 한다
+    dedupe: ["react", "react-dom"],
+  },
   server: {
     port: 5173,
     proxy: {
+      // SSE(/api/notifications/stream)도 같은 프록시를 쓴다
       "/api": { target: gatewayUrl, changeOrigin: false },
     },
   },

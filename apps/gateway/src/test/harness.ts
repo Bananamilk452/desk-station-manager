@@ -1,0 +1,249 @@
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createTestDatabase, type TestDatabase } from "@desk/db/testing";
+import type { ServerModule } from "@desk/module-sdk/server";
+import { pino } from "pino";
+import { createApp } from "../app.ts";
+import { LoginLimiter } from "../auth/rate-limit.ts";
+import type { WebAuthnAdapter } from "../auth/webauthn.ts";
+import { createSecretBox } from "../core/crypto/secretbox.ts";
+import { createCore, type Core } from "../core/index.ts";
+import { createInlineJobRunner } from "../jobs/queue.ts";
+import type { PushSender } from "../notifications/service.ts";
+
+// gateway 통합 테스트 도구: 빈 DB + 코어 + 앱 + 쿠키를 기억하는 클라이언트.
+
+export const ORIGIN = "http://localhost:8080";
+
+/** clientDataJSON/signature 값이 "valid"면 통과시키는 가짜 WebAuthn */
+export function fakeWebAuthn(): WebAuthnAdapter & { lastChallenge: () => string } {
+  let last = "";
+  const challenge = () => {
+    last = randomBytes(16).toString("base64url");
+    return last;
+  };
+  return {
+    lastChallenge: () => last,
+    generateRegistrationOptions: (opts) =>
+      Promise.resolve({
+        challenge: challenge(),
+        rp: { name: opts.rpName, id: opts.rpID },
+        user: { id: "dXNlcg", name: opts.userName, displayName: opts.userName },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      }),
+    verifyRegistrationResponse: (opts) => {
+      const ok = opts.response.response.clientDataJSON === "valid";
+      if (!ok) return Promise.resolve({ verified: false });
+      return Promise.resolve({
+        verified: true,
+        registrationInfo: {
+          fmt: "none",
+          aaguid: "00000000-0000-0000-0000-000000000000",
+          credential: {
+            id: opts.response.id,
+            publicKey: new Uint8Array([1, 2, 3]),
+            counter: 0,
+            transports: ["internal"],
+          },
+          credentialType: "public-key",
+          attestationObject: new Uint8Array(),
+          userVerified: true,
+          credentialDeviceType: "multiDevice",
+          credentialBackedUp: true,
+          origin: typeof opts.expectedOrigin === "string" ? opts.expectedOrigin : "",
+        },
+      });
+    },
+    generateAuthenticationOptions: (opts) =>
+      Promise.resolve({ challenge: challenge(), rpId: opts.rpID }),
+    verifyAuthenticationResponse: (opts) =>
+      Promise.resolve({
+        verified: opts.response.response.signature === "valid",
+        authenticationInfo: {
+          credentialID: opts.credential.id,
+          newCounter: opts.credential.counter + 1,
+          userVerified: true,
+          credentialDeviceType: "multiDevice",
+          credentialBackedUp: true,
+          origin: "",
+          rpID: "",
+        },
+      }),
+  };
+}
+
+export function fakePush() {
+  const sent: Array<{ endpoint: string; payload: string; topic?: string }> = [];
+  const statusByEndpoint = new Map<string, number>();
+  const sender: PushSender = {
+    send: (sub, payload, opts) => {
+      sent.push({
+        endpoint: sub.endpoint,
+        payload,
+        ...(opts.topic === undefined ? {} : { topic: opts.topic }),
+      });
+      return Promise.resolve({ statusCode: statusByEndpoint.get(sub.endpoint) ?? 201 });
+    },
+  };
+  return { sender, sent, statusByEndpoint };
+}
+
+export interface Harness {
+  tdb: TestDatabase;
+  core: Core;
+  app: ReturnType<typeof createApp>;
+  push: ReturnType<typeof fakePush>;
+  webauthn: ReturnType<typeof fakeWebAuthn>;
+  setupToken: string;
+  client: (opts?: { ip?: string; origin?: string }) => Client;
+  close: () => Promise<void>;
+}
+
+export interface Client {
+  cookies: Map<string, string>;
+  /** 마지막 응답의 Set-Cookie 원문 */
+  lastSetCookies: string[];
+  req: (
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) => Promise<Response>;
+  json: <T = Record<string, unknown>>(
+    method: string,
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) => Promise<{ status: number; body: T }>;
+}
+
+export async function createHarness(
+  opts: { modules?: ServerModule[]; fallbackIp?: string } = {},
+): Promise<Harness> {
+  const url = process.env["TEST_DATABASE_URL"];
+  if (url === undefined) throw new Error("TEST_DATABASE_URL is required");
+  const tdb = await createTestDatabase(url);
+  const configDir = mkdtempSync(join(tmpdir(), "desk-h-"));
+  const push = fakePush();
+  const webauthn = fakeWebAuthn();
+  const logger = pino({ level: "silent" });
+  const core = await createCore({
+    config: {
+      envPublicOrigin: null,
+      trustProxy: true,
+      ipAllowlistOverride: null,
+      configDir,
+      masterKey: { source: "env", path: null },
+      fallbackIp: opts.fallbackIp ?? "127.0.0.1",
+    },
+    db: tdb.db,
+    box: await createSecretBox(new Uint8Array(randomBytes(32))),
+    logger,
+    jobs: createInlineJobRunner(),
+    modules: opts.modules ?? [],
+    webauthn,
+    push: push.sender,
+    limiter: new LoginLimiter({
+      freeFailures: 4,
+      baseDelayMs: 60_000,
+      maxDelayMs: 600_000,
+      maxAttemptsPerWindow: 1000,
+      windowMs: 60_000,
+      forgetAfterMs: 3_600_000,
+    }),
+  });
+  const setupToken = core.setupToken.issue();
+  const app = createApp({ version: "test", logger, core, checks: {} });
+
+  const client = (c: { ip?: string; origin?: string } = {}): Client => {
+    const cookies = new Map<string, string>();
+    const self: Client = {
+      cookies,
+      lastSetCookies: [],
+      req: async (method, path, body, headers = {}) => {
+        const h: Record<string, string> = {
+          host: "localhost:8080",
+          origin: c.origin ?? ORIGIN,
+          "x-forwarded-for": c.ip ?? "127.0.0.1",
+          ...headers,
+        };
+        if (cookies.size > 0) h["cookie"] = [...cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+        if (body !== undefined) h["content-type"] = "application/json";
+        const res = await app.request(`${ORIGIN}${path}`, {
+          method,
+          headers: h,
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        self.lastSetCookies = res.headers.getSetCookie();
+        for (const sc of self.lastSetCookies) {
+          const [pair] = sc.split(";");
+          const [name, ...rest] = (pair ?? "").split("=");
+          if (name === undefined) continue;
+          const value = rest.join("=");
+          if (value === "" || /max-age=0/i.test(sc)) cookies.delete(name.trim());
+          else cookies.set(name.trim(), value);
+        }
+        return res;
+      },
+      json: async (method, path, body, headers) => {
+        const res = await self.req(method, path, body, headers);
+        const text = await res.text();
+        return { status: res.status, body: (text === "" ? {} : JSON.parse(text)) as never };
+      },
+    };
+    return self;
+  };
+
+  return {
+    tdb,
+    core,
+    app,
+    push,
+    webauthn,
+    setupToken,
+    client,
+    close: async () => {
+      await tdb.drop();
+      rmSync(configDir, { recursive: true, force: true });
+    },
+  };
+}
+
+export const PASSWORD = "correct horse battery staple";
+
+/** 마법사를 끝까지 진행하고 로그인된 클라이언트를 돌려준다 */
+export async function completeSetup(h: Harness, client = h.client()) {
+  await client.json("POST", "/api/setup/token", { token: h.setupToken });
+  await client.json("PUT", "/api/setup/basics", {
+    locale: "ko",
+    timezone: "Asia/Seoul",
+    publicOrigin: null,
+  });
+  await client.json("POST", "/api/setup/password", { password: PASSWORD });
+  const codes = await client.json<{ codes: string[] }>("POST", "/api/setup/recovery-codes");
+  const done = await client.json("POST", "/api/setup/complete");
+  if (done.status !== 200) throw new Error(`setup failed: ${JSON.stringify(done.body)}`);
+  return { client, codes: codes.body.codes };
+}
+
+export function regResponse(id: string, valid = true) {
+  return {
+    id,
+    rawId: id,
+    type: "public-key",
+    response: { clientDataJSON: valid ? "valid" : "bad", attestationObject: "x" },
+    clientExtensionResults: {},
+  };
+}
+
+export function authResponse(id: string, valid = true) {
+  return {
+    id,
+    rawId: id,
+    type: "public-key",
+    response: { clientDataJSON: "x", authenticatorData: "x", signature: valid ? "valid" : "bad" },
+    clientExtensionResults: {},
+  };
+}

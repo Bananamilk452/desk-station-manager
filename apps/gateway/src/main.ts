@@ -1,12 +1,17 @@
-import { readFileSync } from "node:fs";
-import { createServer as createHttpsServer } from "node:https";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createDb, pingDb, runMigrations } from "@desk/db";
 import { createApp } from "./app.ts";
+import { protectSetupToken } from "./auth/setup-token.ts";
+import { loadMasterKey, MasterKeyError } from "./core/crypto/master-key.ts";
+import { createSecretBox } from "./core/crypto/secretbox.ts";
+import { createCore } from "./core/index.ts";
+import { registerSecretValue } from "./core/redact.ts";
 import { EnvError, loadEnv } from "./env.ts";
 import { startJobQueue } from "./jobs/queue.ts";
 import { createLogger } from "./logger.ts";
+import { installedModules } from "./modules/installed.ts";
+import { tlsServerOptions } from "./server-options.ts";
 import { webStatic } from "./static.ts";
 
 const VERSION = process.env["npm_package_version"] ?? "0.0.0";
@@ -15,15 +20,64 @@ async function main(): Promise<void> {
   const env = loadEnv();
   const logger = createLogger(env.LOG_LEVEL, env.NODE_ENV === "development");
 
+  const masterKey = loadMasterKey({
+    envValue: env.MASTER_KEY,
+    secretFile: env.MASTER_KEY_FILE,
+    configDir: env.CONFIG_DIR,
+  });
+  registerSecretValue(Buffer.from(masterKey.key).toString("base64"));
+  if (masterKey.source === "generated") {
+    logger.warn(
+      { path: masterKey.path },
+      "generated a new master key. Back up this file: secrets cannot be recovered without it",
+    );
+  } else {
+    logger.info({ source: masterKey.source }, "master key loaded");
+  }
+
   const dbHandle = createDb(env.DATABASE_URL);
   logger.info("running database migrations");
   await runMigrations(dbHandle.db);
 
   const queue = await startJobQueue(env.DATABASE_URL, logger);
+  const core = await createCore({
+    config: {
+      envPublicOrigin: env.PUBLIC_ORIGIN ?? null,
+      trustProxy: env.TRUST_PROXY,
+      ipAllowlistOverride: env.IP_ALLOWLIST ?? null,
+      configDir: env.CONFIG_DIR,
+      presetSetupToken: env.DESK_SETUP_TOKEN,
+      masterKey: { source: masterKey.source, path: masterKey.path ?? null },
+      pushSubject: env.PUSH_SUBJECT,
+    },
+    db: dbHandle.db,
+    box: await createSecretBox(masterKey.key),
+    logger,
+    jobs: queue,
+    modules: installedModules,
+  });
+
+  if (!(await core.owner.isInstalled())) {
+    const token = core.setupToken.issue();
+    // 설정 토큰은 여기서 한 번만 출력하고, 이후 로그에서는 가린다 (T1.6).
+    process.stdout.write(
+      [
+        "",
+        "============================================================",
+        " Desk Station 설치 마법사 / setup wizard",
+        ` 설정 토큰(setup token): ${token}`,
+        ` 같은 값이 ${env.CONFIG_DIR}/setup-token 에도 있습니다.`,
+        "============================================================",
+        "",
+      ].join("\n"),
+    );
+    protectSetupToken(token);
+  }
 
   const app = createApp({
     version: VERSION,
     logger,
+    core,
     checks: {
       db: () => pingDb(dbHandle.pool),
       queue: () => Promise.resolve(queue.isReady()),
@@ -38,29 +92,18 @@ async function main(): Promise<void> {
     logger.warn({ webDist }, "web dist not found; serving API only");
   }
 
-  const tls = env.TLS_CERT !== undefined && env.TLS_KEY !== undefined;
-  const server = serve(
-    {
-      fetch: app.fetch,
-      hostname: env.HOST,
-      port: env.PORT,
-      ...(tls
-        ? {
-            createServer: createHttpsServer,
-            serverOptions: {
-              cert: readFileSync(env.TLS_CERT ?? ""),
-              key: readFileSync(env.TLS_KEY ?? ""),
-            },
-          }
-        : {}),
-    },
-    (info) => {
-      logger.info(
-        { port: info.port, tls, publicOrigin: env.PUBLIC_ORIGIN ?? null },
-        "gateway listening",
-      );
-    },
-  );
+  const tls = tlsServerOptions(env);
+  const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT, ...tls }, (info) => {
+    logger.info(
+      {
+        port: info.port,
+        tls: tls !== null,
+        publicOrigin: env.PUBLIC_ORIGIN ?? null,
+        modules: installedModules.map((m) => m.manifest.id),
+      },
+      "gateway listening",
+    );
+  });
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, "shutting down");
@@ -74,7 +117,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  if (err instanceof EnvError) {
+  if (err instanceof EnvError || err instanceof MasterKeyError) {
     console.error(err.message);
   } else {
     console.error("gateway failed to start", err);

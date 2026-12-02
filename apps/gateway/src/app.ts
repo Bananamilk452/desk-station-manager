@@ -1,19 +1,29 @@
 import { AppError, ErrorCode, errorBody, type HealthResponse } from "@desk/shared";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import type { AppEnv } from "./context.ts";
+import type { Core } from "./core/index.ts";
+import { scrubString } from "./core/redact.ts";
+import { ipAllowlist, originCheck, requestContext, setupAndAuth } from "./http/middleware.ts";
 import type { Logger } from "./logger.ts";
+import { authRoutes } from "./routes/auth.ts";
+import { notificationRoutes } from "./routes/notifications.ts";
+import { settingsRoutes } from "./routes/settings.ts";
+import { setupRoutes } from "./routes/setup.ts";
+import { auditRoutes, moduleRoutes, systemRoutes } from "./routes/system.ts";
 
 export interface AppDeps {
   version: string;
   logger: Logger;
   checks: Record<string, () => Promise<boolean>>;
   startedAt?: number;
+  /** DB가 필요한 코어 서비스. 없으면 /api/health 외의 API는 503 */
+  core?: Core;
 }
 
-export function createApp(deps: AppDeps) {
+function healthRoute(deps: AppDeps) {
   const startedAt = deps.startedAt ?? Date.now();
-
-  const api = new Hono().get("/health", async (c) => {
+  return new Hono<AppEnv>().get("/health", async (c) => {
     const entries = await Promise.all(
       Object.entries(deps.checks).map(
         async ([name, check]) =>
@@ -30,8 +40,46 @@ export function createApp(deps: AppDeps) {
     };
     return c.json(body, allOk ? 200 : 503);
   });
+}
 
-  const app = new Hono().route("/api", api);
+/** 전체 API 라우트. 체이닝으로 정의해 AppType을 유지한다 (SPEC 5.1). */
+function apiRoutes(deps: AppDeps, core: Core) {
+  return new Hono<AppEnv>().route(
+    "/api",
+    healthRoute(deps)
+      .route("/system", systemRoutes(core, deps.version))
+      .route("/setup", setupRoutes(core))
+      .route("/auth", authRoutes(core))
+      .route("/settings", settingsRoutes(core))
+      .route("/notifications", notificationRoutes(core))
+      .route("/modules", moduleRoutes(core))
+      .route("/audit", auditRoutes(core)),
+  );
+}
+
+export function createApp(deps: AppDeps): Hono<AppEnv> {
+  const core = deps.core;
+  const app = new Hono<AppEnv>();
+  app.use(
+    "*",
+    requestContext({
+      trustProxy: core?.config.trustProxy ?? false,
+      fallbackIp: core?.config.fallbackIp,
+    }),
+  );
+
+  if (core === undefined) {
+    // DB 없이 뜬 경우 (테스트, 장애): 상태 확인만 연다.
+    app.route("/api", healthRoute(deps));
+    app.use("/api/*", () => {
+      throw new AppError(ErrorCode.Unavailable, "서비스가 준비되지 않았습니다");
+    });
+  } else {
+    app.use("*", ipAllowlist(core));
+    app.use("/api/*", originCheck(core));
+    app.use("/api/*", setupAndAuth(core));
+    app.route("/", apiRoutes(deps, core));
+  }
 
   app.notFound((c) => {
     if (c.req.path.startsWith("/api/")) {
@@ -46,7 +94,7 @@ export function createApp(deps: AppDeps) {
     }
     if (err instanceof HTTPException) {
       const code = err.status === 401 ? ErrorCode.Unauthorized : ErrorCode.BadRequest;
-      return c.json(errorBody(code, err.message || "잘못된 요청입니다"), err.status);
+      return c.json(errorBody(code, scrubString(err.message) || "잘못된 요청입니다"), err.status);
     }
     deps.logger.error({ err, path: c.req.path }, "unhandled error");
     return c.json(errorBody(ErrorCode.Internal, "내부 오류가 발생했습니다"), 500);
@@ -55,6 +103,5 @@ export function createApp(deps: AppDeps) {
   return app;
 }
 
-export type App = ReturnType<typeof createApp>;
 /** 프론트의 `hc<AppType>`에서 사용한다. */
-export type AppType = App;
+export type AppType = ReturnType<typeof apiRoutes>;
