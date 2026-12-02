@@ -20,9 +20,11 @@
 `MODULE_SDK_API_VERSION`을 2로 올리고 다음을 추가한다. 기존 필드는 그대로다 (v1 모듈은 수정 없이 동작).
 
 **매니페스트**
+
 - `app.opens?: string[]`: 앱이 여는 파일 확장자(소문자, 점 없이). 셸의 `host.appForFile(path)`가 이 값으로 앱을 찾고, `{ path }` 파라미터로 연다.
 
 **서버 `ModuleContext`**
+
 - `paths: { data, cache }`: `DATA_DIR`(기본 `/data`)과 `CACHE_DIR`(기본 `/cache`, 새 환경변수). 파일 볼륨은 `<data>/files`.
 - `kv: { get(key, schema), set, delete }`: Postgres `module_kv(module_id, key, value jsonb)`. 읽을 때 zod로 검증하고, 형식이 틀리면 null.
 - `jobs: { register, enqueue }`: pg-boss. 큐 이름 앞에 `<moduleId>.`가 붙는다.
@@ -31,11 +33,13 @@
 - `ServerModule.stop?(ctx)`: 종료 시 감시자/타이머 정리.
 
 **웹 `HostApi`**
+
 - `events.subscribe(moduleId, type, fn)`: 위 SSE 이벤트를 받는다.
 - `appForFile(path)`.
 - 창 간 드래그 프로토콜(`deskDragMove`, `deskDragEnd`, `useDeskDropTarget`)은 ADR 014에 적는다.
 
 **기타**
+
 - `/api/*`의 `Cache-Control: no-store`는 응답에 값이 없을 때만 붙인다. 썸네일은 `private, max-age=3600`을 쓴다.
 
 ## 결과

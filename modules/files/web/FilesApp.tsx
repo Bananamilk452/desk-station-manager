@@ -316,7 +316,9 @@ function FilesWindow({ windowId, params }: AppProps) {
         );
         if (valid.length === 0) return;
         try {
-          const policy = await resolvePolicy(valid, dest);
+          // 같은 폴더에 복사하면 항상 이름이 겹치므로 묻지 않고 "이름 (2)"로 만든다 (Finder와 같다)
+          const sameDir = mode === "copy" && valid.every((s) => parentPath(s) === dest);
+          const policy = sameDir ? "rename" : await resolvePolicy(valid, dest);
           if (policy === null) return;
           const { task } = await filesApi.transfer(mode, valid, dest, policy);
           watchTask(task);
