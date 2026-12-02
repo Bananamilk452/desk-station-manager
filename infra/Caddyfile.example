@@ -1,0 +1,39 @@
+# Desk Station 앞단 Caddy 예시 (T1.29, ADR 011)
+# cp Caddyfile.example Caddyfile 후 아래 세 방식 중 하나만 남긴다.
+# gateway 환경변수: TRUST_PROXY=true, PUBLIC_ORIGIN=https://{$DESK_DOMAIN}
+# 공통: Caddy가 X-Forwarded-For/Proto/Host를 붙여 gateway로 넘긴다 (reverse_proxy 기본 동작).
+
+# ── (A) 공개 도메인: 80/443이 인터넷에서 열려 있으면 Let's Encrypt가 자동으로 발급한다 ──
+{$DESK_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy gateway:8080 {
+		# SSE(알림 스트림)가 바로 흘러가도록 버퍼링하지 않는다
+		flush_interval -1
+	}
+}
+
+# ── (B) 내부망 전용 + 공인 도메인: DNS-01 챌린지 (포트를 인터넷에 열 필요 없음) ──
+# infra/caddy/Dockerfile로 DNS 모듈이 들어간 이미지를 빌드해야 한다 (공식 이미지에는 없음).
+# Cloudflare 토큰 권한: Zone.Zone:Read + Zone.DNS:Edit
+#
+# {$DESK_DOMAIN} {
+# 	tls {
+# 		dns cloudflare {env.CF_API_TOKEN}
+# 		# TXT 레코드 전파 확인이 내부 DNS 때문에 실패하면 공용 리졸버를 지정한다
+# 		resolvers 1.1.1.1
+# 	}
+# 	reverse_proxy gateway:8080 {
+# 		flush_interval -1
+# 	}
+# }
+
+# ── (C) 도메인 없이 내부망 전용: Caddy 로컬 CA (tls internal) ──
+# 접속하는 기기마다 루트 인증서(/data/caddy/pki/authorities/local/root.crt, caddy-data 볼륨)를
+# 직접 신뢰 저장소에 설치해야 경고 없이 열린다. iOS Push는 신뢰된 인증서가 필요하다.
+#
+# desk.lan, 192.168.0.10 {
+# 	tls internal
+# 	reverse_proxy gateway:8080 {
+# 		flush_interval -1
+# 	}
+# }
