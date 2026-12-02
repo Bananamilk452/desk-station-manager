@@ -1,0 +1,168 @@
+import path from "node:path";
+import { onModuleError, toAppError, validate } from "@desk/module-files/http";
+import { validateNewName } from "@desk/module-files/shared/paths";
+import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
+import { AppError, ErrorCode } from "@desk/shared";
+import { Hono } from "hono";
+import { z } from "zod";
+import { manifest } from "../manifest.ts";
+import { MAX_NOTE_BYTES, Vault, VaultError } from "./vault.ts";
+
+// notes 서버 (SPEC 7.2, T2.24~T2.33). 경로 검증은 files 모듈의 resolveSafePath를 그대로 쓴다.
+
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const IMAGE_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/avif": "avif",
+};
+
+export interface NotesSettings {
+  vaultPath: string;
+  attachmentsFolder: string;
+}
+
+export async function readNotesSettings(ctx: ModuleContext): Promise<NotesSettings> {
+  const v = await ctx.getSettings();
+  return {
+    vaultPath: typeof v["vaultPath"] === "string" ? v["vaultPath"] : "/Notes",
+    attachmentsFolder:
+      typeof v["attachmentsFolder"] === "string" ? v["attachmentsFolder"] : "attachments",
+  };
+}
+
+const relPath = z.string().min(1).max(4096);
+
+function toError(err: unknown): unknown {
+  if (err instanceof VaultError) {
+    if (err.kind === "conflict") return new AppError(ErrorCode.Conflict, err.message);
+    return new AppError(ErrorCode.BadRequest, err.message);
+  }
+  return toAppError(err) ?? err;
+}
+
+async function guard<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw toError(err);
+  }
+}
+
+const p = (n: number) => String(n).padStart(2, "0");
+
+function timestampName(now = new Date()): string {
+  return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+}
+
+export function createNotesApp(ctx: ModuleContext, vault: Vault) {
+  const app = new Hono()
+    .get("/index", async (c) => {
+      const s = await readNotesSettings(ctx);
+      return c.json(await guard(() => vault.index(s.vaultPath, s.attachmentsFolder)));
+    })
+    .get("/note", validate("query", z.object({ path: relPath })), async (c) => {
+      const s = await readNotesSettings(ctx);
+      const rel = c.req.valid("query").path;
+      const note = await guard(() => vault.read(s.vaultPath, rel));
+      return c.json({ path: rel, ...note });
+    })
+    .put(
+      "/note",
+      validate(
+        "json",
+        z.object({
+          path: relPath,
+          content: z.string().max(MAX_NOTE_BYTES),
+          baseEtag: z.string().max(64).nullable(),
+        }),
+      ),
+      async (c) => {
+        const s = await readNotesSettings(ctx);
+        const b = c.req.valid("json");
+        // 새 파일이면 마지막 이름을 검사한다
+        if (b.baseEtag === null)
+          await guard(async () => validateNewName(path.posix.basename(b.path)));
+        const res = await guard(() => vault.write(s.vaultPath, b.path, b.content, b.baseEtag));
+        return c.json(res);
+      },
+    )
+    .post(
+      "/attachments",
+      validate("query", z.object({ name: z.string().max(200).optional() })),
+      async (c) => {
+        const s = await readNotesSettings(ctx);
+        const type = (c.req.header("content-type") ?? "").split(";")[0]?.trim() ?? "";
+        const ext = IMAGE_TYPES[type];
+        if (ext === undefined)
+          throw new AppError(
+            ErrorCode.BadRequest,
+            "이미지(png, jpg, gif, webp, avif)만 붙여넣을 수 있습니다",
+          );
+        const len = Number(c.req.header("content-length") ?? "0");
+        if (len > MAX_ATTACHMENT_BYTES)
+          throw new AppError(ErrorCode.BadRequest, "첨부가 너무 큽니다 (25MB 초과)");
+        const buf = Buffer.from(await c.req.arrayBuffer());
+        if (buf.length > MAX_ATTACHMENT_BYTES)
+          throw new AppError(ErrorCode.BadRequest, "첨부가 너무 큽니다 (25MB 초과)");
+        const requested = c.req.valid("query").name;
+        const name = await guard(async () =>
+          validateNewName(
+            requested !== undefined && requested !== ""
+              ? requested
+              : `Pasted image ${timestampName()}.${ext}`,
+          ),
+        );
+        const rel = await guard(() =>
+          vault.saveAttachment(s.vaultPath, s.attachmentsFolder, name, buf),
+        );
+        await ctx.audit({ action: "attachment.save", target: rel });
+        return c.json({ path: rel, markdown: `![[${path.posix.basename(rel)}]]` });
+      },
+    );
+  app.onError(onModuleError((err) => ctx.logger.error({ err }, "notes request failed")));
+  return app;
+}
+
+const vaults = new WeakMap<ModuleContext, Vault>();
+function vaultOf(ctx: ModuleContext): Vault {
+  let v = vaults.get(ctx);
+  if (v === undefined) {
+    v = new Vault(path.join(ctx.paths.data, "files"));
+    vaults.set(ctx, v);
+  }
+  return v;
+}
+
+export const serverModule = defineServerModule({
+  manifest,
+  routes: (ctx) => createNotesApp(ctx, vaultOf(ctx)).fetch,
+  init: async (ctx) => {
+    // 볼트 폴더가 없으면 만든다 (첫 실행 안내용 메모 포함)
+    const s = await readNotesSettings(ctx);
+    const v = vaultOf(ctx);
+    const dir = await v.resolve(s.vaultPath, "/").catch(() => null);
+    if (dir !== null && !dir.exists) {
+      await v
+        .write(s.vaultPath, "시작하기.md", WELCOME, null)
+        .catch((err: unknown) =>
+          ctx.logger.warn({ err: String(err) }, "failed to create welcome note"),
+        );
+    }
+  },
+});
+
+const WELCOME = `---
+title: 시작하기
+tags: [안내]
+---
+# 시작하기
+
+이 폴더는 파일 볼륨의 \`/Notes\`이고 옵시디언 볼트와 같은 형식입니다. SMB로 연결해 다른 편집기로 열어도 됩니다.
+
+- \`[[위키링크]]\`로 다른 메모에 연결합니다. 없는 메모를 누르면 새로 만듭니다.
+- 이미지를 붙여넣으면 \`attachments\` 폴더에 저장됩니다.
+- 맨 위의 \`---\` 블록은 프론트매터입니다. \`tags\`는 태그 패널에 나옵니다. #안내
+`;

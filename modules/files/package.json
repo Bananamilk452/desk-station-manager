@@ -9,6 +9,8 @@
     "./web": "./web/index.ts",
     "./safe-path": "./server/safe-path.ts",
     "./fs-utils": "./server/fs-utils.ts",
+    "./http": "./server/http.ts",
+    "./test-ctx": "./server/test-ctx.ts",
     "./shared/*": "./shared/*.ts"
   },
   "scripts": {
