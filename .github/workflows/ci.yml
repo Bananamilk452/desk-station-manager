@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: typecheck / lint / format / test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: desk
+          POSTGRES_PASSWORD: desk
+          POSTGRES_DB: desk
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U desk -d desk"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://desk:desk@localhost:5432/desk
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+
+  image:
+    name: image build + e2e smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build gateway image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/gateway/Dockerfile
+          target: runtime
+          tags: desk-station-gateway:local
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start stack
+        working-directory: infra
+        run: docker compose -f compose.yaml up -d --no-build --wait --wait-timeout 180
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: E2E smoke
+        run: pnpm test:e2e
+        env:
+          E2E_BASE_URL: http://localhost:8080
+      - name: Logs on failure
+        if: failure()
+        working-directory: infra
+        run: docker compose -f compose.yaml logs --no-color
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
