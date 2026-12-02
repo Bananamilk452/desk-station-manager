@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* 기본 글꼴: Pretendard (OFL-1.1). CSP font-src 'self'에 맞게 CDN 없이 번들에 포함한다 (유니코드 범위별 분할 로드) */
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 
 /* 워크스페이스 패키지는 node_modules 링크로 들어오므로 직접 스캔 대상에 넣는다 */
 @source "../../../../apps/web/src";
@@ -51,6 +53,9 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --font-sans:
+    "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui,
+    "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
 
 /*
