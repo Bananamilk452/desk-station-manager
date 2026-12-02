@@ -1,27 +1,26 @@
 {
-    "name":  "@desk/module-demo-notepad",
-    "version":  "0.0.0",
-    "private":  true,
-    "type":  "module",
-    "exports":  {
-                    "./manifest":  "./manifest.ts",
-                    "./server":  "./server/index.ts",
-                    "./web":  "./web/index.ts"
-                },
-    "scripts":  {
-                    "typecheck":  "tsc -p tsconfig.json"
-                },
-    "dependencies":  {
-                         "@desk/module-sdk":  "workspace:*",
-                         "@desk/shared":  "workspace:*",
-                         "@desk/ui":  "workspace:*",
-                         "zod":  "4.6.7"
-                     },
-    "devDependencies":  {
-                            "@types/react":  "19.3.3",
-                            "react":  "19.3.1"
-                        },
-    "peerDependencies":  {
-                             "react":  "^19.0.0"
-                         }
+  "name": "@desk/module-demo-notepad",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./manifest": "./manifest.ts",
+    "./server": "./server/index.ts",
+    "./web": "./web/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@desk/module-sdk": "workspace:*",
+    "@desk/shared": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "react": "19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
 }

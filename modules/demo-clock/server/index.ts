@@ -9,7 +9,8 @@ export const serverModule = defineServerModule({
       .get("/time", (c) => c.json({ now: new Date().toISOString() }))
       .post("/alarm", async (c) => {
         const settings = await ctx.getSettings();
-        const message = typeof settings["alarmMessage"] === "string" ? settings["alarmMessage"] : "데모 알람";
+        const message =
+          typeof settings["alarmMessage"] === "string" ? settings["alarmMessage"] : "데모 알람";
         await ctx.notify({
           category: "demo-clock.alarm",
           title: "⏰ 알람",

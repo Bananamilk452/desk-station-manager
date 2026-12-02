@@ -65,7 +65,9 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
         await deps.notifications.notify(input);
       },
       getSettings: () =>
-        manifest.settings?.scope === "system" ? deps.settings.getValues(manifest.id) : Promise.resolve({}),
+        manifest.settings?.scope === "system"
+          ? deps.settings.getValues(manifest.id)
+          : Promise.resolve({}),
       getSecret: (field) => deps.settings.getSecret(manifest.id, field),
       audit: (e) =>
         deps.audit.record({
@@ -86,14 +88,22 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
         def: manifest.settings,
         ...(server?.onSettingsChange === undefined
           ? {}
-          : { onChange: (v: Record<string, unknown>) => server.onSettingsChange?.(v, ctx) ?? Promise.resolve() }),
+          : {
+              onChange: (v: Record<string, unknown>) =>
+                server.onSettingsChange?.(v, ctx) ?? Promise.resolve(),
+            }),
       });
     }
     for (const n of manifest.notifications ?? []) {
-      deps.notifications.registerCategory({ ...n, moduleId: manifest.id, moduleName: manifest.name });
+      deps.notifications.registerCategory({
+        ...n,
+        moduleId: manifest.id,
+        moduleName: manifest.name,
+      });
     }
     const fetch = server?.routes?.(ctx) ?? null;
-    for (const s of server?.searchSources?.(ctx) ?? []) sources.push({ ...s, moduleId: manifest.id });
+    for (const s of server?.searchSources?.(ctx) ?? [])
+      sources.push({ ...s, moduleId: manifest.id });
     for (const t of server?.agentTools?.(ctx) ?? []) tools.push({ ...t, moduleId: manifest.id });
     loaded.set(manifest.id, { manifest, server, ctx, fetch, builtin });
   };
@@ -104,7 +114,8 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
   return {
     list: () => [...loaded.values()],
     get: (id) => loaded.get(id),
-    serialized: () => [...loaded.values()].filter((m) => !m.builtin).map((m) => serializeManifest(m.manifest)),
+    serialized: () =>
+      [...loaded.values()].filter((m) => !m.builtin).map((m) => serializeManifest(m.manifest)),
     health: async () => {
       const out: Record<string, HealthStatus> = {};
       await Promise.all(
@@ -113,7 +124,10 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
           try {
             out[m.manifest.id] = await withTimeout(m.server.health(m.ctx), 3000);
           } catch (err) {
-            out[m.manifest.id] = { status: "down", message: err instanceof Error ? err.message : "health check failed" };
+            out[m.manifest.id] = {
+              status: "down",
+              message: err instanceof Error ? err.message : "health check failed",
+            };
           }
         }),
       );

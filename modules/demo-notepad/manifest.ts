@@ -12,11 +12,16 @@ export const manifest = defineModule({
   settings: {
     scope: "device",
     schema: z.object({
-      fontSize: z.number().int().min(10).max(32).default(14).describe("글자 크기(px)"),
-      monospace: z.boolean().default(false).describe("고정폭 글꼴"),
+      fontSize: z.number().int().min(10).max(32).default(14).meta({ title: "글자 크기(px)" }),
+      monospace: z.boolean().default(false).meta({ title: "고정폭 글꼴" }),
     }),
   },
   actions: [
-    { id: "demo-notepad.new", title: "새 메모", keywords: ["note", "memo"], run: { type: "open-app", appId: "demo-notepad" } },
+    {
+      id: "demo-notepad.new",
+      title: "새 메모",
+      keywords: ["note", "memo"],
+      run: { type: "open-app", appId: "demo-notepad" },
+    },
   ],
 });

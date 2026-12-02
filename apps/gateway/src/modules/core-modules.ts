@@ -17,7 +17,10 @@ export const securityModule = defineModule({
         .min(1)
         .max(100)
         .default([...DEFAULT_ALLOWLIST])
-        .describe("접속을 허용할 IP 대역 (CIDR). 기본은 사설망/루프백"),
+        .meta({
+          title: "접속 허용 대역",
+          description: "접속을 허용할 IP 대역 (CIDR). 기본은 사설망/루프백",
+        }),
     }),
   },
   notifications: [
@@ -46,7 +49,10 @@ export const notificationsModule = defineModule({
   settings: {
     scope: "system",
     schema: z.object({
-      alwaysBoth: z.boolean().default(false).describe("탭이 열려 있어도 토스트와 Push를 항상 둘 다 보낸다"),
+      alwaysBoth: z.boolean().default(false).meta({
+        title: "항상 둘 다",
+        description: "탭이 열려 있어도 토스트와 Push를 항상 둘 다 보낸다",
+      }),
     }),
   },
   notifications: [
@@ -79,8 +85,11 @@ export const shellModule = defineModule({
   settings: {
     scope: "device",
     schema: z.object({
-      theme: z.enum(["system", "light", "dark"]).default("system").describe("테마"),
-      restoreLayout: z.boolean().default(true).describe("다시 열 때 창 배치를 복원"),
+      theme: z.enum(["system", "light", "dark"]).default("system").meta({ title: "테마" }),
+      restoreLayout: z
+        .boolean()
+        .default(true)
+        .meta({ title: "창 배치 복원", description: "다시 열 때 창 배치를 복원" }),
       layout: z.array(windowLayoutSchema).max(30).default([]),
     }),
     uiSchema: { layout: { "ui:widget": "hidden" } },

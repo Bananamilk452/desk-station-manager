@@ -1,5 +1,6 @@
 import { apiRequest, useHost, type AppProps } from "@desk/module-sdk/web";
-import { Button } from "@desk/ui";
+import { Button } from "@desk/ui/components/button";
+import { BellRingIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 
@@ -27,7 +28,11 @@ export default function ClockApp(_props: AppProps) {
     try {
       await apiRequest("/api/modules/demo-clock/alarm", { method: "POST" });
     } catch (err) {
-      host.toast({ title: "알람 실패", body: err instanceof Error ? err.message : String(err), severity: "error" });
+      host.toast({
+        title: "알람 실패",
+        body: err instanceof Error ? err.message : String(err),
+        severity: "error",
+      });
     } finally {
       setSending(false);
     }
@@ -35,13 +40,19 @@ export default function ClockApp(_props: AppProps) {
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
-      <div className="font-mono text-5xl tabular-nums" data-testid="clock-time">
-        {server.toLocaleTimeString("ko-KR", { hour12: false })}
+      <div
+        className="font-mono text-5xl font-light text-primary tabular-nums"
+        data-testid="clock-time"
+      >
+        {[server.getHours(), server.getMinutes(), server.getSeconds()]
+          .map((n) => String(n).padStart(2, "0"))
+          .join(":")}
       </div>
-      <div className="text-sm text-muted">
+      <div className="text-sm text-muted-foreground">
         {server.toLocaleDateString("ko-KR", { dateStyle: "full" })} · 서버 기준
       </div>
       <Button onClick={() => void sendAlarm()} disabled={sending}>
+        <BellRingIcon />
         알람 알림 보내기
       </Button>
     </div>

@@ -12,12 +12,20 @@ export const manifest = defineModule({
   settings: {
     scope: "system",
     schema: z.object({
-      use24h: z.boolean().default(true).describe("24시간제로 표시"),
-      alarmMessage: z.string().max(80).default("데모 알람입니다").describe("알람 알림 문구"),
+      use24h: z.boolean().default(true).meta({ title: "24시간제로 표시" }),
+      alarmMessage: z.string().max(80).default("데모 알람입니다").meta({
+        title: "알람 알림 문구",
+        description: "알람 알림 보내기 버튼을 누르면 이 문구로 알림이 갑니다",
+      }),
     }),
   },
   actions: [
-    { id: "demo-clock.open", title: "시계 열기", keywords: ["clock", "time"], run: { type: "open-app", appId: "demo-clock" } },
+    {
+      id: "demo-clock.open",
+      title: "시계 열기",
+      keywords: ["clock", "time"],
+      run: { type: "open-app", appId: "demo-clock" },
+    },
   ],
   notifications: [
     {

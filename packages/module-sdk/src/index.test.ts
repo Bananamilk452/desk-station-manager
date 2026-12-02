@@ -27,7 +27,9 @@ describe("defineModule", () => {
       defineModule({
         ...base,
         id: "demo",
-        notifications: [{ id: "mail.new", name: "x", defaultChannel: "auto", defaultEnabled: true }],
+        notifications: [
+          { id: "mail.new", name: "x", defaultChannel: "auto", defaultEnabled: true },
+        ],
       }),
     ).toThrow(/demo\./);
     expect(() =>

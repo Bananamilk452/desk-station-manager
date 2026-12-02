@@ -21,6 +21,21 @@ export function defineWebModule<const M extends ModuleManifest>(mod: WebModule<M
   return mod;
 }
 
+export type ThemePreference = "system" | "light" | "dark";
+
+/** 이 브라우저의 Push 지원/구독 상태 (T1.60) */
+export interface PushState {
+  supported: boolean;
+  /** 지원하지 않거나 막힌 이유 (안내 문구) */
+  reason: string | null;
+  permission: "default" | "granted" | "denied" | "unsupported";
+  subscribed: boolean;
+  secureContext: boolean;
+  ios: boolean;
+  /** 홈 화면에 설치한 PWA로 실행 중인가 */
+  standalone: boolean;
+}
+
 /** 셸이 앱에 주는 기능 */
 export interface HostApi {
   deviceId: string;
@@ -29,6 +44,18 @@ export interface HostApi {
   toast: (t: { title: string; body?: string; severity?: NotificationSeverity }) => void;
   openApp: (appId: string, params?: Record<string, string>) => void;
   setWindowTitle: (windowId: string, title: string) => void;
+  theme: { get: () => ThemePreference; set: (t: ThemePreference) => void };
+  push: {
+    state: () => Promise<PushState>;
+    enable: (deviceLabel?: string) => Promise<void>;
+    disable: () => Promise<void>;
+    /** Service Worker가 이 기기에 띄운 알림 목록 (수신 확인용) */
+    shown: () => Promise<Array<{ title: string; body: string; tag: string }>>;
+  };
+  /** 패스키 등록 (필요하면 재인증을 거친다) */
+  registerPasskey: (name?: string) => Promise<void>;
+  /** 재인증이 필요하면 다이얼로그를 띄운 뒤 다시 시도한다 */
+  withReauth: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
 export const HostContext = createContext<HostApi | null>(null);
@@ -62,7 +89,10 @@ export interface ApiRequestOptions {
  * gateway API 호출. 에러 응답(`{ error: { code, message } }`)은 ApiRequestError로 던진다.
  * schema를 주면 응답을 검증해 돌려주고, 없으면 본문을 버린다.
  */
-export function apiRequest<T>(path: string, options: ApiRequestOptions & { schema: z.ZodType<T> }): Promise<T>;
+export function apiRequest<T>(
+  path: string,
+  options: ApiRequestOptions & { schema: z.ZodType<T> },
+): Promise<T>;
 export function apiRequest(path: string, options?: ApiRequestOptions): Promise<void>;
 export async function apiRequest(
   path: string,

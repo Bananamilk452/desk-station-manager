@@ -25,7 +25,12 @@ export interface ModuleContext {
   getSettings: () => Promise<Record<string, unknown>>;
   /** settings.secrets에 선언한 필드의 복호화된 값 */
   getSecret: (field: string) => Promise<string | null>;
-  audit: (entry: { action: string; target?: string; success?: boolean; meta?: Record<string, unknown> }) => Promise<void>;
+  audit: (entry: {
+    action: string;
+    target?: string;
+    success?: boolean;
+    meta?: Record<string, unknown>;
+  }) => Promise<void>;
 }
 
 export interface SearchResult {

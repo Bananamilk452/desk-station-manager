@@ -25,7 +25,7 @@ export default function NotepadApp({ windowId }: AppProps) {
   useEffect(() => {
     localStorage.setItem(storageKey(windowId), text);
     const firstLine = text.split("\n")[0]?.trim() ?? "";
-    host.setWindowTitle(windowId, firstLine === "" ? "메모장 (데모)" : `📝 ${firstLine.slice(0, 30)}`);
+    host.setWindowTitle(windowId, firstLine === "" ? "메모장 (데모)" : firstLine.slice(0, 30));
   }, [text, windowId, host]);
 
   return (
