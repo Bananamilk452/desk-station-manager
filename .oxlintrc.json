@@ -44,7 +44,11 @@
               "@aws-sdk/client-bedrock*",
               "@openrouter/*",
               "*-ai-provider",
-              "*-ai-provider/*"
+              "*-ai-provider/*",
+              "*-ai-provider-*",
+              "ai-sdk-*",
+              "ai",
+              "ai/*"
             ],
             "message": "LLM provider/vendor SDK는 packages/llm 안에서만 import합니다 (SPEC 10절 6항)."
           }
@@ -90,7 +94,11 @@
                   "@aws-sdk/client-bedrock*",
                   "@openrouter/*",
                   "*-ai-provider",
-                  "*-ai-provider/*"
+                  "*-ai-provider/*",
+                  "*-ai-provider-*",
+                  "ai-sdk-*",
+                  "ai",
+                  "ai/*"
                 ],
                 "message": "LLM provider/vendor SDK는 packages/llm 안에서만 import합니다 (SPEC 10절 6항)."
               }
