@@ -356,8 +356,8 @@ export function Spotlight({ onLogout }: { onLogout: () => void }) {
               type: "info",
               title: "! 터미널 한 줄",
               body: has
-                ? "실행 전에 한 번 더 확인합니다."
-                : "터미널은 7단계(T7.7)에서 연결됩니다. 확인 후에도 지금은 실행되지 않습니다.",
+                ? "실행 전에 한 번 더 확인합니다. 터미널 창이 열리고 본인 확인 뒤 실행됩니다."
+                : "터미널 모듈이 설치되어 있지 않습니다.",
             },
             activate: () =>
               setConfirm({
@@ -365,11 +365,9 @@ export function Spotlight({ onLogout }: { onLogout: () => void }) {
                 body: `다음 명령을 터미널에서 실행합니다:\n\n${t}`,
                 action: "실행",
                 run: () => {
-                  if (has) openApp("terminal", { run: t });
-                  else
-                    toast.warning("터미널 모듈이 아직 없습니다", {
-                      description: "7단계에서 연결됩니다",
-                    });
+                  // rid: 같은 요청은 한 번만 실행 (창 배치 복원 때 다시 실행하지 않게)
+                  if (has) openApp("terminal", { run: t, rid: String(Date.now()) });
+                  else toast.warning("터미널 모듈이 설치되어 있지 않습니다");
                 },
               }),
           },

@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@desk/ui/components/select";
 import { Switch } from "@desk/ui/components/switch";
+import { Textarea } from "@desk/ui/components/textarea";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, RefreshCwIcon, ShieldCheckIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
@@ -66,15 +67,40 @@ export function McpPanel() {
   const host = useHost();
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ["agent", "mcp"], queryFn: agentApi.mcp });
-  const [form, setForm] = useState<McpServerForm & { headerName: string; headerValue: string }>({
+  const [form, setForm] = useState({
     name: "",
     slug: "",
-    transport: "http",
+    transport: "http" as "http" | "sse" | "stdio",
     url: "",
-    headers: {},
     headerName: "",
     headerValue: "",
+    command: "",
+    args: "",
   });
+  const toInput = (): McpServerForm => {
+    const secret: Record<string, string> = {};
+    if (form.headerName.trim() !== "") secret[form.headerName.trim()] = form.headerValue;
+    return form.transport === "stdio"
+      ? {
+          name: form.name,
+          slug: form.slug,
+          transport: "stdio",
+          command: form.command.trim(),
+          args: form.args
+            .split("\n")
+            .map((a) => a.trim())
+            .filter((a) => a !== ""),
+          env: secret,
+        }
+      : {
+          name: form.name,
+          slug: form.slug,
+          transport: form.transport,
+          url: form.url,
+          headers: secret,
+        };
+  };
+  const stdio = form.transport === "stdio";
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const done = async () => {
@@ -91,9 +117,9 @@ export function McpPanel() {
     <div className="flex flex-col gap-4 p-4 text-sm" data-testid="mcp-panel">
       <div className="flex items-start gap-2">
         <p className="text-muted-foreground">
-          원격 MCP 서버(Streamable HTTP/SSE)의 도구를 에이전트에 붙입니다. 도구 이름은{" "}
-          <code>mcp__서버__도구</code>, 결과는 외부 콘텐츠로 다루고 기본으로 모든 호출에 승인과 본인
-          확인이 필요합니다. 도구 목록이 바뀌면 바뀐 도구를 끄고 다시 승인받습니다.
+          MCP 서버(원격 Streamable HTTP/SSE, 터미널 컨테이너의 stdio)의 도구를 에이전트에 붙입니다.
+          도구 이름은 <code>mcp__서버__도구</code>, 결과는 외부 콘텐츠로 다루고 기본으로 모든 호출에
+          승인과 본인 확인이 필요합니다. 도구 목록이 바뀌면 바뀐 도구를 끄고 다시 승인받습니다.
         </p>
         <Button size="sm" className="shrink-0" onClick={() => setAdding((a) => !a)}>
           <PlusIcon />
@@ -105,17 +131,8 @@ export function McpPanel() {
           className="grid grid-cols-2 gap-2 rounded-md border p-3"
           onSubmit={(e) => {
             e.preventDefault();
-            const headers = { ...form.headers };
-            if (form.headerName.trim() !== "") headers[form.headerName.trim()] = form.headerValue;
-            act.mutate(() =>
-              agentApi.mcpCreate({
-                name: form.name,
-                slug: form.slug,
-                transport: form.transport,
-                url: form.url,
-                headers,
-              }),
-            );
+            const input = toInput();
+            act.mutate(() => agentApi.mcpCreate(input));
             setAdding(false);
           }}
         >
@@ -137,19 +154,15 @@ export function McpPanel() {
             />
           </div>
           <div className="col-span-2 flex flex-col gap-1">
-            <Label htmlFor="mcp-url">URL</Label>
-            <Input
-              id="mcp-url"
-              value={form.url}
-              placeholder="https://example.com/mcp"
-              onChange={(e) => setForm({ ...form, url: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
             <Label htmlFor="mcp-transport">방식</Label>
             <Select
               value={form.transport}
-              onValueChange={(v) => setForm({ ...form, transport: v === "sse" ? "sse" : "http" })}
+              onValueChange={(v) =>
+                setForm({
+                  ...form,
+                  transport: v === "sse" ? "sse" : v === "stdio" ? "stdio" : "http",
+                })
+              }
             >
               <SelectTrigger id="mcp-transport">
                 <SelectValue />
@@ -157,21 +170,57 @@ export function McpPanel() {
               <SelectContent>
                 <SelectItem value="http">Streamable HTTP</SelectItem>
                 <SelectItem value="sse">SSE (레거시)</SelectItem>
+                <SelectItem value="stdio">stdio (터미널 컨테이너에서 실행)</SelectItem>
               </SelectContent>
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          {stdio ? (
+            <>
+              <div className="col-span-2 flex flex-col gap-1">
+                <Label htmlFor="mcp-command">명령</Label>
+                <Input
+                  id="mcp-command"
+                  value={form.command}
+                  placeholder="npx"
+                  onChange={(e) => setForm({ ...form, command: e.target.value })}
+                />
+              </div>
+              <div className="col-span-2 flex flex-col gap-1">
+                <Label htmlFor="mcp-args">인자 (한 줄에 하나)</Label>
+                <Textarea
+                  id="mcp-args"
+                  rows={3}
+                  value={form.args}
+                  placeholder={"-y\n@modelcontextprotocol/server-filesystem\n/home/desk/work"}
+                  onChange={(e) => setForm({ ...form, args: e.target.value })}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="col-span-2 flex flex-col gap-1">
+              <Label htmlFor="mcp-url">URL</Label>
+              <Input
+                id="mcp-url"
+                value={form.url}
+                placeholder="https://example.com/mcp"
+                onChange={(e) => setForm({ ...form, url: e.target.value })}
+              />
+            </div>
+          )}
+          <div className="col-span-2 grid grid-cols-2 gap-2">
             <div className="flex flex-col gap-1">
-              <Label htmlFor="mcp-header-name">헤더 이름 (선택)</Label>
+              <Label htmlFor="mcp-header-name">
+                {stdio ? "환경변수 이름 (선택)" : "헤더 이름 (선택)"}
+              </Label>
               <Input
                 id="mcp-header-name"
                 value={form.headerName}
-                placeholder="Authorization"
+                placeholder={stdio ? "GITHUB_TOKEN" : "Authorization"}
                 onChange={(e) => setForm({ ...form, headerName: e.target.value })}
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="mcp-header-value">헤더 값</Label>
+              <Label htmlFor="mcp-header-value">{stdio ? "환경변수 값" : "헤더 값"}</Label>
               <Input
                 id="mcp-header-value"
                 type="password"
@@ -205,7 +254,9 @@ export function McpPanel() {
             >
               {STATUS[s.status]}
             </Badge>
-            <span className="truncate text-xs text-muted-foreground">{s.url}</span>
+            <span className="truncate text-xs text-muted-foreground">
+              {s.transport === "stdio" ? `stdio: ${[s.command ?? "", ...s.args].join(" ")}` : s.url}
+            </span>
             <div className="ml-auto flex items-center gap-2">
               <Switch
                 aria-label="서버 켜기"
@@ -291,7 +342,9 @@ export function McpPanel() {
         <p className="text-muted-foreground">등록된 MCP 서버가 없습니다.</p>
       )}
       <p className="text-xs text-muted-foreground">
-        stdio 서버(터미널에 설치한 로컬 서버)는 7단계 terminal과 함께 지원합니다.
+        stdio 서버는 터미널 컨테이너에서 터미널 사용자 권한으로 실행됩니다. 터미널에서 설치한{" "}
+        <code>npx</code>/<code>uvx</code> 서버를 그대로 쓸 수 있고, 환경변수 값은 암호화해 두었다가
+        실행할 때만 넣습니다.
       </p>
     </div>
   );
