@@ -54,10 +54,10 @@ ENV NODE_ENV=production \
 COPY --from=prod-deps --chown=node:node /repo /repo
 COPY --from=build --chown=node:node /repo/apps/web/dist /repo/apps/web/dist
 # node 사용자(UID 1000)가 파일 볼륨의 소유자다. samba도 같은 UID로 쓴다 (T2.36)
-RUN mkdir -p /config /data/files /data/samba /cache && chown -R node:node /config /data /cache
+RUN mkdir -p /config /data/files /data/samba /data/mail /cache && chown -R node:node /config /data /cache
 USER node
 EXPOSE 8080
-VOLUME ["/config", "/data/files", "/data/samba", "/cache"]
+VOLUME ["/config", "/data/files", "/data/samba", "/data/mail", "/cache"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "apps/gateway/src/main.ts"]

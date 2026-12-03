@@ -36,6 +36,8 @@ services:
       - files-data:/data/files
       # SMB 전용 자격증명 파일(smbpasswd, NT 해시). samba가 읽기 전용으로 마운트한다 (T2.35)
       - samba-auth:/data/samba
+      # 4단계: 메일 원문(RFC 822) 복제본과 초안 첨부. 백업 대상 (ADR 023)
+      - mail-data:/data/mail
       # 썸네일 캐시 (지워도 된다)
       - cache:/cache
       # gateway 자체 TLS를 쓸 때: 인증서 디렉터리를 마운트하고 TLS_CERT/TLS_KEY에 컨테이너 경로를 적는다.
@@ -138,6 +140,8 @@ volumes:
   samba-auth:
   # 캘린더/연락처 원본 (Radicale). 백업 대상
   dav-data:
+  # 메일 원문 복제본 (메타는 Postgres). 백업 대상
+  mail-data:
   cache:
   caddy-data:
   caddy-config:
