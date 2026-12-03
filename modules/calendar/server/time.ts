@@ -137,6 +137,9 @@ export function toUtcMs(value: string, tz: string): number {
 
 /** RFC 3339 (`2026-12-03T10:00:00+09:00`, `…Z`) → 벽시계 (주어진 시간대) */
 export function rfc3339ToWall(value: string, tz: string): string {
+  // 오프셋이 없으면 이미 그 시간대의 벽시계다 (Date.parse는 서버 지역 시간으로 읽어 버린다)
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value))
+    return wallToString(parseWall(value.slice(0, 19)));
   const ms = Date.parse(value);
   if (Number.isNaN(ms)) throw new Error(`시각 형식 오류: ${value.slice(0, 40)}`);
   return wallToString(utcToWall(ms, tz));

@@ -143,6 +143,17 @@ function Calendar({ params }: AppProps) {
   });
 
   // 딥링크 (?date=YYYY-MM-DD&event=<id>) — 리마인더 알림에서 연다
+  // 창을 열면 한 번 조용히 동기화한다 (방금 연결한 계정의 캘린더를 바로 보이게)
+  const syncedOnOpen = useRef(false);
+  useEffect(() => {
+    if (syncedOnOpen.current) return;
+    syncedOnOpen.current = true;
+    void calendarApi
+      .sync()
+      .then(refresh)
+      .catch(() => undefined);
+  });
+
   const linkDate = params["date"];
   const linkEvent = params["event"];
   const [dismissedLink, setDismissedLink] = useState<string | null>(null);
@@ -318,7 +329,9 @@ function Calendar({ params }: AppProps) {
         {groups.map(([source, cals]) => (
           <section key={source}>
             <h3 className="mb-1 truncate px-1 text-xs font-medium text-muted-foreground">
-              {PROVIDER_LABEL[cals[0]?.provider ?? "local"]} · {source}
+              {cals[0]?.provider === "ics" || cals[0]?.provider === "caldav"
+                ? `${PROVIDER_LABEL[cals[0].provider]} · ${source}`
+                : source}
             </h3>
             <ul className="space-y-0.5">
               {cals.map((c) => (
@@ -639,4 +652,3 @@ function SubscribeDialog({ onClose, onDone }: { onClose: () => void; onDone: () 
     </Dialog>
   );
 }
-

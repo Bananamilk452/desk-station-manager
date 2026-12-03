@@ -14,8 +14,8 @@ import {
 import { Label } from "@desk/ui/components/label";
 import { useMutation } from "@tanstack/react-query";
 import { ExternalLinkIcon } from "lucide-react";
-import { useEffect, useState } from "react";
-import { accountsApi, errorMessage, OAUTH_MESSAGE } from "./api.ts";
+import { useEffect, useRef, useState } from "react";
+import { accountsApi, errorMessage, listenOAuth } from "./api.ts";
 
 // OAuth 연결 (T3.3): 기능을 골라 한 번의 동의로 받는다. 동의는 팝업 창에서 하고 /oauth/callback이 결과를 알려 준다.
 
@@ -69,13 +69,11 @@ export function OAuthConnectDialog({
   const client = overview.oauth.clients.find((c) => c.provider === provider);
   const name = provider === "google" ? "Google" : "Microsoft";
 
+  const finished = useRef(false);
   useEffect(() => {
-    const onMessage = (e: MessageEvent<unknown>) => {
-      if (e.origin !== location.origin) return;
-      const d = e.data;
-      if (typeof d !== "object" || d === null || !("type" in d) || d.type !== OAUTH_MESSAGE) return;
-      const ok = "ok" in d && d.ok === true;
-      const message = "message" in d && typeof d.message === "string" ? d.message : "";
+    const offOAuth = listenOAuth(({ ok, message }) => {
+      if (finished.current) return;
+      if (ok) finished.current = true;
       host.toast({
         title: ok ? `${name} 계정을 연결했습니다` : "연결하지 못했습니다",
         body: message,
@@ -83,9 +81,21 @@ export function OAuthConnectDialog({
       });
       if (ok) onClose();
       else setWaiting(null);
+    });
+    // 팝업 메시지를 못 받아도(다른 브라우저 창에서 완료 등) 서버의 계정 변경 이벤트로 닫는다
+    const offSse =
+      waiting === null
+        ? () => undefined
+        : host.events.subscribe("accounts", "changed", () => {
+            if (finished.current) return;
+            finished.current = true;
+            host.toast({ title: `${name} 계정을 연결했습니다`, severity: "success" });
+            onClose();
+          });
+    return () => {
+      offOAuth();
+      offSse();
     };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
   });
 
   const start = useMutation({

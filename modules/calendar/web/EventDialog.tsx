@@ -192,7 +192,7 @@ export function EventDialog({
             {occ === null ? "새 일정" : readOnly ? occ.title : "일정 고치기"}
           </DialogTitle>
           <DialogDescription>
-            {cal?.name ?? ""}
+            {(calendars.find((x) => x.id === calendarId) ?? cal)?.name ?? ""}
             {tz !== browserTz() && ` · 시간대 ${tz}`}
           </DialogDescription>
         </DialogHeader>
@@ -243,10 +243,10 @@ export function EventDialog({
               <Label htmlFor="ev-allday">종일</Label>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
+          <div className="grid gap-2">
+            <div className="grid grid-cols-[2.5rem_1fr_auto] items-center gap-2">
               <Label htmlFor="ev-start">시작</Label>
-              <div className="flex gap-1.5">
+              <div className="contents">
                 <Input
                   id="ev-start"
                   type="date"
@@ -261,14 +261,14 @@ export function EventDialog({
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
                     disabled={readOnly}
-                    className="w-28"
+                    className="w-36"
                   />
                 )}
               </div>
             </div>
-            <div className="space-y-1">
+            <div className="grid grid-cols-[2.5rem_1fr_auto] items-center gap-2">
               <Label htmlFor="ev-end">끝</Label>
-              <div className="flex gap-1.5">
+              <div className="contents">
                 <Input
                   id="ev-end"
                   type="date"
@@ -283,7 +283,7 @@ export function EventDialog({
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
                     disabled={readOnly}
-                    className="w-28"
+                    className="w-36"
                   />
                 )}
               </div>

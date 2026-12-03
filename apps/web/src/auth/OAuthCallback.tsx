@@ -41,11 +41,19 @@ export function OAuthCallback() {
     history.replaceState(null, "", "/oauth/callback");
     const notify = (ok: boolean, text: string) => {
       setState(ok ? { kind: "ok", text } : { kind: "error", text });
+      // 셸은 COOP same-origin이라 Google을 다녀온 팝업은 opener가 끊긴다. 같은 출처 BroadcastChannel로 알린다.
+      if (typeof BroadcastChannel !== "undefined") {
+        const ch = new BroadcastChannel(MESSAGE);
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel은 같은 출처에만 보내고 targetOrigin 인자가 없다
+        ch.postMessage({ type: MESSAGE, ok, message: text });
+        // 바로 닫으면 Chromium이 아직 보내지 않은 메시지를 버릴 수 있다
+        setTimeout(() => ch.close(), 1000);
+      }
+      if (ok) setTimeout(() => window.close(), 1500);
       const opener = openerWindow();
       if (opener !== null) {
         try {
           opener.postMessage({ type: MESSAGE, ok, message: text }, location.origin);
-          setTimeout(() => window.close(), 1500);
         } catch {
           // 다른 출처의 opener면 무시
         }

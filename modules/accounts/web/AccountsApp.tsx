@@ -38,7 +38,7 @@ import {
 } from "@tanstack/react-query";
 import { CircleAlertIcon, LinkIcon, PlusIcon, RefreshCwIcon, ShieldAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { accountsApi, errorMessage, OAUTH_MESSAGE } from "./api.ts";
+import { accountsApi, errorMessage, listenOAuth } from "./api.ts";
 import { CredentialDialog, type CredentialKind } from "./CredentialDialog.tsx";
 import { OAuthClientsPanel } from "./OAuthClients.tsx";
 import { OAuthConnectDialog } from "./OAuthConnect.tsx";
@@ -96,15 +96,10 @@ function Accounts({ params }: AppProps) {
   useEffect(() => {
     const off = host.events.subscribe("accounts", "changed", refresh);
     // OAuth 팝업(/oauth/callback)이 끝나면 알려 준다
-    const onMessage = (e: MessageEvent<unknown>) => {
-      if (e.origin !== location.origin) return;
-      const d = e.data;
-      if (typeof d === "object" && d !== null && "type" in d && d.type === OAUTH_MESSAGE) refresh();
-    };
-    window.addEventListener("message", onMessage);
+    const offOAuth = listenOAuth(refresh);
     return () => {
       off();
-      window.removeEventListener("message", onMessage);
+      offOAuth();
     };
   });
 
