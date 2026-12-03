@@ -38,7 +38,10 @@ const updateInput = z
 
 type Settings = { vaultPath: string };
 
-export function applyEdits(content: string, edits: Array<{ find: string; replace: string }>): string {
+export function applyEdits(
+  content: string,
+  edits: Array<{ find: string; replace: string }>,
+): string {
   let out = content;
   for (const e of edits) {
     const first = out.indexOf(e.find);
@@ -50,19 +53,19 @@ export function applyEdits(content: string, edits: Array<{ find: string; replace
   return out;
 }
 
+const link = (s: Settings, rel: string) =>
+  `/app/notes?path=${encodeURIComponent(vaultVirtual(s.vaultPath, rel))}`;
+
+function checkNewPath(rel: string) {
+  if (!NOTE_EXT.test(rel)) throw new Error("메모 경로는 .md로 끝나야 합니다");
+  validateNewName(path.posix.basename(rel));
+}
+
 export function notesAgentTools(
   ctx: ModuleContext,
   vault: Vault,
   settings: () => Promise<Settings>,
 ): AgentToolDef[] {
-  const link = (s: Settings, rel: string) =>
-    `/app/notes?path=${encodeURIComponent(vaultVirtual(s.vaultPath, rel))}`;
-
-  const checkNewPath = (rel: string) => {
-    if (!NOTE_EXT.test(rel)) throw new Error("메모 경로는 .md로 끝나야 합니다");
-    validateNewName(path.posix.basename(rel));
-  };
-
   const nextContent = async (s: Settings, input: z.infer<typeof updateInput>) => {
     const cur = await vault.read(s.vaultPath, input.path);
     if (cur.etag !== input.etag)

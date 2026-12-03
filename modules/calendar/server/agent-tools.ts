@@ -10,7 +10,10 @@ const wallOrDate = z
   .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/, "YYYY-MM-DD 또는 YYYY-MM-DDTHH:mm 형식");
 
 const listInput = z.object({
-  from: z.string().max(40).describe("시작 (ISO 8601, 예: 2026-12-01T00:00:00+09:00 또는 2026-12-01)"),
+  from: z
+    .string()
+    .max(40)
+    .describe("시작 (ISO 8601, 예: 2026-12-01T00:00:00+09:00 또는 2026-12-01)"),
   to: z.string().max(40).describe("끝 (ISO 8601). 최대 92일"),
   query: z.string().max(200).optional().describe("제목/장소/설명에 이 글자가 있는 일정만"),
 });
@@ -29,8 +32,15 @@ const createInput = z.object({
 });
 
 const eventRef = z.object({
-  eventId: z.string().min(3).max(300).describe("list_events 결과의 id (`<calendarId>|<uid>|<recurrenceId>`)"),
-  scope: z.enum(["series", "occurrence"]).default("series").describe("반복 일정이면 전체 또는 이 회차"),
+  eventId: z
+    .string()
+    .min(3)
+    .max(300)
+    .describe("list_events 결과의 id (`<calendarId>|<uid>|<recurrenceId>`)"),
+  scope: z
+    .enum(["series", "occurrence"])
+    .default("series")
+    .describe("반복 일정이면 전체 또는 이 회차"),
 });
 
 const updateInput = eventRef.extend({
@@ -122,7 +132,10 @@ export function calendarAgentTools(ctx: ModuleContext, svc: CalendarService): Ag
         title: "일정 만들기",
         fields: [
           { label: "제목", value: input.title },
-          { label: "시간", value: `${input.start} ~ ${input.end}${input.allDay ? " (종일)" : ` (${tz})`}` },
+          {
+            label: "시간",
+            value: `${input.start} ~ ${input.end}${input.allDay ? " (종일)" : ` (${tz})`}`,
+          },
           { label: "캘린더", value: cal.name },
           ...(input.location === "" ? [] : [{ label: "장소", value: input.location }]),
           ...(input.rrule === undefined ? [] : [{ label: "반복", value: input.rrule }]),
@@ -175,7 +188,9 @@ export function calendarAgentTools(ctx: ModuleContext, svc: CalendarService): Ag
       return {
         title: "일정 고치기",
         fields,
-        ...((event.rrule !== null) ? { summary: input.scope === "series" ? "반복 일정 전체" : "이 회차만" } : {}),
+        ...(event.rrule !== null
+          ? { summary: input.scope === "series" ? "반복 일정 전체" : "이 회차만" }
+          : {}),
       };
     },
     execute: async (input) => {
@@ -208,7 +223,7 @@ export function calendarAgentTools(ctx: ModuleContext, svc: CalendarService): Ag
         fields: [
           { label: "제목", value: event.summary },
           { label: "시간", value: `${event.start} ~ ${event.end}` },
-          ...((event.rrule !== null)
+          ...(event.rrule !== null
             ? [{ label: "범위", value: input.scope === "series" ? "반복 일정 전체" : "이 회차만" }]
             : []),
         ],

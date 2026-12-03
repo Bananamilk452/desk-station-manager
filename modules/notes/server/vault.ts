@@ -54,7 +54,11 @@ export class Vault {
     this.#root = root;
   }
 
-  async resolve(vault: string, rel: string, opts: { mustExist?: boolean; agentWrite?: boolean } = {}) {
+  async resolve(
+    vault: string,
+    rel: string,
+    opts: { mustExist?: boolean; agentWrite?: boolean } = {},
+  ) {
     return resolveSafePath(this.#root, vaultVirtual(vault, rel), opts);
   }
 

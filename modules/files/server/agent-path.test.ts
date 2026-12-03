@@ -53,12 +53,14 @@ describe("isAgentProtectedPath", () => {
 });
 
 describe("resolveSafePath agentWrite", () => {
-  it.each(["/.agent/skills/evil/SKILL.md", "/.agent", "/.AGENT/skills/new/SKILL.md", ".agent/x.md"])(
-    "보호 폴더 %s 는 PROTECTED",
-    async (p) => {
-      expect(await codeOf(resolveSafePath(root, p, { agentWrite: true }))).toBe("PROTECTED");
-    },
-  );
+  it.each([
+    "/.agent/skills/evil/SKILL.md",
+    "/.agent",
+    "/.AGENT/skills/new/SKILL.md",
+    ".agent/x.md",
+  ])("보호 폴더 %s 는 PROTECTED", async (p) => {
+    expect(await codeOf(resolveSafePath(root, p, { agentWrite: true }))).toBe("PROTECTED");
+  });
 
   it("일반 경로는 통과하고, agentWrite 없이 읽기는 그대로 된다", async () => {
     await expect(resolveSafePath(root, "/Docs/a.md", { agentWrite: true })).resolves.toMatchObject({
@@ -70,7 +72,9 @@ describe("resolveSafePath agentWrite", () => {
   it("루트 안 심볼릭 링크로 보호 폴더에 닿는 경우도 막는다", async () => {
     if (!linksOk) return;
     expect(
-      await codeOf(resolveSafePath(root, "/Docs/sneaky/skills/evil/SKILL.md", { agentWrite: true })),
+      await codeOf(
+        resolveSafePath(root, "/Docs/sneaky/skills/evil/SKILL.md", { agentWrite: true }),
+      ),
     ).toBe("PROTECTED");
   });
 });

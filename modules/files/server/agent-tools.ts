@@ -31,7 +31,13 @@ export function filesAgentTools(_ctx: ModuleContext, root: string): AgentToolDef
     input: listInput,
     execute: async (input) => {
       const dir = await resolveSafePath(root, input.path, { mustExist: true });
-      const items: Array<{ name: string; path: string; type: "file" | "dir"; size: number; mtime: string }> = [];
+      const items: Array<{
+        name: string;
+        path: string;
+        type: "file" | "dir";
+        size: number;
+        mtime: string;
+      }> = [];
       let total = 0;
       for await (const e of await opendir(dir.real)) {
         const p = joinPath(dir.virtual, e.name);
@@ -49,8 +55,15 @@ export function filesAgentTools(_ctx: ModuleContext, root: string): AgentToolDef
           mtime: s.mtime.toISOString(),
         });
       }
-      items.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1));
-      return { path: dir.virtual, items, truncated: total > items.length, link: `/app/files?path=${encodeURIComponent(dir.virtual)}` };
+      items.sort((a, b) =>
+        a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1,
+      );
+      return {
+        path: dir.virtual,
+        items,
+        truncated: total > items.length,
+        link: `/app/files?path=${encodeURIComponent(dir.virtual)}`,
+      };
     },
   };
 
@@ -66,7 +79,9 @@ export function filesAgentTools(_ctx: ModuleContext, root: string): AgentToolDef
       const s = await stat(f.real);
       if (!s.isFile()) throw new Error("파일이 아닙니다");
       if (!isReadableText(f.virtual))
-        throw new Error("텍스트 파일만 읽을 수 있습니다. 문서는 docx_read/pdf_read/xlsx_read/pptx_read를 쓰세요");
+        throw new Error(
+          "텍스트 파일만 읽을 수 있습니다. 문서는 docx_read/pdf_read/xlsx_read/pptx_read를 쓰세요",
+        );
       const buf = await readFile(f.real);
       const slice = buf.subarray(0, MAX_READ_FILE_BYTES);
       if (slice.includes(0)) throw new Error("바이너리 파일은 읽을 수 없습니다");

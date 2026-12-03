@@ -54,8 +54,9 @@ function parseAddresses(list: string[] | undefined, field: string) {
   return valid;
 }
 
+const fmt = (xs: Array<{ name: string; address: string }>) => xs.map(formatAddress).join(", ");
+
 function draftFields(d: Draft, from: string): Array<{ label: string; value: string }> {
-  const fmt = (xs: Array<{ name: string; address: string }>) => xs.map(formatAddress).join(", ");
   return [
     { label: "보내는 사람", value: from },
     { label: "받는 사람", value: fmt(d.to) || "(없음)" },

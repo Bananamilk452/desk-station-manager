@@ -289,7 +289,11 @@ export interface DocRunnerResult {
  * 결과 파일은 scratch에 생기고, 파일 볼륨에 반영하는 것은 모듈이 한다. 끝나면 `cleanup(jobId)`.
  */
 export interface ModuleDocRunner {
-  run: (tool: string, args: Record<string, unknown>, opts: { jobId: string; signal?: AbortSignal }) => Promise<DocRunnerResult>;
+  run: (
+    tool: string,
+    args: Record<string, unknown>,
+    opts: { jobId: string; signal?: AbortSignal },
+  ) => Promise<DocRunnerResult>;
   cleanup: (jobId: string) => Promise<void>;
   health: () => Promise<boolean>;
 }
