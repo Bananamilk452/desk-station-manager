@@ -324,6 +324,9 @@ importers:
       '@desk/module-settings':
         specifier: workspace:*
         version: link:../../modules/settings
+      '@desk/search':
+        specifier: workspace:*
+        version: link:../../packages/search
       '@desk/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -792,6 +795,9 @@ importers:
       '@desk/module-sdk':
         specifier: workspace:*
         version: link:../../packages/module-sdk
+      '@desk/search':
+        specifier: workspace:*
+        version: link:../../packages/search
       '@desk/shared':
         specifier: workspace:*
         version: link:../../packages/shared

@@ -7,6 +7,7 @@ import { registerPasskey } from "../lib/webauthn.ts";
 import { webModuleMap } from "../modules/registry.ts";
 import { subscribeModuleEvent } from "./events.ts";
 import { useReauthStore } from "./reauth.tsx";
+import { useSpotlightStore } from "./spotlight/store.ts";
 import { useWindowStore } from "./windows/store.ts";
 
 /** 앱 이름/크기는 매니페스트에서 가져온다 */
@@ -69,6 +70,11 @@ export const hostApi: HostApi = {
   withReauth,
   events: { subscribe: subscribeModuleEvent },
   appForFile,
+  spotlight: {
+    open: (q) => useSpotlightStore.getState().show(q),
+    hotkeys: () => useSpotlightStore.getState().hotkeys,
+    setHotkeys: (k) => useSpotlightStore.getState().setHotkeys(k),
+  },
 };
 
 /** 매니페스트 app.opens로 파일을 열 앱을 찾는다 (T2.21) */

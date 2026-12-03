@@ -8,6 +8,7 @@ import {
   NetworkIcon,
   PaletteIcon,
   ScrollTextIcon,
+  SearchIcon,
   ShieldIcon,
   SmartphoneIcon,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import { GeneralSection } from "./sections/General.tsx";
 import { ModulesSection } from "./sections/Modules.tsx";
 import { NetworkDriveSection } from "./sections/NetworkDrive.tsx";
 import { NotificationsSection } from "./sections/Notifications.tsx";
+import { SearchSection } from "./sections/Search.tsx";
 import { SecuritySection } from "./sections/Security.tsx";
 import { SessionsSection } from "./sections/Sessions.tsx";
 
@@ -42,6 +44,7 @@ const TABS: Array<{
   },
   { id: "dav", label: "캘린더·연락처 동기화", icon: SmartphoneIcon, Section: DavSection },
   { id: "notifications", label: "알림", icon: BellIcon, Section: NotificationsSection },
+  { id: "search", label: "검색", icon: SearchIcon, Section: SearchSection },
   { id: "audit", label: "감사 로그", icon: ScrollTextIcon, Section: AuditSection },
 ];
 

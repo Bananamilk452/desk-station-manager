@@ -21,6 +21,7 @@
     "@desk/module-notes": "workspace:*",
     "@desk/module-sdk": "workspace:*",
     "@desk/module-settings": "workspace:*",
+    "@desk/search": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/ui": "workspace:*",
     "@leeoniya/ufuzzy": "1.0.19",

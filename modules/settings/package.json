@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@desk/module-sdk": "workspace:*",
+    "@desk/search": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/ui": "workspace:*",
     "@rjsf/core": "6.11.0",

@@ -1,5 +1,6 @@
 import { apiRequest } from "@desk/module-sdk/web";
-import { settingsResponseSchema } from "@desk/shared";
+import { DEFAULT_SPOTLIGHT_HOTKEYS, settingsResponseSchema, SPOTLIGHT_HOTKEYS } from "@desk/shared";
+import { useSpotlightStore } from "./spotlight/store.ts";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { deviceHeaders } from "../lib/device.ts";
@@ -24,6 +25,7 @@ const shellValues = z.object({
   theme: z.enum(["system", "light", "dark"]).catch("system"),
   restoreLayout: z.boolean().catch(true),
   layout: z.array(savedWindowSchema).catch([]),
+  spotlightHotkeys: z.array(z.enum(SPOTLIGHT_HOTKEYS)).catch(DEFAULT_SPOTLIGHT_HOTKEYS),
 });
 
 function specs(): Map<string, AppWindowSpec> {
@@ -42,7 +44,12 @@ function specs(): Map<string, AppWindowSpec> {
   return m;
 }
 
-async function save(values: { theme: string; restoreLayout: boolean; layout: SavedWindow[] }) {
+async function save(values: {
+  theme: string;
+  restoreLayout: boolean;
+  layout: SavedWindow[];
+  spotlightHotkeys: string[];
+}) {
   await apiRequest("/api/settings/shell", {
     method: "PUT",
     body: { values },
@@ -64,6 +71,7 @@ export function useShellLayout(): boolean {
         restoreRef.current = v.restoreLayout;
         if (v.theme !== useThemeStore.getState().preference)
           useThemeStore.getState().setPreference(v.theme);
+        useSpotlightStore.getState().setHotkeys(v.spotlightHotkeys);
         if (v.restoreLayout && useWindowStore.getState().windows.length === 0)
           useWindowStore.getState().hydrate(v.layout, specs());
       })
@@ -84,9 +92,13 @@ export function useShellLayout(): boolean {
           theme: useThemeStore.getState().preference,
           restoreLayout: restoreRef.current,
           layout: useWindowStore.getState().serialize(),
+          spotlightHotkeys: useSpotlightStore.getState().hotkeys,
         }).catch(() => undefined);
       }, 800);
     };
+    const unsubHotkeys = useSpotlightStore.subscribe((s, prev) => {
+      if (s.hotkeys !== prev.hotkeys) schedule();
+    });
     const unsubWindows = useWindowStore.subscribe((s, prev) => {
       if (s.windows !== prev.windows) schedule();
     });
@@ -97,6 +109,7 @@ export function useShellLayout(): boolean {
       clearTimeout(timer);
       unsubWindows();
       unsubTheme();
+      unsubHotkeys();
     };
   }, [ready]);
 
