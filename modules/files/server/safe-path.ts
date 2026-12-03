@@ -1,6 +1,12 @@
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
-import { isReservedPath, normalizeVirtualPath, PathError, RESERVED_DIR } from "../shared/paths.ts";
+import {
+  isAgentProtectedPath,
+  isReservedPath,
+  normalizeVirtualPath,
+  PathError,
+  RESERVED_DIR,
+} from "../shared/paths.ts";
 
 // 경로 검증 (T2.1, SPEC 7.1 "경로 탈출 방지가 최우선").
 // 파일 볼륨에 닿는 모든 코드(files, notes, 압축 해제, 업로드)는 이 함수 하나로만 디스크 경로를 얻는다.
@@ -30,6 +36,11 @@ export interface ResolveOptions {
   mustExist?: boolean;
   /** 내부 디렉터리(.desk) 접근 허용 (휴지통/업로드 구현 전용) */
   allowReserved?: boolean;
+  /**
+   * 에이전트 쓰기 도구용 (ADR 029): `/.agent/` 등 보호 폴더면 PROTECTED. 루트 안의 심볼릭 링크로 돌아 들어가는
+   * 경우까지 막으려고 실제 경로로도 한 번 더 검사한다.
+   */
+  agentWrite?: boolean;
 }
 
 const rootCache = new Map<string, string>();
@@ -119,6 +130,12 @@ export async function resolveSafePath(
     const rel = path.relative(rootReal, result.real).split(path.sep)[0] ?? "";
     if (rel.toLowerCase() === RESERVED_DIR) {
       throw new PathError("RESERVED", "내부 폴더에는 접근할 수 없습니다");
+    }
+  }
+  if (opts.agentWrite) {
+    const first = path.relative(rootReal, result.real).split(path.sep)[0] ?? "";
+    if (isAgentProtectedPath(virtual) || isAgentProtectedPath(`/${first}`)) {
+      throw new PathError("PROTECTED", "에이전트는 이 폴더에 쓸 수 없습니다");
     }
   }
   if (opts.mustExist && !result.exists) {

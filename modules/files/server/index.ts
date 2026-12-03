@@ -3,6 +3,7 @@ import path from "node:path";
 import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
 import { manifest } from "../manifest.ts";
 import type { ChangedEvent, TaskInfo } from "../shared/types.ts";
+import { filesAgentTools } from "./agent-tools.ts";
 import { createFilesApp, type FilesServices, type FilesSettings } from "./routes.ts";
 import { filesConnector, searchChangesOf } from "./search.ts";
 import { SmbCredentials } from "./smb.ts";
@@ -132,6 +133,7 @@ export const serverModule = defineServerModule({
   searchSources: (ctx) => [
     { id: "files", name: "파일", connector: filesConnector(filesRoot(ctx)) },
   ],
+  agentTools: (ctx) => filesAgentTools(ctx, filesRoot(ctx)),
   stop: async (ctx) => {
     const s = servicesOf(ctx);
     if (s.timer !== null) clearInterval(s.timer);

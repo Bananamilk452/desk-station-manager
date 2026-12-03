@@ -1,5 +1,6 @@
 import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
 import { manifest } from "../manifest.ts";
+import { calendarAgentTools } from "./agent-tools.ts";
 import { createCalendarApp } from "./routes.ts";
 import { calendarConnector } from "./search.ts";
 import { CalendarService, errorText } from "./service.ts";
@@ -44,6 +45,7 @@ export const serverModule = defineServerModule({
   searchSources: (ctx) => [
     { id: "calendar", name: "일정", connector: calendarConnector(serviceOf(ctx)) },
   ],
+  agentTools: (ctx) => calendarAgentTools(ctx, serviceOf(ctx)),
   health: async (ctx) => {
     const cals = await serviceOf(ctx).calendars();
     const failing = cals.filter((c) => c.lastError !== null);

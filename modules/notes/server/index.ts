@@ -6,6 +6,7 @@ import { AppError, ErrorCode } from "@desk/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
+import { notesAgentTools } from "./agent-tools.ts";
 import { notesConnector } from "./search.ts";
 import { MAX_NOTE_BYTES, Vault, VaultError, vaultVirtual } from "./vault.ts";
 
@@ -149,6 +150,7 @@ export const serverModule = defineServerModule({
       connector: notesConnector(vaultOf(ctx), () => readNotesSettings(ctx)),
     },
   ],
+  agentTools: (ctx) => notesAgentTools(ctx, vaultOf(ctx), () => readNotesSettings(ctx)),
   // 볼트 위치가 바뀌면 메모 인덱스를 다시 맞춘다
   onSettingsChange: async (_value, ctx) => {
     await ctx.search.resync("note");

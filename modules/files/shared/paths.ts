@@ -7,7 +7,13 @@ export const MAX_NAME_BYTES = 255;
 /** 루트 바로 아래의 내부 디렉터리 (휴지통, 업로드 임시 파일). 일반 API로는 접근할 수 없다. */
 export const RESERVED_DIR = ".desk";
 
-export type PathErrorCode = "INVALID" | "RESERVED" | "OUTSIDE" | "NOT_FOUND";
+/**
+ * 에이전트 쓰기 도구가 쓸 수 없는 루트 바로 아래 폴더 (ADR 029, 030). `/.agent/skills`는 사용자 스킬이라
+ * 에이전트가 고치면 인젝션이 다음 run까지 이어진다. `.desk`(휴지통, 임시 파일)는 원래 막혀 있다.
+ */
+export const AGENT_PROTECTED_DIRS = [".agent", RESERVED_DIR] as const;
+
+export type PathErrorCode = "INVALID" | "RESERVED" | "OUTSIDE" | "NOT_FOUND" | "PROTECTED";
 
 export class PathError extends Error {
   override name = "PathError";
@@ -55,6 +61,12 @@ export function normalizeVirtualPath(input: unknown): string {
 export function isReservedPath(virtualPath: string): boolean {
   const first = virtualPath.split("/")[1] ?? "";
   return first.toLowerCase() === RESERVED_DIR;
+}
+
+/** 첫 구간이 에이전트 쓰기 금지 폴더인가 (대소문자 무시) */
+export function isAgentProtectedPath(virtualPath: string): boolean {
+  const first = (virtualPath.split("/")[1] ?? "").toLowerCase();
+  return AGENT_PROTECTED_DIRS.some((d) => d === first);
 }
 
 /** 새로 만드는 파일/폴더 이름 검사. 통과하면 NFC로 맞춘 이름을 돌려준다. */
