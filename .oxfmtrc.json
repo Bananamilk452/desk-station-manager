@@ -8,6 +8,7 @@
     "playwright-report/**",
     "test-results/**",
     "SPEC.md",
-    "TASK.md"
+    "TASK.md",
+    "services/docrunner/vendor/**"
   ]
 }

@@ -1,0 +1,3454 @@
+{
+  "version": "0.1.0",
+  "hermesCommit": "2ce45c365562b052c065ee7dbe6a55faae8f4ff1",
+  "conventions": {
+    "request": "POST /run {\"tool\": string, \"args\": object, \"jobId\": \"^[A-Za-z0-9_-]{8,64}$\"}",
+    "inputPath": "x-kind=inputPath: path relative to FILES_ROOT (/data/files), '/'-separated, no leading '/', no '', '.', '..' segments, no backslash/NUL/control chars, max 1024 bytes; every component must be a real directory/regular file (symlinks rejected). Image 'path' fields inside specs follow the same rule.",
+    "outputName": "x-kind=outputName: base name (1..128 chars) written to SCRATCH_ROOT/<jobId>/<name>; must not start with '.' or '-', end with '.' or ' ', or contain / \\ < > : \" | ? * or control chars. Existing files with the same name in the job dir are replaced. outputDir names follow the same rule (no extension check) and produce <outputDir>/<file> entries.",
+    "unknownKeys": "rejected everywhere (args and nested specs); null is rejected except for cell scalars",
+    "timeouts": "60 s per call, 120 s for LibreOffice tools (libreoffice=true)",
+    "limits": "input <= 100 MiB each, outputs <= 300 files and 200 MiB total, stdout/stderr <= 256 KiB each"
+  },
+  "notTools": {
+    "docx_validate.py": "not exposed (internal validation helper)",
+    "docx_common.py": "shared module",
+    "_raster.py": "shared module",
+    "_fonts.py": "local shared module (Pretendard registration)",
+    "pdf_form_layout.py": "not exposed (layout lint helper)"
+  },
+  "tools": {
+    "csv_to_xlsx": {
+      "summary": "Convert a CSV to a styled .xlsx with type inference.",
+      "script": "vendor/hermes/microsoft-office/scripts/csv_to_xlsx.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".csv"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".xlsx"]
+          },
+          "sheetName": {
+            "type": "string",
+            "maxLength": 31,
+            "minLength": 1,
+            "pattern": "^[^\\[\\]:*?/\\\\]+$"
+          },
+          "encoding": {
+            "enum": ["utf-8", "utf-8-sig", "cp949", "euc-kr", "cp1252", "latin-1"]
+          },
+          "delimiter": {
+            "enum": [",", ";", "\t", "|"]
+          },
+          "noInfer": {
+            "type": "boolean"
+          },
+          "plain": {
+            "type": "boolean"
+          }
+        },
+        "required": ["input", "output"]
+      },
+      "rules": [],
+      "outputs": "<output> (.xlsx)",
+      "stdout": "JSON {\"ok\":true,\"output\",\"rows\"}"
+    },
+    "docx_comments": {
+      "summary": "List, add (anchored to first occurrence of target text), or delete comments.",
+      "script": "vendor/hermes/microsoft-office/scripts/docx_comments.py",
+      "risk": "read (list) | write-or-destructive (add/delete)",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".docx"]
+          },
+          "op": {
+            "enum": ["list", "add", "delete"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".docx"]
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 5000,
+            "minLength": 1
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1
+          },
+          "author": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "initials": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "required": ["input", "op"]
+      },
+      "rules": [
+        "op list: only input",
+        "op add: output, target, text required; author, initials optional",
+        "op delete: output, id required"
+      ],
+      "outputs": "add/delete: <output> (.docx)",
+      "stdout": "JSON. list: {\"ok\":true,\"comments\":[{\"id\",\"author\",\"initials\",\"date\",\"text\",\"anchored_text\"}]}; add: {\"ok\":true,\"comment_id\",\"native_api\",\"anchored_to\",\"output\"}; delete: {\"ok\":true,\"deleted_id\",\"output\"}; failure (exit 1): {\"ok\":false,\"error\"}"
+    },
+    "docx_create": {
+      "summary": "Create a .docx from a JSON spec (headings, paragraphs/runs, lists, tables, images, TOC).",
+      "script": "vendor/hermes/microsoft-office/scripts/docx_create.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".docx"]
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "page": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "width_mm": {
+                    "type": "number",
+                    "minimum": 50,
+                    "maximum": 2000
+                  },
+                  "height_mm": {
+                    "type": "number",
+                    "minimum": 50,
+                    "maximum": 2000
+                  },
+                  "margins_mm": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "top": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 500
+                      },
+                      "bottom": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 500
+                      },
+                      "left": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 500
+                      },
+                      "right": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 500
+                      }
+                    }
+                  }
+                }
+              },
+              "header": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "footer": {
+                "type": "string",
+                "maxLength": 20000
+              },
+              "footer_page_numbers": {
+                "type": "boolean",
+                "description": "adds \"Page X of Y\" fields to the footer"
+              },
+              "styles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 100,
+                      "minLength": 1
+                    },
+                    "base": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "font": {
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "size_pt": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 400
+                    },
+                    "bold": {
+                      "type": "boolean"
+                    },
+                    "italic": {
+                      "type": "boolean"
+                    },
+                    "color": {
+                      "type": "string",
+                      "maxLength": 6,
+                      "minLength": 6,
+                      "pattern": "^[0-9A-Fa-f]{6}$",
+                      "description": "RRGGBB hex color"
+                    }
+                  },
+                  "required": ["name"]
+                },
+                "maxItems": 100
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["heading"]
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9
+                        }
+                      },
+                      "required": ["type"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["paragraph"]
+                        },
+                        "style": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000
+                        },
+                        "runs": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "text": {
+                                "type": "string",
+                                "maxLength": 20000
+                              },
+                              "bold": {
+                                "type": "boolean"
+                              },
+                              "italic": {
+                                "type": "boolean"
+                              },
+                              "underline": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "maxItems": 1000
+                        }
+                      },
+                      "required": ["type"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["bullet_list"]
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          "maxItems": 2000
+                        }
+                      },
+                      "required": ["type", "items"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["numbered_list"]
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          "maxItems": 2000
+                        }
+                      },
+                      "required": ["type", "items"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["table"]
+                        },
+                        "header": {
+                          "type": "array",
+                          "items": {
+                            "type": ["string", "number", "boolean", "null"],
+                            "maxLength": 20000
+                          },
+                          "maxItems": 100
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": ["string", "number", "boolean", "null"],
+                              "maxLength": 20000
+                            },
+                            "maxItems": 100
+                          },
+                          "maxItems": 5000
+                        },
+                        "style": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "header_bold": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["type"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["image"]
+                        },
+                        "path": {
+                          "type": "string",
+                          "x-kind": "inputPath",
+                          "maxLength": 1024,
+                          "x-extensions": [".png", ".jpg", ".jpeg", ".gif", ".bmp"]
+                        },
+                        "width_mm": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 2000
+                        }
+                      },
+                      "required": ["type", "path"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["page_break"]
+                        }
+                      },
+                      "required": ["type"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["toc"]
+                        }
+                      },
+                      "required": ["type"]
+                    }
+                  ]
+                },
+                "maxItems": 5000
+              }
+            },
+            "required": ["blocks"]
+          }
+        },
+        "required": ["output", "spec"]
+      },
+      "rules": [],
+      "outputs": "<output> (.docx)",
+      "stdout": "JSON {\"ok\":true,\"output\",\"blocks\"}"
+    },
+    "docx_edit": {
+      "summary": "Edit a .docx: replace text, set table cell, insert/delete/style paragraph, normalize runs, TOC, page numbers.",
+      "script": "vendor/hermes/microsoft-office/scripts/docx_edit.py",
+      "risk": "write-or-destructive",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".docx"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".docx"]
+          },
+          "op": {
+            "enum": [
+              "replace",
+              "set_cell",
+              "insert",
+              "delete",
+              "style",
+              "normalize",
+              "toc",
+              "page_numbers"
+            ]
+          },
+          "find": {
+            "type": "string",
+            "maxLength": 5000,
+            "minLength": 1
+          },
+          "replace": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "bodyOnly": {
+            "type": "boolean"
+          },
+          "table": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "row": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "col": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "style": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        "required": ["input", "output", "op"]
+      },
+      "rules": [
+        "op replace: find, replace required; bodyOnly optional",
+        "op set_cell: table, row, col, text required",
+        "op insert: index, text required; style optional",
+        "op delete: index required",
+        "op style: index, style required",
+        "op normalize, page_numbers: no extra fields",
+        "op toc: index optional (default 0)",
+        "fields not listed for the op are rejected"
+      ],
+      "outputs": "<output> (.docx)",
+      "stdout": "JSON {\"ok\":true,\"output\", ...op result}"
+    },
+    "docx_read": {
+      "summary": "Read a .docx: text, outline, styles used, revision markers, or extract images.",
+      "script": "vendor/hermes/microsoft-office/scripts/docx_read.py",
+      "risk": "read",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".docx"]
+          },
+          "mode": {
+            "enum": ["text", "structure", "styles", "revisions", "images"]
+          },
+          "outputDir": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "description": "output sub-directory name inside the job dir"
+          }
+        },
+        "required": ["input"]
+      },
+      "rules": ["outputDir only with mode 'images'"],
+      "outputs": "images mode: files in <outputDir> (default 'images')",
+      "stdout": "JSON. text: {\"body\":[str],\"tables\":[[[str]]],\"headers\":[str],\"footers\":[str]}; structure: {\"outline\":[{\"index\",\"level\",\"text\"}],\"paragraph_count\",\"table_count\",\"tables\",\"section_count\"}; styles: {\"styles\":[str]}; revisions: {\"insertions\",\"deletions\",\"format_changes\",\"comments\",\"has_tracked_changes\"}; images: {\"images\":[path]}"
+    },
+    "docx_revisions": {
+      "summary": "List, accept, or reject tracked changes (all or by id).",
+      "script": "vendor/hermes/microsoft-office/scripts/docx_revisions.py",
+      "risk": "read (list) | write-or-destructive",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".docx"]
+          },
+          "op": {
+            "enum": ["list", "accept_all", "reject_all", "accept", "reject"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".docx"]
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "required": ["input", "op"]
+      },
+      "rules": [
+        "op list: only input",
+        "op accept_all/reject_all: output required",
+        "op accept/reject: output, id required"
+      ],
+      "outputs": "accept*/reject*: <output> (.docx)",
+      "stdout": "JSON. list: {\"ok\":true,\"revisions\":[{\"id\",\"author\",\"date\",\"type\",\"text\"}]}; others: {\"ok\":true,\"output\",\"resolved\",\"action\"}; failure (exit 1): {\"ok\":false,\"error\"}"
+    },
+    "docx_template": {
+      "summary": "Fill {{token}} placeholders in a .docx template.",
+      "script": "vendor/hermes/microsoft-office/scripts/docx_template.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".docx"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".docx"]
+          },
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9_.-]{1,100}$"
+            },
+            "maxProperties": 1000,
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          "strict": {
+            "type": "boolean",
+            "description": "fail (exit 1) if any {{token}} remains"
+          }
+        },
+        "required": ["input", "output", "values"]
+      },
+      "rules": [],
+      "outputs": "<output> (.docx)",
+      "stdout": "JSON {\"ok\",\"output\",\"filled\":{token:count},\"unfilled_tokens\":[str]}"
+    },
+    "office_convert": {
+      "summary": "Convert with LibreOffice: Word/Excel/PowerPoint/ODF -> PDF, or legacy .doc/.xls/.ppt/ODF -> OOXML.",
+      "script": null,
+      "risk": "write",
+      "libreoffice": true,
+      "timeoutSec": 120,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [
+              ".doc",
+              ".docx",
+              ".odp",
+              ".ods",
+              ".odt",
+              ".ppt",
+              ".pptx",
+              ".rtf",
+              ".xls",
+              ".xlsx"
+            ]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf", ".docx", ".xlsx", ".pptx"]
+          },
+          "format": {
+            "enum": ["pdf", "docx", "xlsx", "pptx"]
+          }
+        },
+        "required": ["input", "output", "format"]
+      },
+      "rules": [
+        "output extension must equal .<format>",
+        "pdf: from .docx .doc .odt .rtf .xlsx .xls .ods .pptx .ppt .odp",
+        "docx: from .doc .odt .rtf .docx; xlsx: from .xls .ods .xlsx; pptx: from .ppt .odp .pptx"
+      ],
+      "outputs": "<output> (.pdf/.docx/.xlsx/.pptx)",
+      "stdout": "JSON {\"ok\":true,\"output\",\"format\"} (built by the runner)"
+    },
+    "pdf_create": {
+      "summary": "Create a PDF from a JSON spec (reportlab; Pretendard font for Korean).",
+      "script": "vendor/hermes/pdf/scripts/pdf_create.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf"]
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "author": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "page_size": {
+                "enum": ["A4", "letter"]
+              },
+              "page_numbers": {
+                "type": "boolean",
+                "description": "default true"
+              },
+              "elements": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["heading"]
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000,
+                          "x-noImgMarkup": true,
+                          "description": "reportlab paragraph mini-markup (<b>, <i>, <u>, <br/>, <font>). Escape & < > as &amp; &lt; &gt; for literal text. <img> is rejected."
+                        },
+                        "level": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 3
+                        }
+                      },
+                      "required": ["type"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["paragraph"]
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 20000,
+                          "x-noImgMarkup": true,
+                          "description": "reportlab paragraph mini-markup (<b>, <i>, <u>, <br/>, <font>). Escape & < > as &amp; &lt; &gt; for literal text. <img> is rejected."
+                        }
+                      },
+                      "required": ["type"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["table"]
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": ["string", "number", "boolean", "null"],
+                              "maxLength": 20000
+                            },
+                            "maxItems": 100
+                          },
+                          "maxItems": 5000,
+                          "description": "plain cell text, first row is the header"
+                        },
+                        "header": {
+                          "type": "boolean",
+                          "description": "default true"
+                        }
+                      },
+                      "required": ["type", "rows"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["image"]
+                        },
+                        "path": {
+                          "type": "string",
+                          "x-kind": "inputPath",
+                          "maxLength": 1024,
+                          "x-extensions": [".png", ".jpg", ".jpeg", ".gif", ".bmp"]
+                        },
+                        "width": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 2000,
+                          "description": "points"
+                        },
+                        "height": {
+                          "type": "number",
+                          "minimum": 1,
+                          "maximum": 3000,
+                          "description": "points"
+                        }
+                      },
+                      "required": ["type", "path"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "enum": ["pagebreak"]
+                        }
+                      },
+                      "required": ["type"]
+                    }
+                  ]
+                },
+                "maxItems": 5000
+              }
+            },
+            "required": ["elements"]
+          }
+        },
+        "required": ["output", "spec"]
+      },
+      "rules": [],
+      "outputs": "<output> (.pdf)",
+      "stdout": "JSON {\"output\",\"elements\"}"
+    },
+    "pdf_fill_form": {
+      "summary": "Fill AcroForm fields (text: string, checkbox: boolean, radio/dropdown: export value).",
+      "script": "vendor/hermes/pdf/scripts/pdf_fill_form.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pdf"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf"]
+          },
+          "fields": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[^\\x00-\\x1f]{1,255}$"
+            },
+            "maxProperties": 2000,
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 5000
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "flatten": {
+            "type": "boolean"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          }
+        },
+        "required": ["input", "output", "fields"]
+      },
+      "rules": [],
+      "outputs": "<output> (.pdf)",
+      "stdout": "JSON {\"output\",\"filled\":[str],\"skipped\":[str],\"flattened\"}"
+    },
+    "pdf_make_form": {
+      "summary": "Create a fillable AcroForm PDF from a JSON spec.",
+      "script": "vendor/hermes/pdf/scripts/pdf_make_form.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf"]
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "author": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "page_size": {
+                "anyOf": [
+                  {
+                    "enum": ["A4", "letter"]
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 14400
+                    },
+                    "maxItems": 2,
+                    "minItems": 2
+                  }
+                ]
+              },
+              "page_count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "minLength": 1
+                    },
+                    "type": {
+                      "enum": ["text", "checkbox", "radio", "dropdown"]
+                    },
+                    "page": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "label_box": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": -10000,
+                        "maximum": 10000
+                      },
+                      "maxItems": 4,
+                      "minItems": 4,
+                      "description": "[x0, y0, x1, y1] in points, origin bottom-left"
+                    },
+                    "label_size": {
+                      "type": "number",
+                      "minimum": 4,
+                      "maximum": 72
+                    },
+                    "entry_box": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": -10000,
+                        "maximum": 10000
+                      },
+                      "maxItems": 4,
+                      "minItems": 4,
+                      "description": "[x0, y0, x1, y1] in points, origin bottom-left"
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "tooltip": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "checked": {
+                      "type": "boolean"
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "maxItems": 200
+                    }
+                  },
+                  "required": ["name", "entry_box"]
+                },
+                "maxItems": 500
+              }
+            },
+            "required": ["fields"]
+          }
+        },
+        "required": ["output", "spec"]
+      },
+      "rules": [],
+      "outputs": "<output> (.pdf)",
+      "stdout": "JSON {\"output\",\"pages\",\"fields\":[{\"name\",\"type\",\"page\"}]}"
+    },
+    "pdf_merge": {
+      "summary": "Merge PDFs in order.",
+      "script": "vendor/hermes/pdf/scripts/pdf_merge.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "inputPath",
+              "maxLength": 1024,
+              "x-extensions": [".pdf"]
+            },
+            "maxItems": 50,
+            "minItems": 2
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf"]
+          },
+          "bookmarks": {
+            "type": "boolean",
+            "description": "one bookmark per input (its base name)"
+          }
+        },
+        "required": ["inputs", "output"]
+      },
+      "rules": [],
+      "outputs": "<output> (.pdf)",
+      "stdout": "JSON {\"output\",\"inputs\",\"page_count\"}"
+    },
+    "pdf_meta": {
+      "summary": "PDF attachments (list/extract) and DocInfo metadata (set/clear), embed a file attachment.",
+      "script": "vendor/hermes/pdf/scripts/pdf_meta.py",
+      "risk": "read (list/extract) | write (set/clear/attach)",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pdf"]
+          },
+          "mode": {
+            "enum": ["list_attachments", "extract_attachments", "set", "clear", "attach"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf"]
+          },
+          "outputDir": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "description": "output sub-directory name inside the job dir"
+          },
+          "attachment": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "author": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "keywords": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          }
+        },
+        "required": ["input", "mode"]
+      },
+      "rules": [
+        "output required for modes set/clear/attach, forbidden otherwise",
+        "mode set needs at least one of title/author/subject/keywords; those are forbidden in other modes",
+        "attachment required for mode attach, forbidden otherwise",
+        "outputDir only with mode extract_attachments"
+      ],
+      "outputs": "set/clear/attach: <output> (.pdf); extract_attachments: files in <outputDir> (default 'attachments')",
+      "stdout": "JSON. list_attachments: {\"attachment_count\",\"attachments\":[str]}; extract_attachments: {\"extracted\":[path]}; set: {\"output\",\"set\":{}}; clear: {\"output\",\"cleared\":true}; attach: {\"output\",\"attached\":name}"
+    },
+    "pdf_page_image": {
+      "summary": "Render PDF pages to PNG (pypdfium2).",
+      "script": "vendor/hermes/pdf/scripts/pdf_page_image.py",
+      "risk": "read",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pdf"]
+          },
+          "pages": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^\\s*(\\d*-?\\d*)(\\s*,\\s*\\d*-?\\d*)*\\s*$",
+            "description": "1-based pages, e.g. '1-3,5,9-'"
+          },
+          "dpi": {
+            "type": "integer",
+            "minimum": 36,
+            "maximum": 300
+          },
+          "outputDir": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "description": "output sub-directory name inside the job dir"
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          }
+        },
+        "required": ["input"]
+      },
+      "rules": [],
+      "outputs": "<outputDir>/<prefix><NNN>.png (defaults 'pages', 'page', dpi 150)",
+      "stdout": "JSON {\"rendered\":true,\"dpi\",\"page_count\",\"files\":[path]}"
+    },
+    "pdf_read": {
+      "summary": "Read a PDF: per-page text, tables, metadata/scanned-page check, or form fields.",
+      "script": "vendor/hermes/pdf/scripts/pdf_read.py",
+      "risk": "read",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pdf"]
+          },
+          "mode": {
+            "enum": ["text", "tables", "meta", "fields"]
+          },
+          "csvDir": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "description": "output sub-directory name inside the job dir"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          }
+        },
+        "required": ["input"]
+      },
+      "rules": ["csvDir only with mode 'tables'"],
+      "outputs": "tables mode with csvDir: page<N>_table<M>.csv files in <csvDir>",
+      "stdout": "JSON. text: {\"page_count\",\"pages\":[str]}; tables: {\"table_count\",\"tables\":[{\"page\",\"index\",\"rows\"}],\"csv_files\"?}; meta: {\"encrypted\",\"page_count\",\"metadata\",\"pages\":[{\"page\",\"width\",\"height\",\"rotation\"}],\"likely_scanned_pages\",\"note\"?}; fields: {\"field_count\",\"fields\":{name:{\"type\",\"value\",\"options\"?}}}"
+    },
+    "pdf_secure": {
+      "summary": "Encrypt (AES-256) or decrypt a PDF. Passwords come from the user's approval card only.",
+      "script": "vendor/hermes/pdf/scripts/pdf_secure.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pdf"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf"]
+          },
+          "mode": {
+            "enum": ["encrypt", "decrypt"]
+          },
+          "userPassword": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          },
+          "ownerPassword": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          }
+        },
+        "required": ["input", "output", "mode"]
+      },
+      "rules": [
+        "mode encrypt: userPassword required (ownerPassword optional), password forbidden",
+        "mode decrypt: password required, userPassword/ownerPassword forbidden"
+      ],
+      "outputs": "<output> (.pdf)",
+      "stdout": "JSON {\"output\",\"action\":\"encrypted\"|\"decrypted\",\"page_count\"}"
+    },
+    "pdf_split": {
+      "summary": "Extract page ranges (optionally rotate/compress) into a new PDF.",
+      "script": "vendor/hermes/pdf/scripts/pdf_split.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pdf"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf"]
+          },
+          "pages": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^\\s*(\\d*-?\\d*)(\\s*,\\s*\\d*-?\\d*)*\\s*$",
+            "description": "1-based pages, e.g. '1-3,5,9-'"
+          },
+          "rotate": {
+            "enum": [0, 90, 180, 270, -90, -180, -270]
+          },
+          "compress": {
+            "type": "boolean"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          }
+        },
+        "required": ["input", "output", "pages"]
+      },
+      "rules": [],
+      "outputs": "<output> (.pdf)",
+      "stdout": "JSON {\"output\",\"page_count\",\"rotated\"}"
+    },
+    "pdf_stamp": {
+      "summary": "Stamp text or an image at coordinates on selected pages.",
+      "script": "vendor/hermes/pdf/scripts/pdf_stamp.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pdf"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf"]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1
+          },
+          "image": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".png", ".jpg", ".jpeg"]
+          },
+          "x": {
+            "type": "number",
+            "minimum": -14400,
+            "maximum": 14400,
+            "description": "points, origin bottom-left"
+          },
+          "y": {
+            "type": "number",
+            "minimum": -14400,
+            "maximum": 14400
+          },
+          "pages": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^\\s*(\\d*-?\\d*)(\\s*,\\s*\\d*-?\\d*)*\\s*$",
+            "description": "1-based pages, e.g. '1-3,5,9-'"
+          },
+          "font": {
+            "enum": [
+              "Pretendard",
+              "Pretendard-Bold",
+              "Helvetica",
+              "Helvetica-Bold",
+              "Times-Roman",
+              "Times-Bold",
+              "Courier",
+              "Courier-Bold"
+            ],
+            "description": "default Pretendard"
+          },
+          "fontSize": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 7,
+            "minLength": 7,
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "rotation": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          },
+          "opacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "width": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 14400
+          },
+          "height": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 14400
+          },
+          "under": {
+            "type": "boolean"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          }
+        },
+        "required": ["input", "output", "x", "y"]
+      },
+      "rules": [
+        "exactly one of text | image",
+        "width/height only with image; font/fontSize/color only with text"
+      ],
+      "outputs": "<output> (.pdf)",
+      "stdout": "JSON {\"output\",\"stamped_pages\":[int],\"kind\":\"text\"|\"image\"}"
+    },
+    "pdf_watermark": {
+      "summary": "Overlay/underlay page 1 of a stamp PDF onto every page.",
+      "script": "vendor/hermes/pdf/scripts/pdf_watermark.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pdf"]
+          },
+          "stamp": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pdf"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pdf"]
+          },
+          "under": {
+            "type": "boolean",
+            "description": "place under page content"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "description": "PDF password; never logged or echoed"
+          }
+        },
+        "required": ["input", "stamp", "output"]
+      },
+      "rules": [],
+      "outputs": "<output> (.pdf)",
+      "stdout": "JSON {\"output\",\"page_count\",\"mode\":\"over\"|\"under\"}"
+    },
+    "pptx_create": {
+      "summary": "Create a .pptx from a JSON deck spec.",
+      "script": "vendor/hermes/microsoft-office/scripts/pptx_create.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pptx"]
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slide_size": {
+                "enum": ["16:9", "4:3"]
+              },
+              "slides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "layout": {
+                      "enum": [
+                        "title",
+                        "title_content",
+                        "section",
+                        "two_content",
+                        "title_only",
+                        "blank"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    "subtitle": {
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    "bullets": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "text": {
+                                "type": "string",
+                                "maxLength": 20000
+                              },
+                              "level": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 8
+                              },
+                              "bold": {
+                                "type": "boolean"
+                              },
+                              "italic": {
+                                "type": "boolean"
+                              },
+                              "size": {
+                                "type": "number",
+                                "minimum": 1,
+                                "maximum": 400
+                              },
+                              "color": {
+                                "type": "string",
+                                "maxLength": 6,
+                                "minLength": 6,
+                                "pattern": "^[0-9A-Fa-f]{6}$",
+                                "description": "RRGGBB hex color"
+                              },
+                              "font": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "link": {
+                                "type": "string",
+                                "maxLength": 2000,
+                                "minLength": 1,
+                                "pattern": "^(https?://|mailto:)[^\\s\\x00-\\x1f]+$",
+                                "description": "http(s) or mailto URL"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "maxItems": 500
+                    },
+                    "background": {
+                      "type": "string",
+                      "maxLength": 6,
+                      "minLength": 6,
+                      "pattern": "^[0-9A-Fa-f]{6}$",
+                      "description": "RRGGBB hex color"
+                    },
+                    "footer": {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    "slide_number": {
+                      "type": "boolean"
+                    },
+                    "notes": {
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    "images": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "x-kind": "inputPath",
+                            "maxLength": 1024,
+                            "x-extensions": [".png", ".jpg", ".jpeg", ".gif", ".bmp"]
+                          },
+                          "left": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "top": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "width": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "height": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          }
+                        },
+                        "required": ["path"]
+                      },
+                      "maxItems": 50
+                    },
+                    "tables": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "left": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "top": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "width": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "height": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "rows": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": ["string", "number", "boolean", "null"],
+                                "maxLength": 20000
+                              },
+                              "maxItems": 50,
+                              "minItems": 1
+                            },
+                            "maxItems": 500,
+                            "minItems": 1
+                          }
+                        },
+                        "required": ["rows"]
+                      },
+                      "maxItems": 20
+                    },
+                    "shapes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "rectangle",
+                              "rounded_rectangle",
+                              "oval",
+                              "diamond",
+                              "right_arrow",
+                              "chevron"
+                            ]
+                          },
+                          "left": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "top": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "width": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "height": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "fill": {
+                            "type": "string",
+                            "maxLength": 6,
+                            "minLength": 6,
+                            "pattern": "^[0-9A-Fa-f]{6}$",
+                            "description": "RRGGBB hex color"
+                          },
+                          "text": {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          "text_color": {
+                            "type": "string",
+                            "maxLength": 6,
+                            "minLength": 6,
+                            "pattern": "^[0-9A-Fa-f]{6}$",
+                            "description": "RRGGBB hex color"
+                          }
+                        }
+                      },
+                      "maxItems": 100
+                    },
+                    "charts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "enum": ["bar", "bar_h", "line", "pie"]
+                          },
+                          "left": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "top": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "width": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "height": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 60,
+                            "description": "inches"
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          "categories": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 500
+                            },
+                            "maxItems": 1000,
+                            "minItems": 1
+                          },
+                          "series": {
+                            "type": "object",
+                            "propertyNames": {
+                              "pattern": "^.{1,255}$"
+                            },
+                            "maxProperties": 50,
+                            "additionalProperties": {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "maxItems": 1000
+                            }
+                          }
+                        },
+                        "required": ["categories", "series"]
+                      },
+                      "maxItems": 20
+                    }
+                  }
+                },
+                "maxItems": 500
+              }
+            },
+            "required": ["slides"]
+          }
+        },
+        "required": ["output", "spec"]
+      },
+      "rules": [],
+      "outputs": "<output> (.pptx)",
+      "stdout": "JSON {\"ok\":true,\"output\",\"slides\"}"
+    },
+    "pptx_edit": {
+      "summary": "Edit a .pptx: replace text, chart data, swap image, remove/move/duplicate slides, background, hyperlink, slide number, footer, notes.",
+      "script": "vendor/hermes/microsoft-office/scripts/pptx_edit.py",
+      "risk": "write-or-destructive",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pptx"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pptx"]
+          },
+          "replaceText": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 5000
+              },
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "description": "[[old, new], ...]"
+          },
+          "chartData": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slide": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "0-based slide index"
+              },
+              "chart": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "0-based chart index on the slide"
+              },
+              "categories": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "maxItems": 1000,
+                "minItems": 1
+              },
+              "series": {
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^.{1,255}$"
+                },
+                "maxProperties": 50,
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 1000
+                }
+              },
+              "ops": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "op": {
+                          "enum": ["update_series", "add_series"]
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 500,
+                          "minLength": 1
+                        },
+                        "values": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 1000
+                        }
+                      },
+                      "required": ["op", "name", "values"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "op": {
+                          "enum": ["remove_series"]
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 500,
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["op", "name"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "op": {
+                          "enum": ["rename_category"]
+                        },
+                        "from": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "to": {
+                          "type": "string",
+                          "maxLength": 500
+                        }
+                      },
+                      "required": ["op", "from", "to"]
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "op": {
+                          "enum": ["set_title"]
+                        },
+                        "title": {
+                          "type": "string",
+                          "maxLength": 500
+                        }
+                      },
+                      "required": ["op", "title"]
+                    }
+                  ]
+                },
+                "maxItems": 100
+              }
+            }
+          },
+          "swapImage": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slide": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "0-based slide index"
+              },
+              "shapeName": {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              "image": {
+                "type": "string",
+                "x-kind": "inputPath",
+                "maxLength": 1024,
+                "x-extensions": [".png", ".jpg", ".jpeg", ".gif", ".bmp"]
+              }
+            },
+            "required": ["slide", "shapeName", "image"]
+          },
+          "removeSlide": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "0-based slide index"
+          },
+          "moveSlide": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "0-based slide index"
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "0-based slide index"
+              }
+            },
+            "required": ["from", "to"]
+          },
+          "duplicateSlide": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "0-based slide index"
+          },
+          "setBackground": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slide": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "0-based slide index"
+              },
+              "color": {
+                "type": "string",
+                "maxLength": 6,
+                "minLength": 6,
+                "pattern": "^[0-9A-Fa-f]{6}$",
+                "description": "RRGGBB hex color"
+              }
+            },
+            "required": ["slide", "color"]
+          },
+          "hyperlink": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slide": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "0-based slide index"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 1000,
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1,
+                "pattern": "^(https?://|mailto:)[^\\s\\x00-\\x1f]+$",
+                "description": "http(s) or mailto URL"
+              }
+            },
+            "required": ["slide", "text", "url"]
+          },
+          "enableSlideNumber": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "0-based slide index"
+          },
+          "setFooter": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slide": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "0-based slide index"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": ["slide", "text"]
+          },
+          "setNotes": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slide": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "0-based slide index"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            },
+            "required": ["slide", "text"]
+          },
+          "appendNotes": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slide": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "0-based slide index"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            },
+            "required": ["slide", "text"]
+          }
+        },
+        "required": ["input", "output"]
+      },
+      "rules": [
+        "at least one edit field is required",
+        "replaceText/swapImage.shapeName/hyperlink.text/set*/appendNotes text must not start with '-' unless it contains a space (argparse nargs limitation)",
+        "order of application: replaceText, chartData, swapImage, duplicateSlide, setBackground, hyperlink, enableSlideNumber, setFooter, setNotes, appendNotes, removeSlide, moveSlide"
+      ],
+      "outputs": "<output> (.pptx)",
+      "stdout": "JSON {\"ok\":true,\"replacements\", ...flags,\"output\"}"
+    },
+    "pptx_from_template": {
+      "summary": "Fill {{tokens}} in a .pptx template and/or append slides from its layouts.",
+      "script": "vendor/hermes/microsoft-office/scripts/pptx_from_template.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pptx"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".pptx"]
+          },
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[^{}\\x00-\\x1f]{1,100}$"
+            },
+            "maxProperties": 1000,
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          "addSlides": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "layout": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 200,
+                          "minLength": 1
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      ],
+                      "description": "template layout name (exact) or index"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    "bullets": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "text": {
+                                "type": "string",
+                                "maxLength": 20000
+                              },
+                              "level": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 8
+                              },
+                              "bold": {
+                                "type": "boolean"
+                              },
+                              "italic": {
+                                "type": "boolean"
+                              },
+                              "size": {
+                                "type": "number",
+                                "minimum": 1,
+                                "maximum": 400
+                              },
+                              "color": {
+                                "type": "string",
+                                "maxLength": 6,
+                                "minLength": 6,
+                                "pattern": "^[0-9A-Fa-f]{6}$",
+                                "description": "RRGGBB hex color"
+                              },
+                              "font": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "link": {
+                                "type": "string",
+                                "maxLength": 2000,
+                                "minLength": 1,
+                                "pattern": "^(https?://|mailto:)[^\\s\\x00-\\x1f]+$",
+                                "description": "http(s) or mailto URL"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "maxItems": 500
+                    },
+                    "notes": {
+                      "type": "string",
+                      "maxLength": 20000
+                    }
+                  }
+                },
+                "maxItems": 500
+              }
+            },
+            "required": ["slides"]
+          }
+        },
+        "required": ["input", "output"]
+      },
+      "rules": [],
+      "outputs": "<output> (.pptx)",
+      "stdout": "JSON {\"ok\":true,\"output\",\"tokens_filled\"}"
+    },
+    "pptx_read": {
+      "summary": "Read a .pptx: slide outline (texts, tables, charts, images, notes), notes only, or export images.",
+      "script": "vendor/hermes/microsoft-office/scripts/pptx_read.py",
+      "risk": "read",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pptx"]
+          },
+          "mode": {
+            "enum": ["outline", "notes", "images"]
+          },
+          "outputDir": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "description": "output sub-directory name inside the job dir"
+          }
+        },
+        "required": ["input"]
+      },
+      "rules": ["outputDir only with mode 'images'"],
+      "outputs": "images mode: files in <outputDir> (default 'images')",
+      "stdout": "JSON (ASCII-escaped). outline: {\"ok\",\"slide_size_inches\",\"slide_count\",\"layouts_available\",\"slides\":[{\"index\",\"layout\",\"texts\",\"tables\",\"images\",\"charts\",\"notes\"}]}; notes: {\"ok\",\"notes\":[str|null]}; images: {\"ok\",\"exported\":[path]}"
+    },
+    "pptx_render": {
+      "summary": "Render each slide to PNG (LibreOffice -> PDF -> pdftoppm).",
+      "script": "vendor/hermes/microsoft-office/scripts/pptx_render.py",
+      "risk": "write",
+      "libreoffice": true,
+      "timeoutSec": 120,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".pptx"]
+          },
+          "outputDir": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "description": "output sub-directory name inside the job dir"
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "dpi": {
+            "type": "integer",
+            "minimum": 36,
+            "maximum": 200
+          }
+        },
+        "required": ["input"]
+      },
+      "rules": [],
+      "outputs": "<outputDir>/<prefix>-<N>.png (defaults 'slides', 'slide', dpi 100)",
+      "stdout": "JSON {\"rendered\":true,\"files\":[path]}"
+    },
+    "xlsx_create": {
+      "summary": "Create an .xlsx from a JSON spec (cells, styles, formulas, charts, tables, validation).",
+      "script": "vendor/hermes/microsoft-office/scripts/xlsx_create.py",
+      "risk": "write",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".xlsx"]
+          },
+          "spec": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "full_calc_on_load": {
+                "type": "boolean"
+              },
+              "defined_names": {
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_.]{0,254}$"
+                },
+                "maxProperties": 500,
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "minLength": 1
+                }
+              },
+              "sheets": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 31,
+                      "minLength": 1,
+                      "pattern": "^[^\\[\\]:*?/\\\\]+$"
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "type": ["string", "number", "boolean", "null"],
+                              "maxLength": 20000
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "value": {
+                                  "type": ["string", "number", "boolean", "null"],
+                                  "maxLength": 20000
+                                },
+                                "type": {
+                                  "enum": ["date", "datetime"]
+                                },
+                                "formula": {
+                                  "type": "string",
+                                  "maxLength": 8000,
+                                  "minLength": 1
+                                },
+                                "hyperlink": {
+                                  "type": "string",
+                                  "maxLength": 2000,
+                                  "minLength": 1,
+                                  "pattern": "^(https?://|mailto:)[^\\s\\x00-\\x1f]+$",
+                                  "description": "http(s) or mailto URL"
+                                },
+                                "note": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 20000
+                                    },
+                                    {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "text": {
+                                          "type": "string",
+                                          "maxLength": 20000
+                                        },
+                                        "author": {
+                                          "type": "string",
+                                          "maxLength": 200
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                "format": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "bold": {
+                                  "type": "boolean"
+                                },
+                                "italic": {
+                                  "type": "boolean"
+                                },
+                                "font_size": {
+                                  "type": "number",
+                                  "minimum": 1,
+                                  "maximum": 409
+                                },
+                                "font_color": {
+                                  "type": "string",
+                                  "maxLength": 6,
+                                  "minLength": 6,
+                                  "pattern": "^[0-9A-Fa-f]{6}$",
+                                  "description": "RRGGBB hex color"
+                                },
+                                "fill": {
+                                  "type": "string",
+                                  "maxLength": 6,
+                                  "minLength": 6,
+                                  "pattern": "^[0-9A-Fa-f]{6}$",
+                                  "description": "RRGGBB hex color"
+                                },
+                                "border": {
+                                  "enum": ["thin", "medium", "thick"]
+                                },
+                                "align": {
+                                  "enum": ["left", "center", "right"]
+                                },
+                                "valign": {
+                                  "enum": ["top", "center", "bottom"]
+                                },
+                                "wrap": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "maxItems": 16384
+                      },
+                      "maxItems": 100000
+                    },
+                    "cells": {
+                      "type": "object",
+                      "propertyNames": {
+                        "pattern": "^[A-Za-z]{1,3}[0-9]{1,7}$"
+                      },
+                      "maxProperties": 100000,
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": ["string", "number", "boolean", "null"],
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "value": {
+                                "type": ["string", "number", "boolean", "null"],
+                                "maxLength": 20000
+                              },
+                              "type": {
+                                "enum": ["date", "datetime"]
+                              },
+                              "formula": {
+                                "type": "string",
+                                "maxLength": 8000,
+                                "minLength": 1
+                              },
+                              "hyperlink": {
+                                "type": "string",
+                                "maxLength": 2000,
+                                "minLength": 1,
+                                "pattern": "^(https?://|mailto:)[^\\s\\x00-\\x1f]+$",
+                                "description": "http(s) or mailto URL"
+                              },
+                              "note": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 20000
+                                  },
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "text": {
+                                        "type": "string",
+                                        "maxLength": 20000
+                                      },
+                                      "author": {
+                                        "type": "string",
+                                        "maxLength": 200
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              "format": {
+                                "type": "string",
+                                "maxLength": 200
+                              },
+                              "bold": {
+                                "type": "boolean"
+                              },
+                              "italic": {
+                                "type": "boolean"
+                              },
+                              "font_size": {
+                                "type": "number",
+                                "minimum": 1,
+                                "maximum": 409
+                              },
+                              "font_color": {
+                                "type": "string",
+                                "maxLength": 6,
+                                "minLength": 6,
+                                "pattern": "^[0-9A-Fa-f]{6}$",
+                                "description": "RRGGBB hex color"
+                              },
+                              "fill": {
+                                "type": "string",
+                                "maxLength": 6,
+                                "minLength": 6,
+                                "pattern": "^[0-9A-Fa-f]{6}$",
+                                "description": "RRGGBB hex color"
+                              },
+                              "border": {
+                                "enum": ["thin", "medium", "thick"]
+                              },
+                              "align": {
+                                "enum": ["left", "center", "right"]
+                              },
+                              "valign": {
+                                "enum": ["top", "center", "bottom"]
+                              },
+                              "wrap": {
+                                "type": "boolean"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "column_widths": {
+                      "type": "object",
+                      "propertyNames": {
+                        "pattern": "^[A-Za-z]{1,3}$"
+                      },
+                      "maxProperties": 16384,
+                      "additionalProperties": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 255
+                      }
+                    },
+                    "row_heights": {
+                      "type": "object",
+                      "propertyNames": {
+                        "pattern": "^[0-9]{1,7}$"
+                      },
+                      "maxProperties": 100000,
+                      "additionalProperties": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 409
+                      }
+                    },
+                    "merges": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "minLength": 2,
+                        "pattern": "^[A-Za-z0-9$:]+( [A-Za-z0-9$:]+)*$",
+                        "description": "A1-style range"
+                      },
+                      "maxItems": 10000
+                    },
+                    "freeze_panes": {
+                      "type": "string",
+                      "maxLength": 20,
+                      "minLength": 2,
+                      "pattern": "^\\$?[A-Za-z]{1,3}\\$?[0-9]{1,7}$"
+                    },
+                    "autofilter": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "minLength": 2,
+                      "pattern": "^[A-Za-z0-9$:]+( [A-Za-z0-9$:]+)*$",
+                      "description": "A1-style range"
+                    },
+                    "conditional_formats": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "range": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "minLength": 2,
+                            "pattern": "^[A-Za-z0-9$:]+( [A-Za-z0-9$:]+)*$",
+                            "description": "A1-style range"
+                          },
+                          "type": {
+                            "enum": ["cell_is", "color_scale"]
+                          },
+                          "operator": {
+                            "enum": [
+                              "between",
+                              "notBetween",
+                              "equal",
+                              "notEqual",
+                              "greaterThan",
+                              "lessThan",
+                              "greaterThanOrEqual",
+                              "lessThanOrEqual"
+                            ]
+                          },
+                          "formula": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 2000
+                            },
+                            "maxItems": 2,
+                            "minItems": 1
+                          },
+                          "fill": {
+                            "type": "string",
+                            "maxLength": 6,
+                            "minLength": 6,
+                            "pattern": "^[0-9A-Fa-f]{6}$",
+                            "description": "RRGGBB hex color"
+                          },
+                          "start_color": {
+                            "type": "string",
+                            "maxLength": 8,
+                            "pattern": "^[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+                          },
+                          "end_color": {
+                            "type": "string",
+                            "maxLength": 8,
+                            "pattern": "^[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+                          }
+                        },
+                        "required": ["range"]
+                      },
+                      "maxItems": 500
+                    },
+                    "charts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "enum": ["bar", "line", "pie"]
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 500
+                          },
+                          "anchor": {
+                            "type": "string",
+                            "maxLength": 20,
+                            "minLength": 2,
+                            "pattern": "^\\$?[A-Za-z]{1,3}\\$?[0-9]{1,7}$"
+                          },
+                          "data": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "minLength": 2,
+                            "pattern": "^[A-Za-z0-9$:]+( [A-Za-z0-9$:]+)*$",
+                            "description": "A1-style range"
+                          },
+                          "categories": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "minLength": 2,
+                            "pattern": "^[A-Za-z0-9$:]+( [A-Za-z0-9$:]+)*$",
+                            "description": "A1-style range"
+                          },
+                          "titles_from_data": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["data"]
+                      },
+                      "maxItems": 50
+                    },
+                    "validations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "range": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "minLength": 2,
+                            "pattern": "^[A-Za-z0-9$:]+( [A-Za-z0-9$:]+)*$",
+                            "description": "A1-style range"
+                          },
+                          "type": {
+                            "enum": [
+                              "list",
+                              "whole",
+                              "decimal",
+                              "date",
+                              "time",
+                              "textLength",
+                              "custom"
+                            ]
+                          },
+                          "formula1": {
+                            "type": "string",
+                            "maxLength": 2000,
+                            "minLength": 1
+                          },
+                          "allow_blank": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["range", "formula1"]
+                      },
+                      "maxItems": 500
+                    },
+                    "tables": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "maxLength": 255,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"
+                          },
+                          "range": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "minLength": 2,
+                            "pattern": "^[A-Za-z0-9$:]+( [A-Za-z0-9$:]+)*$",
+                            "description": "A1-style range"
+                          },
+                          "style": {
+                            "type": "string",
+                            "maxLength": 100,
+                            "pattern": "^[A-Za-z0-9]+$"
+                          },
+                          "row_stripes": {
+                            "type": "boolean"
+                          },
+                          "column_stripes": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["name", "range"]
+                      },
+                      "maxItems": 100
+                    },
+                    "protection": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "password": {
+                          "type": "string",
+                          "maxLength": 255
+                        },
+                        "unlock": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "minLength": 2,
+                            "pattern": "^[A-Za-z0-9$:]+( [A-Za-z0-9$:]+)*$",
+                            "description": "A1-style range"
+                          },
+                          "maxItems": 500
+                        }
+                      }
+                    }
+                  }
+                },
+                "maxItems": 255,
+                "minItems": 1
+              }
+            },
+            "required": ["sheets"]
+          }
+        },
+        "required": ["output", "spec"]
+      },
+      "rules": [],
+      "outputs": "<output> (.xlsx)",
+      "stdout": "JSON {\"ok\":true,\"output\",\"sheets\":[str]}"
+    },
+    "xlsx_edit": {
+      "summary": "Edit an .xlsx (applied in this order): rename/copy sheets, insert/delete rows/cols (no reference shifting), set cells, append rows, tables, names, hyperlinks, notes, protection, recalc flag.",
+      "script": "vendor/hermes/microsoft-office/scripts/xlsx_edit.py",
+      "risk": "write-or-destructive",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".xlsx"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".xlsx"]
+          },
+          "sheet": {
+            "type": "string",
+            "maxLength": 31,
+            "minLength": 1,
+            "description": "sheet name (default: active sheet)"
+          },
+          "renameSheet": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "maxLength": 31,
+                  "minLength": 1,
+                  "pattern": "^[^\\[\\]:*?/\\\\]+$"
+                },
+                "to": {
+                  "type": "string",
+                  "maxLength": 31,
+                  "minLength": 1,
+                  "pattern": "^[^\\[\\]:*?/\\\\]+$"
+                }
+              },
+              "required": ["from", "to"]
+            },
+            "maxItems": 50,
+            "minItems": 1
+          },
+          "copySheet": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "maxLength": 31,
+                  "minLength": 1,
+                  "pattern": "^[^\\[\\]:*?/\\\\]+$"
+                },
+                "to": {
+                  "type": "string",
+                  "maxLength": 31,
+                  "minLength": 1,
+                  "pattern": "^[^\\[\\]:*?/\\\\]+$"
+                }
+              },
+              "required": ["from", "to"]
+            },
+            "maxItems": 50,
+            "minItems": 1
+          },
+          "insertRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1048576
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                }
+              },
+              "required": ["index"]
+            },
+            "maxItems": 100,
+            "minItems": 1
+          },
+          "deleteRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1048576
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                }
+              },
+              "required": ["index"]
+            },
+            "maxItems": 100,
+            "minItems": 1
+          },
+          "insertCols": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1048576
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                }
+              },
+              "required": ["index"]
+            },
+            "maxItems": 100,
+            "minItems": 1
+          },
+          "deleteCols": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1048576
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                }
+              },
+              "required": ["index"]
+            },
+            "maxItems": 100,
+            "minItems": 1
+          },
+          "set": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cell": {
+                  "type": "string",
+                  "maxLength": 12,
+                  "minLength": 2,
+                  "pattern": "^[A-Za-z]{1,3}[0-9]{1,7}$",
+                  "description": "A1-style cell"
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 8000
+                }
+              },
+              "required": ["cell", "value"]
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "description": "value is type-inferred: int, float, true/false, ISO date, '=...' formula, else text"
+          },
+          "append": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": ["string", "number", "boolean", "null"],
+                "maxLength": 20000
+              },
+              "maxItems": 16384
+            },
+            "maxItems": 5000,
+            "minItems": 1
+          },
+          "addTable": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"
+                },
+                "range": {
+                  "type": "string",
+                  "maxLength": 50,
+                  "pattern": "^[A-Za-z]{1,3}[0-9]{1,7}:[A-Za-z]{1,3}[0-9]{1,7}$"
+                },
+                "style": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9]+$"
+                }
+              },
+              "required": ["name", "range"]
+            },
+            "maxItems": 50,
+            "minItems": 1
+          },
+          "tableAppend": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"
+                },
+                "row": {
+                  "type": "array",
+                  "items": {
+                    "type": ["string", "number", "boolean", "null"],
+                    "maxLength": 20000
+                  },
+                  "maxItems": 16384
+                }
+              },
+              "required": ["name", "row"]
+            },
+            "maxItems": 5000,
+            "minItems": 1
+          },
+          "defineName": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"
+                },
+                "ref": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "minLength": 1
+                }
+              },
+              "required": ["name", "ref"]
+            },
+            "maxItems": 100,
+            "minItems": 1
+          },
+          "deleteName": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"
+            },
+            "maxItems": 100,
+            "minItems": 1
+          },
+          "hyperlink": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cell": {
+                  "type": "string",
+                  "maxLength": 12,
+                  "minLength": 2,
+                  "pattern": "^[A-Za-z]{1,3}[0-9]{1,7}$",
+                  "description": "A1-style cell"
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "pattern": "^(https?://|mailto:)[^\\s\\x00-\\x1f]+$",
+                  "description": "http(s) or mailto URL"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": ["cell", "url"]
+            },
+            "maxItems": 1000,
+            "minItems": 1
+          },
+          "note": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cell": {
+                  "type": "string",
+                  "maxLength": 12,
+                  "minLength": 2,
+                  "pattern": "^[A-Za-z]{1,3}[0-9]{1,7}$",
+                  "description": "A1-style cell"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "author": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "minLength": 1
+                }
+              },
+              "required": ["cell", "text"]
+            },
+            "maxItems": 1000,
+            "minItems": 1
+          },
+          "clearNote": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 12,
+              "minLength": 2,
+              "pattern": "^[A-Za-z]{1,3}[0-9]{1,7}$",
+              "description": "A1-style cell"
+            },
+            "maxItems": 1000,
+            "minItems": 1
+          },
+          "protect": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "password": {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              "unlock": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 50,
+                  "minLength": 2,
+                  "pattern": "^[A-Za-z]{1,3}[0-9]{1,7}(:[A-Za-z]{1,3}[0-9]{1,7})?$"
+                },
+                "maxItems": 500
+              }
+            }
+          },
+          "recalc": {
+            "type": "boolean",
+            "description": "set fullCalcOnLoad (Excel/LibreOffice recompute on open)"
+          }
+        },
+        "required": ["input", "output"]
+      },
+      "rules": [
+        "at least one edit field is required",
+        "hyperlink.url and note.text must not contain '|'",
+        "protect.unlock must not be empty when given"
+      ],
+      "outputs": "<output> (.xlsx)",
+      "stdout": "JSON {\"ok\":true,\"output\",\"sheet\",\"changes\":[str]}"
+    },
+    "xlsx_read": {
+      "summary": "Read an .xlsx: sheet inventory, one sheet as JSON/CSV, formulas, notes, defined names.",
+      "script": "vendor/hermes/microsoft-office/scripts/xlsx_read.py",
+      "risk": "read",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".xlsx"]
+          },
+          "mode": {
+            "enum": ["sheets", "json", "csv", "formulas", "notes", "names"]
+          },
+          "sheet": {
+            "type": "string",
+            "maxLength": 31,
+            "minLength": 1,
+            "description": "sheet name (default: active sheet)"
+          },
+          "dataOnly": {
+            "type": "boolean",
+            "description": "cached formula results instead of formulas"
+          }
+        },
+        "required": ["input"]
+      },
+      "rules": [],
+      "outputs": "none",
+      "stdout": "JSON except mode csv (CSV text). sheets: {\"sheets\":[{\"name\",\"dimensions\",\"max_row\",\"max_col\",\"merged\",\"charts\",\"freeze_panes\",\"autofilter\",\"tables\",\"protected\"}],\"defined_names\"}; json: {\"sheet\",\"rows\":[[scalar]]}; formulas: {\"formulas\":[{\"sheet\",\"cell\",\"formula\",\"cached\"}]}; notes: {\"notes\":[...]}; names: {\"defined_names\":{}}"
+    },
+    "xlsx_recalc": {
+      "summary": "Recalculate all formulas with LibreOffice and save cached values.",
+      "script": "vendor/hermes/microsoft-office/scripts/xlsx_recalc.py",
+      "risk": "write-or-destructive",
+      "libreoffice": true,
+      "timeoutSec": 120,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".xlsx"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".xlsx"]
+          }
+        },
+        "required": ["input", "output"]
+      },
+      "rules": [],
+      "outputs": "<output> (.xlsx)",
+      "stdout": "JSON {\"ok\":true,\"recalculated\":true,\"output\",\"formula_cells\",\"with_cached_values\"}"
+    },
+    "xlsx_restructure": {
+      "summary": "Reference-aware insert/delete of rows/columns (rewrites formulas, merges, filters, validations, tables, names).",
+      "script": "vendor/hermes/microsoft-office/scripts/xlsx_restructure.py",
+      "risk": "write-or-destructive",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".xlsx"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".xlsx"]
+          },
+          "sheet": {
+            "type": "string",
+            "maxLength": 31,
+            "minLength": 1,
+            "description": "sheet name (default: active sheet)"
+          },
+          "op": {
+            "enum": ["insert_rows", "delete_rows", "insert_cols", "delete_cols"]
+          },
+          "index": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1048576
+              },
+              {
+                "type": "string",
+                "maxLength": 3,
+                "minLength": 1,
+                "pattern": "^[A-Za-z]{1,3}$"
+              }
+            ],
+            "description": "1-based row/column number, or column letter for *_cols"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          }
+        },
+        "required": ["input", "output", "op", "index"]
+      },
+      "rules": ["index must be an integer for *_rows; letter or integer for *_cols"],
+      "outputs": "<output> (.xlsx)",
+      "stdout": "JSON {\"ok\":true,\"sheet\",\"axis\",\"op\",\"index\",\"count\",\"formulas\",\"merges\",\"tables\",\"defined_names\",\"validations\",\"conditional_formats\",\"not_shifted\",\"output\"}"
+    },
+    "xlsx_to_csv": {
+      "summary": "Export one sheet of an .xlsx to CSV.",
+      "script": "vendor/hermes/microsoft-office/scripts/xlsx_to_csv.py",
+      "risk": "read",
+      "libreoffice": false,
+      "timeoutSec": 60,
+      "args": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "inputPath",
+            "maxLength": 1024,
+            "x-extensions": [".xlsx"]
+          },
+          "output": {
+            "type": "string",
+            "x-kind": "outputName",
+            "maxLength": 128,
+            "x-extensions": [".csv"]
+          },
+          "sheet": {
+            "type": "string",
+            "maxLength": 31,
+            "minLength": 1,
+            "description": "sheet name (default: active sheet)"
+          },
+          "encoding": {
+            "enum": ["utf-8", "utf-8-sig", "cp949", "euc-kr", "cp1252", "latin-1"]
+          },
+          "delimiter": {
+            "enum": [",", ";", "\t", "|"]
+          },
+          "dataOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": ["input", "output"]
+      },
+      "rules": [],
+      "outputs": "<output> (.csv)",
+      "stdout": "JSON {\"ok\",\"output\",\"sheet\",\"rows\"}"
+    }
+  }
+}

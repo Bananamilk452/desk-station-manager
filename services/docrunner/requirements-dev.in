@@ -1,0 +1,3 @@
+# Test-only dependencies (installed into the test image stage only).
+-c requirements.txt
+pytest==9.2.0
