@@ -25,12 +25,10 @@ interface Msg {
 function messagesOf(body: Json): Msg[] {
   const raw = body["messages"];
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter(isObj)
-    .map((m) => ({
-      role: typeof m["role"] === "string" ? m["role"] : "",
-      text: textOf(m["content"]),
-    }));
+  return raw.filter(isObj).map((m) => ({
+    role: typeof m["role"] === "string" ? m["role"] : "",
+    text: textOf(m["content"]),
+  }));
 }
 
 // ── retain: 사실 추출 ──

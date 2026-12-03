@@ -67,11 +67,13 @@ export function checkExternalUrl(input: string, opts: { allowInternal?: string[]
   if (url.username !== "" || url.password !== "")
     return { ok: false, reason: "URL에 사용자 이름/비밀번호를 넣을 수 없습니다 (헤더를 쓰세요)" };
   const host = url.hostname.toLowerCase();
-  const bare = host.split(".")[0] ?? host;
-  const internal = INTERNAL_HOSTNAMES.some(
-    (h) => h === host || (h === bare && !host.includes(".")),
-  );
-  if (internal && !(opts.allowInternal ?? []).includes(host))
+  // E2E 전용 예외 (목 서버 호스트명). 운영에서는 비어 있다
+  if (
+    (opts.allowInternal ?? []).includes(host) &&
+    (url.protocol === "http:" || url.protocol === "https:")
+  )
+    return { ok: true, url };
+  if (INTERNAL_HOSTNAMES.some((h) => h === host))
     return { ok: false, reason: "내부 서비스 주소는 쓸 수 없습니다" };
   if (url.protocol === "https:") return { ok: true, url };
   if (url.protocol === "http:" && isPrivateHost(host)) return { ok: true, url };
