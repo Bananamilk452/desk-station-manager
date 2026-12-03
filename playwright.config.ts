@@ -4,6 +4,8 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
+  // phase2/3는 phase1이 설치를 끝낸 인스턴스를 전제로 하므로 파일을 순서대로 하나씩 돌린다
+  workers: 1,
   forbidOnly: process.env["CI"] !== undefined,
   retries: process.env["CI"] === undefined ? 0 : 1,
   reporter: process.env["CI"] === undefined ? "list" : [["list"], ["html", { open: "never" }]],

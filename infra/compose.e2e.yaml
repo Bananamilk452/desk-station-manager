@@ -1,0 +1,33 @@
+# E2E 전용 오버라이드 (3단계): 가짜 Google(OAuth/Calendar/People)을 띄우고 gateway가 그쪽을 보게 한다.
+# 개발 중 실제 계정으로 테스트하지 않기 위한 것이다 (SPEC 10절 8항). 운영에서는 쓰지 않는다.
+# 사용법 (infra/): docker compose -f compose.yaml -f compose.e2e.yaml up -d --wait
+services:
+  mock-google:
+    image: node:24-alpine
+    command: ["node", "/app/server.ts"]
+    working_dir: /app
+    volumes:
+      - ../e2e/mock-google:/app:ro
+    ports:
+      # 브라우저가 동의 화면으로 이동하는 주소 (http://localhost:9090)
+      - "${MOCK_GOOGLE_PORT:-9090}:9090"
+    networks:
+      - public
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  gateway:
+    environment:
+      # OAuth는 HTTPS 또는 localhost에서만 켜진다 (T3.7)
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:8080}
+      OAUTH_GOOGLE_AUTH_URL: http://localhost:${MOCK_GOOGLE_PORT:-9090}/o/oauth2/v2/auth
+      OAUTH_GOOGLE_TOKEN_URL: http://mock-google:9090/token
+      OAUTH_GOOGLE_USERINFO_URL: http://mock-google:9090/userinfo
+      GOOGLE_API_BASE: http://mock-google:9090
+      GOOGLE_PEOPLE_API_BASE: http://mock-google:9090
+    depends_on:
+      mock-google:
+        condition: service_healthy

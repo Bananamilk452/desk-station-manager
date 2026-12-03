@@ -88,7 +88,8 @@ jobs:
         working-directory: infra
         env:
           DESK_SETUP_TOKEN: e2e-setup-token-0123456789abcdef
-        run: docker compose -f compose.yaml up -d --no-build --wait --wait-timeout 180
+        # 3단계: 가짜 Google(OAuth/Calendar/People)을 함께 띄운다 (실제 계정 미사용)
+        run: docker compose -f compose.yaml -f compose.e2e.yaml up -d --no-build --wait --wait-timeout 180
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -106,7 +107,7 @@ jobs:
       - name: Logs on failure
         if: failure()
         working-directory: infra
-        run: docker compose -f compose.yaml logs --no-color
+        run: docker compose -f compose.yaml -f compose.e2e.yaml logs --no-color
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
