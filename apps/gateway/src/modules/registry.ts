@@ -12,6 +12,8 @@ import {
   type ModuleContext,
   type ModuleFetch,
   type ModuleKv,
+  type ModuleDocRunner,
+  type ModuleLlm,
   type ModuleSearch,
   type SearchSourceDef,
   type ServerModule,
@@ -42,6 +44,8 @@ export interface ModuleRegistry {
   health: () => Promise<Record<string, HealthStatus>>;
   searchSources: () => Array<SearchSourceDef & { moduleId: string }>;
   agentTools: () => Array<AgentToolDef & { moduleId: string }>;
+  /** 모듈이 함께 배포하는 스킬 디렉터리 (SDK v6) */
+  skillDirs: () => Array<{ moduleId: string; dir: string }>;
   init: () => Promise<void>;
   stop: () => Promise<void>;
 }
@@ -62,6 +66,8 @@ export interface LoadModulesDeps {
   publicOrigin: () => Promise<string | null>;
   timezone: () => Promise<string>;
   search: ModuleSearch;
+  llm: ModuleLlm;
+  docs: ModuleDocRunner | null;
 }
 
 const KV_KEY_PATTERN = /^[A-Za-z0-9_.:/-]{1,200}$/;
@@ -127,6 +133,8 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       timezone: deps.timezone,
       db: modDb,
       search: deps.search,
+      llm: deps.llm,
+      docs: deps.docs,
       publish: (type, data) => {
         if (!MODULE_EVENT_TYPE.test(type)) throw new Error(`이벤트 이름 형식 오류: ${type}`);
         deps.bus.broadcast({ event: "module", data: { moduleId: manifest.id, type, data } });
@@ -188,7 +196,14 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
         throw new Error(`검색 커넥터 중복: ${src}`);
       sources.push({ ...s, moduleId: manifest.id });
     }
-    for (const t of server?.agentTools?.(ctx) ?? []) tools.push({ ...t, moduleId: manifest.id });
+    for (const t of server?.agentTools?.(ctx) ?? []) {
+      // T6.18: 도구 이름은 모델에 그대로 보이므로 규칙과 중복을 시작할 때 막는다
+      if (!/^[a-z][a-z0-9_]{1,63}$/.test(t.name))
+        throw new Error(`에이전트 도구 이름 형식 오류: ${t.name}`);
+      if (tools.some((x) => x.name === t.name))
+        throw new Error(`에이전트 도구 이름 중복: ${t.name}`);
+      tools.push({ ...t, moduleId: manifest.id });
+    }
     loaded.set(manifest.id, { manifest, server, ctx, fetch, builtin });
   };
 
@@ -219,6 +234,12 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
     },
     searchSources: () => sources,
     agentTools: () => tools,
+    skillDirs: () =>
+      [...loaded.values()].flatMap((m) =>
+        m.server?.agentSkills === undefined
+          ? []
+          : [{ moduleId: m.manifest.id, dir: m.server.agentSkills.dir }],
+      ),
     init: async () => {
       for (const m of loaded.values()) {
         if (m.server?.init === undefined) continue;

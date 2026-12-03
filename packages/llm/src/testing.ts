@@ -4,6 +4,7 @@ import { wrapLanguageModel } from "ai";
 import { guardMiddleware, usageMiddleware, type UsageEvent } from "./usage.ts";
 
 export { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
+export type { LanguageModelV4StreamPart } from "@ai-sdk/provider";
 
 export function wrapTestModel(
   model: LanguageModelV4,
@@ -12,6 +13,9 @@ export function wrapTestModel(
 ): LanguageModelV4 {
   return wrapLanguageModel({
     model,
-    middleware: [...(guard === undefined ? [] : [guardMiddleware(guard)]), usageMiddleware(onUsage)],
+    middleware: [
+      ...(guard === undefined ? [] : [guardMiddleware(guard)]),
+      usageMiddleware(onUsage),
+    ],
   });
 }

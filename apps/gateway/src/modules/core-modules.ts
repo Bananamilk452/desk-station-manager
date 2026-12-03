@@ -1,5 +1,5 @@
 import { defineModule } from "@desk/module-sdk";
-import { DEFAULT_SPOTLIGHT_HOTKEYS, SPOTLIGHT_HOTKEYS } from "@desk/shared";
+import { DEFAULT_SPOTLIGHT_HOTKEYS, llmSettingsSchema, SPOTLIGHT_HOTKEYS } from "@desk/shared";
 import { z } from "zod";
 import { DEFAULT_ALLOWLIST, parseCidr } from "../security/ip.ts";
 
@@ -103,4 +103,23 @@ export const shellModule = defineModule({
   },
 });
 
-export const CORE_MODULES = [securityModule, notificationsModule, shellModule];
+/** llm 코어 (SPEC 7.9, ADR 034). 설정 화면은 llm-settings 앱이 `/api/llm`으로 직접 그린다 */
+export const llmModule = defineModule({
+  id: "llm",
+  name: "LLM",
+  version: "1.0.0",
+  icon: "🧠",
+  settings: { scope: "system", schema: llmSettingsSchema },
+  notifications: [
+    {
+      id: "llm.budget",
+      name: "LLM 예산",
+      description: "월 예산의 80%, 100%에 도달했을 때",
+      defaultChannel: "both",
+      defaultEnabled: true,
+      rateLimitPerMinute: 4,
+    },
+  ],
+});
+
+export const CORE_MODULES = [securityModule, notificationsModule, shellModule, llmModule];

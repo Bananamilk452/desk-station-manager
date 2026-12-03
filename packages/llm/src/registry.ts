@@ -120,7 +120,8 @@ export function parseHeaders(raw: string | undefined): Record<string, string> | 
 
 function need(v: ProviderValues, key: string): string {
   const x = v[key];
-  if (x === undefined || x.trim() === "") throw new ProviderConfigError(`설정 '${key}'가 비어 있습니다`);
+  if (x === undefined || x.trim() === "")
+    throw new ProviderConfigError(`설정 '${key}'가 비어 있습니다`);
   return x.trim();
 }
 
@@ -135,9 +136,11 @@ function simple(
   label: string,
   pkg: string,
   defaultBaseURL: string,
-  factory: (s: { apiKey: string; baseURL: string; headers?: Record<string, string> }) => (
-    modelId: string,
-  ) => LanguageModelV4,
+  factory: (s: {
+    apiKey: string;
+    baseURL: string;
+    headers?: Record<string, string>;
+  }) => (modelId: string) => LanguageModelV4,
   listModels: ListModelsMethod,
   docs: string,
 ): ProviderEntry {
@@ -268,7 +271,13 @@ export const PROVIDERS: ProviderEntry[] = [
         placeholder: "us-east-1",
       },
       { name: "accessKeyId", label: "Access Key ID", secret: false, required: false, kind: "text" },
-      { name: "secretAccessKey", label: "Secret Access Key", secret: true, required: false, kind: "text" },
+      {
+        name: "secretAccessKey",
+        label: "Secret Access Key",
+        secret: true,
+        required: false,
+        kind: "text",
+      },
       { ...apiKeyField, required: false, label: "Bedrock API 키 (선택, 액세스 키 대신)" },
     ],
     listModels: { type: "manual" },
@@ -296,7 +305,13 @@ export const PROVIDERS: ProviderEntry[] = [
       { name: "resourceName", label: "리소스 이름", secret: false, required: false, kind: "text" },
       baseUrlField("https://<리소스>.openai.azure.com/openai"),
       apiKeyField,
-      { name: "apiVersion", label: "API 버전 (선택)", secret: false, required: false, kind: "text" },
+      {
+        name: "apiVersion",
+        label: "API 버전 (선택)",
+        secret: false,
+        required: false,
+        kind: "text",
+      },
     ],
     listModels: { type: "manual" },
     docs: "https://ai-sdk.dev/providers/ai-sdk-providers/azure",
@@ -607,14 +622,17 @@ export function splitProviderValues(
     else config[f.name] = raw;
   }
   for (const k of Object.keys(input)) {
-    if (!entry.fields.some((f) => f.name === k)) throw new ProviderConfigError(`알 수 없는 설정: ${k}`);
+    if (!entry.fields.some((f) => f.name === k))
+      throw new ProviderConfigError(`알 수 없는 설정: ${k}`);
   }
   return { config, secrets };
 }
 
 /** 저장된 값에 필수 필드가 다 있는가 (없는 이름 목록) */
 export function missingFields(entry: ProviderEntry, values: ProviderValues): string[] {
-  return entry.fields.filter((f) => f.required && (values[f.name] ?? "").trim() === "").map((f) => f.name);
+  return entry.fields
+    .filter((f) => f.required && (values[f.name] ?? "").trim() === "")
+    .map((f) => f.name);
 }
 
 /** 레지스트리를 직렬화 (설정 UI용) */

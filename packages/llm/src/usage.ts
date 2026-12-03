@@ -46,7 +46,8 @@ export function normalizeUsage(u: LanguageModelV4Usage): NormalizedUsage {
   return {
     inputTokens: total,
     uncachedInputTokens:
-      noCache ?? (total === null ? null : Math.max(0, total - (cacheRead ?? 0) - (cacheWrite ?? 0))),
+      noCache ??
+      (total === null ? null : Math.max(0, total - (cacheRead ?? 0) - (cacheWrite ?? 0))),
     cacheReadTokens: cacheRead,
     cacheWriteTokens: cacheWrite,
     outputTokens: num(u.outputTokens.total),

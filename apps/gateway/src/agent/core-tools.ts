@@ -1,0 +1,130 @@
+import { z } from "zod";
+import type { SearchService } from "../search/service.ts";
+import type { RunContext } from "./service.ts";
+import { readSkillFile, type SkillCatalog } from "./skills.ts";
+import type { AgentToolEntry } from "./tools.ts";
+
+// 코어 에이전트 도구: search(키워드 RAG, T6.25), load_skill / read_skill_file (T6.37)
+
+const SOURCES = ["file", "note", "mail", "event", "contact"] as const;
+
+const searchInput = z.object({
+  query: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .describe("검색어 (키워드). 결과가 없으면 동의어/짧은 낱말로 다시 찾는다"),
+  sources: z
+    .array(z.enum(SOURCES))
+    .max(5)
+    .optional()
+    .describe("찾을 곳 (file, note, mail, event, contact). 없으면 전부"),
+  limit: z.number().int().min(1).max(20).default(8),
+});
+
+export function searchTool(search: SearchService): AgentToolEntry {
+  return {
+    name: "search",
+    description:
+      "파일/메모/메일/일정/연락처를 키워드로 찾아 관련 본문 조각과 출처 링크(uri)를 돌려준다. 답변에 출처 링크를 붙인다",
+    risk: "read",
+    baseRisk: "read",
+    untrusted: true,
+    inputSchema: searchInput,
+    source: "core",
+    moduleId: null,
+    execute: async (raw, ctx) => {
+      const input = searchInput.parse(raw);
+      const chunks = await search.chunks(input.query, {
+        limit: input.limit,
+        ...(input.sources === undefined ? {} : { sources: input.sources }),
+      });
+      if (chunks.length > 0)
+        return {
+          via: "index",
+          items: chunks.map((c) => ({
+            source: c.source,
+            title: c.title,
+            uri: c.uri,
+            text: c.text.slice(0, 2000),
+          })),
+        };
+      // 인덱스가 비었거나 엔진이 없으면 소스별 검색(스니펫)으로 대신한다
+      const wanted: Record<(typeof SOURCES)[number], string> = {
+        file: "files",
+        note: "notes",
+        mail: "mail",
+        event: "calendar",
+        contact: "contacts",
+      };
+      const ids = (input.sources ?? [...SOURCES]).map((s) => wanted[s]);
+      const items: Array<{ source: string; title: string; uri: string; text: string }> = [];
+      for (const s of search.sources().filter((x) => ids.includes(x.id))) {
+        try {
+          const r = await search.searchSource(s.id, input.query, {
+            limit: input.limit,
+            signal: ctx.signal,
+          });
+          for (const it of r.items)
+            items.push({ source: s.id, title: it.title, uri: it.uri, text: it.snippet ?? "" });
+        } catch {
+          // 한 소스 실패는 건너뛴다
+        }
+      }
+      return { via: "live", items: items.slice(0, input.limit * 2) };
+    },
+  };
+}
+
+const loadInput = z.object({ name: z.string().min(1).max(64) });
+const fileInput = z.object({
+  name: z.string().min(1).max(64),
+  path: z.string().min(1).max(512).describe("스킬 안의 경로 (references/... 또는 assets/...)"),
+});
+
+/** 스킬 도구. run 시작 시 고정한 목록(ctx.skills)에 있는 스킬만 연다 */
+export function skillTools(
+  catalog: () => Promise<SkillCatalog>,
+  ctx: RunContext,
+): AgentToolEntry[] {
+  if (ctx.skills.length === 0) return [];
+  const allowed = new Set(ctx.skills.map((s) => s.name));
+  const find = async (name: string) => {
+    if (!allowed.has(name)) throw new Error(`켜진 스킬이 아닙니다: ${name}`);
+    const s = (await catalog()).skills.find((x) => x.name === name);
+    if (s === undefined) throw new Error(`스킬을 찾을 수 없습니다: ${name}`);
+    return s;
+  };
+  return [
+    {
+      name: "load_skill",
+      description: "스킬 본문(절차/규칙)을 읽는다. 시스템 프롬프트의 스킬 목록에 있는 이름만",
+      risk: "read",
+      baseRisk: "read",
+      untrusted: false,
+      inputSchema: loadInput,
+      source: "core",
+      moduleId: null,
+      execute: async (raw) => {
+        const s = await find(loadInput.parse(raw).name);
+        return { name: s.name, body: s.body, files: s.files };
+      },
+    },
+    {
+      name: "read_skill_file",
+      description: "스킬의 부속 파일(references/, assets/)을 읽는다",
+      risk: "read",
+      baseRisk: "read",
+      untrusted: false,
+      inputSchema: fileInput,
+      source: "core",
+      moduleId: null,
+      execute: async (raw) => {
+        const input = fileInput.parse(raw);
+        const s = await find(input.name);
+        return { name: s.name, path: input.path, content: await readSkillFile(s, input.path) };
+      },
+    },
+  ];
+}

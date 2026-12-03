@@ -312,6 +312,9 @@ importers:
       '@desk/module-accounts':
         specifier: workspace:*
         version: link:../../modules/accounts
+      '@desk/module-agent':
+        specifier: workspace:*
+        version: link:../../modules/agent
       '@desk/module-calendar':
         specifier: workspace:*
         version: link:../../modules/calendar
@@ -327,6 +330,9 @@ importers:
       '@desk/module-files':
         specifier: workspace:*
         version: link:../../modules/files
+      '@desk/module-llm-settings':
+        specifier: workspace:*
+        version: link:../../modules/llm-settings
       '@desk/module-mail':
         specifier: workspace:*
         version: link:../../modules/mail
@@ -1102,6 +1108,10 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
 
   packages/module-sdk:
     dependencies:

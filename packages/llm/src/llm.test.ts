@@ -46,9 +46,20 @@ describe("usage 정규화와 비용 (T6.6, T6.7)", () => {
       computeCost(n, { input: 2, output: 10, cacheRead: 0.5, cacheWrite: null, currency: "USD" }),
     ).toBeCloseTo((600 * 2 + 300 * 0.5 + 100 * 2 + 500 * 10) / 1e6, 12);
     expect(computeCost(n, null)).toBeNull();
-    expect(computeCost(null, { input: 1, output: 1, cacheRead: null, cacheWrite: null, currency: "USD" })).toBeNull();
     expect(
-      computeCost({ ...n, outputTokens: null }, { input: 1, output: 1, cacheRead: null, cacheWrite: null, currency: "USD" }),
+      computeCost(null, {
+        input: 1,
+        output: 1,
+        cacheRead: null,
+        cacheWrite: null,
+        currency: "USD",
+      }),
+    ).toBeNull();
+    expect(
+      computeCost(
+        { ...n, outputTokens: null },
+        { input: 1, output: 1, cacheRead: null, cacheWrite: null, currency: "USD" },
+      ),
     ).toBeNull();
   });
 });
@@ -58,14 +69,23 @@ describe("사용량 미들웨어 (T6.4, T6.6)", () => {
     const events: UsageEvent[] = [];
     const model = wrapTestModel(
       new MockLanguageModelV4({
-        doGenerate: { content: [{ type: "text", text: "안녕" }], finishReason: finish, usage, warnings: [] },
+        doGenerate: {
+          content: [{ type: "text", text: "안녕" }],
+          finishReason: finish,
+          usage,
+          warnings: [],
+        },
       }),
       (e) => events.push(e),
     );
     const r = await generateText({ model, prompt: "hi" });
     expect(r.text).toBe("안녕");
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ status: "ok", finishReason: "stop", usage: { outputTokens: 500 } });
+    expect(events[0]).toMatchObject({
+      status: "ok",
+      finishReason: "stop",
+      usage: { outputTokens: 500 },
+    });
   });
 
   it("generateText: 예외도 error로 기록한다", async () => {
@@ -76,7 +96,7 @@ describe("사용량 미들웨어 (T6.4, T6.6)", () => {
       }),
       (e) => events.push(e),
     );
-    await expect(generateText({ model, prompt: "hi", maxRetries: 0 })).rejects.toThrow();
+    await expect(generateText({ model, prompt: "hi", maxRetries: 0 })).rejects.toThrow("boom");
     expect(events).toEqual([{ usage: null, status: "error", finishReason: null }]);
   });
 
@@ -134,10 +154,17 @@ describe("사용량 미들웨어 (T6.4, T6.6)", () => {
   it("guard가 던지면 provider를 부르지 않는다 (예산 차단, T6.9)", async () => {
     const events: UsageEvent[] = [];
     const mock = new MockLanguageModelV4({
-      doGenerate: { content: [{ type: "text", text: "x" }], finishReason: finish, usage, warnings: [] },
+      doGenerate: {
+        content: [{ type: "text", text: "x" }],
+        finishReason: finish,
+        usage,
+        warnings: [],
+      },
     });
-    const model = wrapTestModel(mock, (e) => events.push(e), () =>
-      Promise.reject(new Error("budget")),
+    const model = wrapTestModel(
+      mock,
+      (e) => events.push(e),
+      () => Promise.reject(new Error("budget")),
     );
     await expect(generateText({ model, prompt: "hi", maxRetries: 0 })).rejects.toThrow("budget");
     expect(mock.doGenerateCalls).toHaveLength(0);
@@ -173,13 +200,19 @@ describe("레지스트리 (T6.1~T6.3)", () => {
     expect(r.secrets).toEqual({ apiKey: "secret-key", headers: '{"X-Team":"abc"}' });
     expect(() => splitProviderValues(e, { baseURL: "http://example.com/v1" })).toThrow(/https/);
     expect(() => splitProviderValues(e, { baseURL: "http://postgres:5432" })).toThrow(/내부/);
-    expect(() => splitProviderValues(e, { baseURL: "https://x.com", headers: '{"a\\nb":"x"}' })).toThrow();
-    expect(() => splitProviderValues(e, { baseURL: "https://x.com", nope: "1" })).toThrow(/알 수 없는/);
+    expect(() =>
+      splitProviderValues(e, { baseURL: "https://x.com", headers: '{"a\\nb":"x"}' }),
+    ).toThrow(/헤더/);
+    expect(() => splitProviderValues(e, { baseURL: "https://x.com", nope: "1" })).toThrow(
+      /알 수 없는/,
+    );
     expect(missingFields(e, {})).toEqual(["baseURL"]);
   });
 
   it("OpenAI 호환 모델을 만든다 (apiKey 생략 가능)", () => {
-    const m = providerEntry("openai-compatible").create({ baseURL: "http://localhost:1234/v1" })("llama3");
+    const m = providerEntry("openai-compatible").create({ baseURL: "http://localhost:1234/v1" })(
+      "llama3",
+    );
     expect(m.modelId).toBe("llama3");
   });
 });
@@ -201,6 +234,13 @@ describe("URL 검사 (ADR 031, 034)", () => {
   });
 });
 
+const unauthorizedFetch = () =>
+  Promise.resolve(new Response("secret-body sk-123", { status: 401 }));
+const ollamaFetch = (url: string) => {
+  expect(url).toBe("http://localhost:11434/api/tags");
+  return Promise.resolve(Response.json({ models: [{ name: "qwen3:8b" }] }));
+};
+
 describe("모델 목록 조회 (T6.11)", () => {
   it("OpenAI 형식: Bearer로 /models를 부르고 정렬해 돌려준다", async () => {
     const calls: Array<{ url: string; auth: string | null }> = [];
@@ -214,22 +254,23 @@ describe("모델 목록 조회 (T6.11)", () => {
   });
 
   it("401은 키 확인 안내, 응답 본문은 메시지에 넣지 않는다", async () => {
-    const fetchFn = () => Promise.resolve(new Response("secret-body sk-123", { status: 401 }));
-    await expect(listProviderModels(providerEntry("openai"), { apiKey: "k" }, fetchFn)).rejects.toThrow(
-      /인증 실패 \(401\)/,
-    );
     await expect(
-      listProviderModels(providerEntry("openai"), { apiKey: "k" }, fetchFn).catch((e: unknown) => String(e)),
+      listProviderModels(providerEntry("openai"), { apiKey: "k" }, unauthorizedFetch),
+    ).rejects.toThrow(/인증 실패 \(401\)/);
+    await expect(
+      listProviderModels(providerEntry("openai"), { apiKey: "k" }, unauthorizedFetch).catch(
+        (e: unknown) => String(e),
+      ),
     ).resolves.not.toContain("secret-body");
   });
 
   it("Ollama /api/tags", async () => {
-    const fetchFn = (url: string) => {
-      expect(url).toBe("http://localhost:11434/api/tags");
-      return Promise.resolve(Response.json({ models: [{ name: "qwen3:8b" }] }));
-    };
     expect(
-      await listProviderModels(providerEntry("ollama"), { baseURL: "http://localhost:11434/api" }, fetchFn),
+      await listProviderModels(
+        providerEntry("ollama"),
+        { baseURL: "http://localhost:11434/api" },
+        ollamaFetch,
+      ),
     ).toEqual(["qwen3:8b"]);
   });
 });

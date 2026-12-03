@@ -50,7 +50,9 @@ export function isPrivateHost(hostname: string): boolean {
     );
   }
   if (isIP(host) === 6) {
-    return host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80");
+    return (
+      host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80")
+    );
   }
   return false;
 }
@@ -66,12 +68,17 @@ export function checkExternalUrl(input: string, opts: { allowInternal?: string[]
     return { ok: false, reason: "URL에 사용자 이름/비밀번호를 넣을 수 없습니다 (헤더를 쓰세요)" };
   const host = url.hostname.toLowerCase();
   const bare = host.split(".")[0] ?? host;
-  const internal = INTERNAL_HOSTNAMES.some((h) => h === host || (h === bare && !host.includes(".")));
+  const internal = INTERNAL_HOSTNAMES.some(
+    (h) => h === host || (h === bare && !host.includes(".")),
+  );
   if (internal && !(opts.allowInternal ?? []).includes(host))
     return { ok: false, reason: "내부 서비스 주소는 쓸 수 없습니다" };
   if (url.protocol === "https:") return { ok: true, url };
   if (url.protocol === "http:" && isPrivateHost(host)) return { ok: true, url };
   if (url.protocol === "http:")
-    return { ok: false, reason: "http는 사설망/localhost 주소에서만 쓸 수 있습니다. https를 쓰세요" };
+    return {
+      ok: false,
+      reason: "http는 사설망/localhost 주소에서만 쓸 수 있습니다. https를 쓰세요",
+    };
   return { ok: false, reason: "https 주소만 쓸 수 있습니다" };
 }

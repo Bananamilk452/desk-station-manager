@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { parseHeaders, ProviderConfigError, type ProviderEntry, type ProviderValues } from "./registry.ts";
+import {
+  parseHeaders,
+  ProviderConfigError,
+  type ProviderEntry,
+  type ProviderValues,
+} from "./registry.ts";
 
 // 모델 목록 조회 (T6.11, ADR 034). 응답은 zod로 검증하고, 오류 메시지에 응답 본문/키를 넣지 않는다.
 
@@ -26,10 +31,19 @@ const ollamaList = z.object({ models: z.array(z.object({ name: z.string().max(25
 
 const MAX_MODELS = 2000;
 
-async function getJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, signal?: AbortSignal) {
+async function getJson(
+  fetchFn: FetchFn,
+  url: string,
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+) {
   let res: Response;
   try {
-    res = await fetchFn(url, { headers, redirect: "error", ...(signal === undefined ? {} : { signal }) });
+    res = await fetchFn(url, {
+      headers,
+      redirect: "error",
+      ...(signal === undefined ? {} : { signal }),
+    });
   } catch {
     throw new ProviderConfigError("모델 목록 서버에 연결할 수 없습니다");
   }
@@ -37,7 +51,8 @@ async function getJson(fetchFn: FetchFn, url: string, headers: Record<string, st
     throw new ProviderConfigError(`인증 실패 (${res.status}): API 키를 확인하세요`);
   if (!res.ok) throw new ProviderConfigError(`모델 목록 조회 실패 (${res.status})`);
   try {
-    return (await res.json()) as unknown;
+    const json: unknown = await res.json();
+    return json;
   } catch {
     throw new ProviderConfigError("모델 목록 응답이 JSON이 아닙니다");
   }
@@ -62,7 +77,9 @@ export async function listProviderModels(
   const ids: string[] = [];
   switch (m.type) {
     case "manual":
-      throw new ProviderConfigError("이 provider는 모델 목록 조회를 지원하지 않습니다. 직접 입력하세요");
+      throw new ProviderConfigError(
+        "이 provider는 모델 목록 조회를 지원하지 않습니다. 직접 입력하세요",
+      );
     case "openai": {
       const json = await getJson(
         fetchFn,
@@ -81,7 +98,8 @@ export async function listProviderModels(
     case "anthropic": {
       let after: string | null = null;
       for (let i = 0; i < 10; i++) {
-        const q: string = after === null ? "?limit=1000" : `?limit=1000&after_id=${encodeURIComponent(after)}`;
+        const q: string =
+          after === null ? "?limit=1000" : `?limit=1000&after_id=${encodeURIComponent(after)}`;
         const page = parse(
           anthropicList,
           await getJson(
@@ -121,5 +139,5 @@ export async function listProviderModels(
       break;
     }
   }
-  return [...new Set(ids)].sort().slice(0, MAX_MODELS);
+  return [...new Set(ids)].toSorted().slice(0, MAX_MODELS);
 }

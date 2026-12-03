@@ -1,0 +1,1120 @@
+import { and, asc, desc, eq, inArray, schema, sql, type Database } from "@desk/db";
+import {
+  isStepCount,
+  jsonSchema,
+  modelMessageSchema,
+  streamText,
+  tool,
+  type ModelMessage,
+  type ToolApprovalResponse,
+  type ToolSet,
+} from "@desk/llm";
+import type { AgentToolRisk, ToolPreview } from "@desk/module-sdk";
+import {
+  AppError,
+  ErrorCode,
+  type AgentApproval,
+  type AgentEvent,
+  type AgentRunDetail,
+  type AgentRunStatus,
+  type AgentRunSummary,
+  type AgentStreamEvent,
+} from "@desk/shared";
+import { z } from "zod";
+import type { AuditService } from "../core/audit.ts";
+import type { SettingsService } from "../core/settings.ts";
+import type { JobRunner } from "../jobs/queue.ts";
+import type { LlmService } from "../llm/service.ts";
+import type { Logger } from "../logger.ts";
+import type { NotificationBus } from "../notifications/bus.ts";
+import type { NotificationService } from "../notifications/service.ts";
+import { gateFor, maxRisk, previewHash, type ApprovalGate } from "./policy.ts";
+import { buildInstructions } from "./prompt.ts";
+import type { AgentToolEntry } from "./tools.ts";
+import { toText, truncate, wrapUntrusted } from "./untrusted.ts";
+
+// 에이전트 실행 (SPEC 7.10, T6.15~T6.28, ADR 035).
+// 한 run은 대화 하나다. 루프는 작업 큐(`agent.run`)에서 돌아 브라우저를 닫아도 이어진다.
+// 승인은 AI SDK 내장 toolApproval('user-approval')로 멈추고, 사용자가 결정하면 tool-approval-response를 붙여 다시 돈다.
+// 승인된 도구도 execute 직전에 DB의 승인 상태와 승인 카드 해시를 다시 확인한다 (심층 방어).
+
+export const AGENT_RUN_JOB = "agent.run";
+export const AGENT_MODULE_ID = "agent";
+
+export interface AgentSettings {
+  maxSteps: number;
+  maxDurationSec: number;
+  maxTokensPerRun: number;
+  maxMcpCallsPerRun: number;
+  skillsOff: string[];
+  skillsOn: string[];
+  memoryEnabled: boolean;
+  memoryAutoRetain: boolean;
+  memoryRetainToolResults: boolean;
+  memoryExcludeModules: string[];
+  memoryRecallTokens: number;
+}
+
+export const agentSettingsSchema = z.object({
+  maxSteps: z.number().default(20),
+  maxDurationSec: z.number().default(600),
+  maxTokensPerRun: z.number().default(300_000),
+  maxMcpCallsPerRun: z.number().default(30),
+  skillsOff: z.array(z.string()).default([]),
+  skillsOn: z.array(z.string()).default([]),
+  memoryEnabled: z.boolean().default(true),
+  memoryAutoRetain: z.boolean().default(true),
+  memoryRetainToolResults: z.boolean().default(false),
+  memoryExcludeModules: z.array(z.string()).default([]),
+  memoryRecallTokens: z.number().default(2000),
+});
+
+/** run 시작 시 고정하는 스킬 목록 항목 */
+export interface RunSkill {
+  name: string;
+  description: string;
+}
+
+/** 실행 문맥 (도구 공급자가 받는다) */
+export interface RunContext {
+  runId: string;
+  settings: AgentSettings;
+  /** run 시작 시 고정한 스킬 목록 */
+  skills: RunSkill[];
+  isTainted: () => boolean;
+  markTainted: (why: string) => void;
+}
+
+/** 코어 도구(search, 스킬, 메모리, MCP)를 run마다 만든다 */
+export type ToolProvider = (ctx: RunContext) => Promise<AgentToolEntry[]>;
+
+export interface MemoryHooks {
+  /** run의 첫 turn에서 부른다. 시스템 프롬프트 뒤에 붙일 <memory> 블록과 오염 여부 */
+  recall: (
+    query: string,
+    settings: AgentSettings,
+  ) => Promise<{ block: string; count: number; tainted: boolean } | null>;
+  /** turn이 끝난 뒤 (자동 저장) */
+  retain: (runId: string) => Promise<void>;
+}
+
+export interface AgentServiceDeps {
+  db: Database;
+  llm: LlmService;
+  jobs: JobRunner;
+  bus: NotificationBus;
+  notifications: NotificationService;
+  audit: AuditService;
+  settings: SettingsService;
+  logger: Logger;
+  /** 모듈 도구 + 코어 도구 */
+  tools: ToolProvider;
+  /** 켜진 스킬 목록 (run 시작 시 고정) */
+  skills: (settings: AgentSettings) => Promise<RunSkill[]>;
+  /** `/skill-name` 지정 → 미리 넣을 스킬 본문 */
+  preloadSkills: (
+    text: string,
+    skills: RunSkill[],
+  ) => Promise<{ rest: string; loaded: Array<{ name: string; body: string }> }>;
+  memory: MemoryHooks | null;
+  timezone: () => Promise<string>;
+}
+
+type RunRow = typeof schema.agentRuns.$inferSelect;
+type ApprovalRow = typeof schema.agentApprovals.$inferSelect;
+
+const now = () => new Date().toISOString();
+
+function statusOf(s: string): AgentRunStatus {
+  const r = z
+    .enum(["queued", "running", "waiting_approval", "completed", "failed", "stopped"])
+    .safeParse(s);
+  return r.success ? r.data : "failed";
+}
+
+function parseMessages(raw: unknown[]): ModelMessage[] {
+  return z.array(modelMessageSchema).parse(raw);
+}
+
+function summarize(value: unknown, max = 300): string {
+  const t = toText(value).replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max)}…` : t;
+}
+
+const anyRecord = z.record(z.string(), z.unknown());
+
+/** MCP 도구의 입력 JSON Schema (객체가 아니면 빈 객체 스키마) */
+function jsonSchemaOf(v: unknown): Parameters<typeof jsonSchema>[0] {
+  const r = anyRecord.safeParse(v);
+  return r.success ? r.data : { type: "object" };
+}
+export function recordOf(v: unknown): Record<string, unknown> {
+  const r = anyRecord.safeParse(v);
+  return r.success ? r.data : {};
+}
+
+function linksOf(value: unknown): Array<{ label: string; uri: string }> {
+  const out: Array<{ label: string; uri: string }> = [];
+  const visit = (v: unknown, depth: number) => {
+    if (out.length >= 10 || depth > 4 || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const x of v) visit(x, depth + 1);
+      return;
+    }
+    const o = recordOf(v);
+    const link = o["link"] ?? o["uri"];
+    if (typeof link === "string" && link.startsWith("/app/")) {
+      const label = [o["title"], o["subject"], o["path"], o["name"]].find(
+        (x): x is string => typeof x === "string" && x !== "",
+      );
+      out.push({ label: (label ?? link).slice(0, 120), uri: link });
+    }
+    for (const x of Object.values(o)) visit(x, depth + 1);
+  };
+  visit(value, 0);
+  return out;
+}
+
+function errorText(err: unknown): string {
+  if (err instanceof AppError) return err.message;
+  if (err instanceof Error) {
+    const status =
+      "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : null;
+    if (status === 401 || status === 403) return `LLM 인증 실패 (${status})`;
+    if (status === 429) return "LLM 요청 한도 초과 (429)";
+    if (status !== null) return `LLM 오류 (${status})`;
+    return err.message.slice(0, 300);
+  }
+  return "알 수 없는 오류";
+}
+
+export interface AgentService {
+  start: (text: string) => Promise<{ runId: string }>;
+  send: (runId: string, text: string) => Promise<void>;
+  stop: (runId: string) => Promise<void>;
+  resume: (runId: string) => Promise<void>;
+  remove: (runId: string) => Promise<void>;
+  list: (limit: number) => Promise<AgentRunSummary[]>;
+  get: (runId: string) => Promise<AgentRunDetail>;
+  pendingApprovals: () => Promise<AgentApproval[]>;
+  decide: (
+    approvalId: string,
+    decision: {
+      approved: boolean;
+      via: "app" | "notification";
+      reauthed: boolean;
+      userInput?: Record<string, string>;
+    },
+  ) => Promise<void>;
+  /** 작업 큐 핸들러 */
+  execute: (runId: string) => Promise<void>;
+  /** 기동 시 중단된 run 정리 */
+  recover: () => Promise<void>;
+  toolCatalog: () => Promise<
+    Array<{ name: string; description: string; risk: string; source: string; untrusted: boolean }>
+  >;
+  settings: () => Promise<AgentSettings>;
+}
+
+function toApproval(a: ApprovalRow, fields: AgentToolEntry["userFields"]): AgentApproval {
+  const st = z
+    .enum(["pending", "approved", "rejected", "expired", "executed", "failed"])
+    .safeParse(a.status);
+  return {
+    id: a.id,
+    runId: a.runId,
+    toolName: a.toolName,
+    risk: a.risk,
+    status: st.success ? st.data : "failed",
+    requiresReauth: a.requiresReauth,
+    preview: a.preview,
+    input: a.input,
+    userFields: fields ?? [],
+    createdAt: a.createdAt.toISOString(),
+    decidedAt: a.decidedAt?.toISOString() ?? null,
+  };
+}
+
+function summary(r: RunRow, pending: number): AgentRunSummary {
+  return {
+    id: r.id,
+    title: r.title,
+    status: statusOf(r.status),
+    tainted: r.tainted,
+    steps: r.steps,
+    inputTokens: r.inputTokens,
+    outputTokens: r.outputTokens,
+    error: r.error,
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+    pendingApprovals: pending,
+  };
+}
+
+export function createAgentService(deps: AgentServiceDeps): AgentService {
+  const { db, logger } = deps;
+  const controllers = new Map<string, AbortController>();
+  /** 승인 카드에서 받은 사용자 입력 (저장하지 않는다). approvalId → 값 */
+  const userInputs = new Map<string, Record<string, string>>();
+
+  const settings = async (): Promise<AgentSettings> =>
+    agentSettingsSchema.parse(await deps.settings.getValues(AGENT_MODULE_ID));
+
+  const publish = (e: AgentStreamEvent) => {
+    deps.bus.broadcast({
+      event: "module",
+      data: { moduleId: AGENT_MODULE_ID, type: "stream", data: e },
+    });
+  };
+
+  const runRow = async (id: string): Promise<RunRow> => {
+    const r = await db.query.agentRuns.findFirst({ where: eq(schema.agentRuns.id, id) });
+    if (r === undefined) throw new AppError(ErrorCode.NotFound, "대화를 찾을 수 없습니다");
+    return r;
+  };
+
+  const pushEvents = async (runId: string, events: AgentEvent[]) => {
+    if (events.length === 0) return;
+    await db
+      .update(schema.agentRuns)
+      .set({
+        events: sql`${schema.agentRuns.events} || ${JSON.stringify(events)}::jsonb`,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(schema.agentRuns.id, runId));
+    for (const event of events) publish({ kind: "event", runId, event });
+  };
+
+  const setStatus = async (
+    runId: string,
+    status: AgentRunStatus,
+    extra: Partial<typeof schema.agentRuns.$inferInsert> = {},
+  ) => {
+    await db
+      .update(schema.agentRuns)
+      .set({ status, ...extra, updatedAt: sql`now()` })
+      .where(eq(schema.agentRuns.id, runId));
+    publish({ kind: "status", runId, status });
+  };
+
+  let toolFieldsCache = new Map<string, AgentToolEntry["userFields"]>();
+
+  const enqueue = async (runId: string) => {
+    await deps.jobs.enqueue(AGENT_RUN_JOB, { runId }, { singletonKey: `agent.run:${runId}` });
+  };
+
+  const addUserMessage = async (run: RunRow, text: string) => {
+    const skillList = z
+      .array(z.object({ name: z.string(), description: z.string() }))
+      .parse(run.skills);
+    const { rest, loaded } = await deps.preloadSkills(text, skillList);
+    const content =
+      loaded.length === 0
+        ? rest
+        : `${loaded.map((s) => `<skill name="${s.name}">\n${s.body}\n</skill>`).join("\n\n")}\n\n${rest}`;
+    const messages = [...run.messages, { role: "user", content }];
+    await db
+      .update(schema.agentRuns)
+      .set({ messages, status: "queued", steps: 0, error: null, updatedAt: sql`now()` })
+      .where(eq(schema.agentRuns.id, run.id));
+    await pushEvents(run.id, [
+      {
+        type: "user",
+        at: now(),
+        text,
+        ...(loaded.length === 0 ? {} : { skills: loaded.map((s) => s.name) }),
+      },
+    ]);
+    publish({ kind: "status", runId: run.id, status: "queued" });
+  };
+
+  /** 승인 요청을 저장하고 알린다. 미리보기를 만들 수 없으면(예: etag 충돌) 바로 거부 응답을 돌려준다 */
+  const createApproval = async (
+    run: RunRow,
+    req: { approvalId: string; toolCallId: string; toolName: string; input: unknown },
+    entry: AgentToolEntry | undefined,
+    risk: AgentToolRisk,
+    gate: ApprovalGate,
+  ): Promise<ToolApprovalResponse | null> => {
+    if (entry === undefined)
+      return {
+        type: "tool-approval-response",
+        approvalId: req.approvalId,
+        approved: false,
+        reason: "알 수 없는 도구",
+      };
+    let preview: ToolPreview;
+    try {
+      preview =
+        entry.preview === undefined
+          ? {
+              title: `${entry.name} 실행`,
+              summary: entry.description,
+              diff: truncate(toText(req.input), 20_000),
+            }
+          : await entry.preview(req.input, { signal: AbortSignal.timeout(30_000) });
+    } catch (err) {
+      const reason = `미리보기를 만들지 못했습니다: ${errorText(err)}`;
+      await pushEvents(run.id, [
+        {
+          type: "tool-result",
+          at: now(),
+          id: req.toolCallId,
+          name: req.toolName,
+          ok: false,
+          summary: reason,
+        },
+      ]);
+      return {
+        type: "tool-approval-response",
+        approvalId: req.approvalId,
+        approved: false,
+        reason,
+      };
+    }
+    const [row] = await db
+      .insert(schema.agentApprovals)
+      .values({
+        runId: run.id,
+        toolCallId: req.toolCallId,
+        sdkApprovalId: req.approvalId,
+        toolName: req.toolName,
+        risk,
+        input: req.input,
+        preview,
+        previewHash: previewHash(req.toolName, req.input, preview),
+        requiresReauth: gate === "approve_reauth",
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (row === undefined) return null;
+    await pushEvents(run.id, [
+      { type: "approval", at: now(), approvalId: row.id, toolName: req.toolName },
+    ]);
+    const res = await deps.notifications
+      .notify({
+        category: "agent.approval",
+        title: `승인 요청: ${preview.title}`,
+        body:
+          gate === "approve_reauth"
+            ? `${run.title} · 본인 확인이 필요해 앱에서 승인해야 합니다`
+            : `${run.title} · ${preview.summary ?? entry.name}`.slice(0, 300),
+        link: `/app/agent?run=${run.id}`,
+        severity: risk === "write" ? "info" : "warning",
+        tag: `agent.approval.${row.id}`,
+        actions:
+          gate === "approve_reauth"
+            ? [{ id: "reject", title: "거부" }]
+            : [
+                { id: "approve", title: "승인" },
+                { id: "reject", title: "거부" },
+              ],
+      })
+      .catch(() => null);
+    if (res !== null && "id" in res)
+      await db
+        .update(schema.agentApprovals)
+        .set({ notificationId: res.id })
+        .where(eq(schema.agentApprovals.id, row.id));
+    return null;
+  };
+
+  /** 도구 엔트리 → AI SDK 도구 (execute는 승인 재확인 + 감사 로그 + untrusted 래핑) */
+  const buildToolSet = (
+    run: RunRow,
+    entries: AgentToolEntry[],
+    state: { tainted: boolean; mcpCalls: number; maxMcp: number },
+  ) => {
+    const set: ToolSet = {};
+    for (const e of entries) {
+      const inputSchema =
+        "jsonSchema" in e.inputSchema
+          ? jsonSchema(jsonSchemaOf(e.inputSchema.jsonSchema))
+          : e.inputSchema;
+      set[e.name] = tool({
+        description: e.description,
+        inputSchema,
+        execute: async (
+          input: unknown,
+          opts: { toolCallId: string; abortSignal?: AbortSignal },
+        ) => {
+          const signal = opts.abortSignal ?? AbortSignal.timeout(120_000);
+          let userInput: Record<string, string> | undefined;
+          let approvalRow: ApprovalRow | undefined;
+          const risk = maxRisk(e.risk, (await e.riskFor?.(input)) ?? "read");
+          const gate = gateFor({ risk, baseRisk: e.baseRisk, tainted: state.tainted });
+          if (gate !== "auto") {
+            approvalRow = await db.query.agentApprovals.findFirst({
+              where: and(
+                eq(schema.agentApprovals.runId, run.id),
+                eq(schema.agentApprovals.toolCallId, opts.toolCallId),
+              ),
+            });
+            let refusal: string | null = null;
+            if (approvalRow?.status !== "approved") refusal = "승인되지 않은 도구 호출입니다";
+            else if (gate === "approve_reauth" && !approvalRow.requiresReauth)
+              refusal = "승인 등급이 맞지 않습니다. 다시 요청하세요";
+            else {
+              const fresh = await (
+                e.preview === undefined
+                  ? Promise.resolve({
+                      title: `${e.name} 실행`,
+                      summary: e.description,
+                      diff: truncate(toText(input), 20_000),
+                    })
+                  : e.preview(input, { signal })
+              ).catch((err: unknown) => ({ title: `미리보기 실패: ${errorText(err)}` }));
+              if (previewHash(e.name, input, fresh) !== approvalRow.previewHash)
+                refusal = "승인한 뒤 내용이 바뀌어 실행하지 않았습니다. 다시 승인을 요청하세요";
+            }
+            if (refusal !== null) {
+              if (approvalRow !== undefined)
+                await db
+                  .update(schema.agentApprovals)
+                  .set({ status: "failed" })
+                  .where(eq(schema.agentApprovals.id, approvalRow.id));
+              await deps.audit.record({
+                action: "agent.tool",
+                target: e.name,
+                success: false,
+                meta: { runId: run.id, risk, toolCallId: opts.toolCallId, refused: refusal },
+              });
+              await pushEvents(run.id, [
+                {
+                  type: "tool-result",
+                  at: now(),
+                  id: opts.toolCallId,
+                  name: e.name,
+                  ok: false,
+                  summary: refusal,
+                },
+              ]);
+              throw new Error(refusal);
+            }
+            if (approvalRow !== undefined) {
+              userInput = userInputs.get(approvalRow.id);
+              userInputs.delete(approvalRow.id);
+            }
+          }
+          if (e.mcp === true) {
+            state.mcpCalls++;
+            if (state.mcpCalls > state.maxMcp)
+              throw new Error("이 대화의 MCP 도구 호출 한도를 넘었습니다");
+          }
+          await pushEvents(run.id, [
+            { type: "tool-call", at: now(), id: opts.toolCallId, name: e.name, input, risk },
+          ]);
+          try {
+            const out = await e.execute(input, {
+              signal,
+              runId: run.id,
+              ...(userInput === undefined ? {} : { userInput }),
+            });
+            if (approvalRow !== undefined)
+              await db
+                .update(schema.agentApprovals)
+                .set({ status: "executed" })
+                .where(eq(schema.agentApprovals.id, approvalRow.id));
+            await deps.audit.record({
+              action: "agent.tool",
+              target: e.name,
+              meta: { runId: run.id, risk, toolCallId: opts.toolCallId, source: e.source },
+            });
+            await pushEvents(run.id, [
+              {
+                type: "tool-result",
+                at: now(),
+                id: opts.toolCallId,
+                name: e.name,
+                ok: true,
+                summary: summarize(out),
+                ...(e.untrusted ? { untrusted: true } : {}),
+                links: linksOf(out),
+              },
+            ]);
+            if (e.untrusted) {
+              if (!state.tainted) {
+                state.tainted = true;
+                await db
+                  .update(schema.agentRuns)
+                  .set({ tainted: true })
+                  .where(eq(schema.agentRuns.id, run.id));
+              }
+              return wrapUntrusted(`tool:${e.name}`, out);
+            }
+            return truncate(toText(out));
+          } catch (err) {
+            if (approvalRow !== undefined)
+              await db
+                .update(schema.agentApprovals)
+                .set({ status: "failed" })
+                .where(eq(schema.agentApprovals.id, approvalRow.id));
+            const msg = errorText(err);
+            await deps.audit.record({
+              action: "agent.tool",
+              target: e.name,
+              success: false,
+              meta: {
+                runId: run.id,
+                risk,
+                toolCallId: opts.toolCallId,
+                source: e.source,
+                error: msg,
+              },
+            });
+            await pushEvents(run.id, [
+              {
+                type: "tool-result",
+                at: now(),
+                id: opts.toolCallId,
+                name: e.name,
+                ok: false,
+                summary: msg,
+              },
+            ]);
+            throw new Error(msg, { cause: err });
+          }
+        },
+      });
+    }
+    return set;
+  };
+
+  const finish = async (
+    run: RunRow,
+    status: "completed" | "failed" | "stopped",
+    error: string | null,
+  ) => {
+    await setStatus(run.id, status, { error, turnStartedAt: null });
+    await pushEvents(run.id, [
+      { type: "status", at: now(), status, ...(error === null ? {} : { note: error }) },
+    ]);
+    if (status !== "stopped")
+      await deps.notifications
+        .notify({
+          category: "agent.completed",
+          title:
+            status === "completed" ? `에이전트 완료: ${run.title}` : `에이전트 실패: ${run.title}`,
+          ...(error === null ? {} : { body: error }),
+          link: `/app/agent?run=${run.id}`,
+          severity: status === "completed" ? "success" : "error",
+          tag: `agent.completed.${run.id}`,
+        })
+        .catch(() => undefined);
+    if (status === "completed" && deps.memory !== null) {
+      await deps.memory
+        .retain(run.id)
+        .catch((err: unknown) => logger.warn({ err: errorText(err) }, "memory retain failed"));
+    }
+  };
+
+  const execute = async (runId: string) => {
+    let run = await runRow(runId);
+    if (run.status !== "queued") return;
+    const s = await settings();
+    const ac = new AbortController();
+    controllers.set(runId, ac);
+    const timer = setTimeout(() => ac.abort(new Error("실행 시간 제한")), s.maxDurationSec * 1000);
+    timer.unref();
+    await setStatus(runId, "running", { turnStartedAt: new Date() });
+    const state = {
+      tainted: run.tainted,
+      mcpCalls: 0,
+      maxMcp: s.maxMcpCallsPerRun,
+      tokens: run.inputTokens + run.outputTokens,
+    };
+    try {
+      const skills = z
+        .array(z.object({ name: z.string(), description: z.string() }))
+        .parse(run.skills);
+      const runCtx: RunContext = {
+        runId,
+        settings: s,
+        skills,
+        isTainted: () => state.tainted,
+        markTainted: () => {
+          state.tainted = true;
+        },
+      };
+      const entries = await deps.tools(runCtx);
+      toolFieldsCache = new Map(entries.map((e) => [e.name, e.userFields]));
+      const byName = new Map(entries.map((e) => [e.name, e]));
+      let messages = parseMessages(run.messages);
+
+      // 메모리 recall: 사용자 발화마다 (마지막 user 메시지로)
+      let memoryBlock = "";
+      const lastUser = messages.toReversed().find((m) => m.role === "user");
+      const lastIsUser = messages.at(-1)?.role === "user";
+      if (deps.memory !== null && s.memoryEnabled && lastIsUser && lastUser !== undefined) {
+        const q =
+          typeof lastUser.content === "string" ? lastUser.content : toText(lastUser.content);
+        const rec = await deps.memory.recall(q.slice(0, 2000), s).catch(() => null);
+        if (rec !== null && rec.count > 0) {
+          memoryBlock = rec.block;
+          await pushEvents(runId, [
+            { type: "memory", at: now(), count: rec.count, tainted: rec.tainted },
+          ]);
+          if (rec.tainted && !state.tainted) {
+            state.tainted = true;
+            await db
+              .update(schema.agentRuns)
+              .set({ tainted: true })
+              .where(eq(schema.agentRuns.id, runId));
+          }
+        }
+      }
+
+      const { model } = await deps.llm.getModel("agent", { runId });
+      const instructions = buildInstructions({
+        now: new Date(),
+        timezone: await deps.timezone(),
+        skills,
+        memoryBlock,
+      });
+      const tools = buildToolSet(run, entries, state);
+      const remaining = Math.max(1, s.maxSteps - run.steps);
+
+      const pendingApprovals: Array<{
+        approvalId: string;
+        toolCallId: string;
+        toolName: string;
+        input: unknown;
+      }> = [];
+      let deltaBuf = "";
+      let textBuf = "";
+      let flushTimer: NodeJS.Timeout | null = null;
+      const flushDelta = () => {
+        if (deltaBuf !== "") publish({ kind: "delta", runId, text: deltaBuf });
+        deltaBuf = "";
+        flushTimer = null;
+      };
+      let streamError: string | null = null;
+
+      const result = streamText({
+        model,
+        instructions,
+        messages,
+        tools,
+        toolApproval: async ({ toolCall }) => {
+          const e = byName.get(toolCall.toolName);
+          if (e === undefined) return "denied";
+          const risk = maxRisk(e.risk, (await e.riskFor?.(toolCall.input)) ?? "read");
+          return gateFor({ risk, baseRisk: e.baseRisk, tainted: state.tainted }) === "auto"
+            ? "not-applicable"
+            : "user-approval";
+        },
+        stopWhen: isStepCount(remaining),
+        abortSignal: ac.signal,
+        maxRetries: 1,
+      });
+      for await (const part of result.stream) {
+        if (part.type === "text-delta") {
+          deltaBuf += part.text;
+          textBuf += part.text;
+          flushTimer ??= setTimeout(flushDelta, 80);
+        } else if (part.type === "text-end") {
+          if (textBuf.trim() !== "")
+            await pushEvents(runId, [{ type: "assistant", at: now(), text: textBuf }]);
+          textBuf = "";
+        } else if (part.type === "tool-approval-request" && part.isAutomatic !== true) {
+          pendingApprovals.push({
+            approvalId: part.approvalId,
+            toolCallId: part.toolCall.toolCallId,
+            toolName: part.toolCall.toolName,
+            input: part.toolCall.input,
+          });
+        } else if (part.type === "finish-step") {
+          const used = (part.usage.inputTokens ?? 0) + (part.usage.outputTokens ?? 0);
+          state.tokens += used;
+          await db
+            .update(schema.agentRuns)
+            .set({
+              steps: sql`${schema.agentRuns.steps} + 1`,
+              inputTokens: sql`${schema.agentRuns.inputTokens} + ${part.usage.inputTokens ?? 0}`,
+              outputTokens: sql`${schema.agentRuns.outputTokens} + ${part.usage.outputTokens ?? 0}`,
+            })
+            .where(eq(schema.agentRuns.id, runId));
+          if (state.tokens > s.maxTokensPerRun) ac.abort(new Error("토큰 예산을 넘었습니다"));
+        } else if (part.type === "error") {
+          streamError = errorText(part.error);
+        }
+      }
+      if (flushTimer !== null) clearTimeout(flushTimer);
+      flushDelta();
+      if (textBuf.trim() !== "")
+        await pushEvents(runId, [{ type: "assistant", at: now(), text: textBuf }]);
+      if (streamError !== null) throw new Error(streamError);
+
+      const response = await result.responseMessages;
+      messages = [...messages, ...response];
+      await db
+        .update(schema.agentRuns)
+        .set({ messages, updatedAt: sql`now()` })
+        .where(eq(schema.agentRuns.id, runId));
+      run = await runRow(runId);
+
+      if (pendingApprovals.length > 0) {
+        const auto: ToolApprovalResponse[] = [];
+        for (const p of pendingApprovals) {
+          const e = byName.get(p.toolName);
+          const risk =
+            e === undefined ? "external" : maxRisk(e.risk, (await e.riskFor?.(p.input)) ?? "read");
+          const gate =
+            e === undefined
+              ? "approve_reauth"
+              : gateFor({ risk, baseRisk: e.baseRisk, tainted: state.tainted });
+          const r = await createApproval(run, p, e, risk, gate);
+          if (r !== null) auto.push(r);
+        }
+        if (auto.length > 0) await appendApprovalResponses(runId, auto);
+        if (await allDecided(runId)) {
+          await flushDecisions(runId);
+          await setStatus(runId, "queued");
+          await enqueue(runId);
+        } else {
+          await setStatus(runId, "waiting_approval", { turnStartedAt: null });
+        }
+        return;
+      }
+      await finish(run, "completed", null);
+    } catch (err) {
+      const aborted = ac.signal.aborted;
+      const reason = aborted && ac.signal.reason instanceof Error ? ac.signal.reason.message : null;
+      const current = await runRow(runId).catch(() => null);
+      if (current?.status === "stopped") return;
+      const r = current ?? run;
+      if (aborted && reason === null) await finish(r, "stopped", null);
+      else await finish(r, "failed", reason ?? errorText(err));
+    } finally {
+      clearTimeout(timer);
+      controllers.delete(runId);
+    }
+  };
+
+  /** 결정된 승인 응답을 messages에 붙인다 (한 tool 메시지로) */
+  const appendApprovalResponses = async (runId: string, responses: ToolApprovalResponse[]) => {
+    const run = await runRow(runId);
+    const msgs = [...run.messages, { role: "tool", content: responses }];
+    await db.update(schema.agentRuns).set({ messages: msgs }).where(eq(schema.agentRuns.id, runId));
+  };
+
+  const allDecided = async (runId: string) => {
+    const pending = await db
+      .select({ id: schema.agentApprovals.id })
+      .from(schema.agentApprovals)
+      .where(
+        and(eq(schema.agentApprovals.runId, runId), eq(schema.agentApprovals.status, "pending")),
+      );
+    return pending.length === 0;
+  };
+
+  /** 아직 messages에 넣지 않은 결정들을 tool-approval-response로 붙인다 */
+  const flushDecisions = async (runId: string) => {
+    const run = await runRow(runId);
+    const answered = new Set<string>();
+    for (const m of run.messages) {
+      const parsed = z
+        .object({
+          role: z.literal("tool"),
+          content: z.array(z.object({ type: z.string(), approvalId: z.string().optional() })),
+        })
+        .safeParse(m);
+      if (!parsed.success) continue;
+      for (const c of parsed.data.content)
+        if (c.type === "tool-approval-response" && c.approvalId !== undefined)
+          answered.add(c.approvalId);
+    }
+    const rows = await db
+      .select()
+      .from(schema.agentApprovals)
+      .where(
+        and(
+          eq(schema.agentApprovals.runId, runId),
+          inArray(schema.agentApprovals.status, ["approved", "rejected", "expired"]),
+        ),
+      );
+    const responses: ToolApprovalResponse[] = rows
+      .filter((r) => !answered.has(r.sdkApprovalId))
+      .map((r) => ({
+        type: "tool-approval-response",
+        approvalId: r.sdkApprovalId,
+        approved: r.status === "approved",
+        ...(r.status === "approved"
+          ? {}
+          : {
+              reason:
+                r.status === "expired" ? "승인 요청이 취소되었습니다" : "사용자가 거부했습니다",
+            }),
+      }));
+    if (responses.length > 0) await appendApprovalResponses(runId, responses);
+  };
+
+  /** 결과가 없는 도구 호출(멈춘 run)에 "실행하지 않음" 결과를 붙인다. 새 사용자 메시지 앞에서 부른다 */
+  const closeDanglingToolCalls = async (runId: string) => {
+    const run = await runRow(runId);
+    const part = z
+      .object({
+        type: z.string(),
+        toolCallId: z.string().optional(),
+        toolName: z.string().optional(),
+      })
+      .loose();
+    const msg = z
+      .object({ role: z.string(), content: z.union([z.string(), z.array(part)]) })
+      .loose();
+    const calls = new Map<string, string>();
+    const results = new Set<string>();
+    for (const m of run.messages) {
+      const p = msg.safeParse(m);
+      if (!p.success || typeof p.data.content === "string") continue;
+      for (const c of p.data.content) {
+        if (c.type === "tool-call" && c.toolCallId !== undefined)
+          calls.set(c.toolCallId, c.toolName ?? "");
+        if (c.type === "tool-result" && c.toolCallId !== undefined) results.add(c.toolCallId);
+      }
+    }
+    const missing = [...calls].filter(([id]) => !results.has(id));
+    if (missing.length === 0) return;
+    const content = missing.map(([toolCallId, toolName]) => ({
+      type: "tool-result",
+      toolCallId,
+      toolName,
+      output: { type: "execution-denied", reason: "대화가 멈춰 실행하지 않았습니다" },
+    }));
+    await db
+      .update(schema.agentRuns)
+      .set({ messages: [...run.messages, { role: "tool", content }] })
+      .where(eq(schema.agentRuns.id, runId));
+  };
+
+  const service: AgentService = {
+    settings,
+    start: async (text) => {
+      const s = await settings();
+      const skills = await deps.skills(s);
+      const title = text.replace(/\s+/g, " ").trim().slice(0, 80) || "새 대화";
+      const [row] = await db
+        .insert(schema.agentRuns)
+        .values({ title, status: "queued", skills })
+        .returning();
+      if (row === undefined) throw new Error("run insert failed");
+      await addUserMessage(row, text);
+      await enqueue(row.id);
+      return { runId: row.id };
+    },
+
+    send: async (runId, text) => {
+      const run = await runRow(runId);
+      const st = statusOf(run.status);
+      if (st === "running" || st === "queued" || st === "waiting_approval")
+        throw new AppError(
+          ErrorCode.Conflict,
+          "에이전트가 아직 작업 중입니다. 끝나거나 멈춘 뒤에 보내세요",
+        );
+      // 멈출 때 남은 승인 요청(만료)에 먼저 응답을 붙여야 다음 호출에서 도구 결과 누락 오류가 나지 않는다
+      await flushDecisions(runId);
+      await closeDanglingToolCalls(runId);
+      await addUserMessage(await runRow(runId), text);
+      await enqueue(runId);
+    },
+
+    stop: async (runId) => {
+      const run = await runRow(runId);
+      const st = statusOf(run.status);
+      if (st === "completed" || st === "failed" || st === "stopped") return;
+      await db
+        .update(schema.agentApprovals)
+        .set({ status: "expired", decidedAt: new Date() })
+        .where(
+          and(eq(schema.agentApprovals.runId, runId), eq(schema.agentApprovals.status, "pending")),
+        );
+      await setStatus(runId, "stopped", { turnStartedAt: null });
+      await pushEvents(runId, [{ type: "status", at: now(), status: "stopped" }]);
+      controllers.get(runId)?.abort();
+      await deps.audit.record({ action: "agent.stop", target: runId });
+    },
+
+    resume: async (runId) => {
+      const run = await runRow(runId);
+      const st = statusOf(run.status);
+      if (st !== "stopped" && st !== "failed")
+        throw new AppError(ErrorCode.Conflict, "멈춘 대화만 다시 시작할 수 있습니다");
+      await flushDecisions(runId);
+      await db
+        .update(schema.agentRuns)
+        .set({ status: "queued", steps: 0, error: null, updatedAt: sql`now()` })
+        .where(eq(schema.agentRuns.id, runId));
+      publish({ kind: "status", runId, status: "queued" });
+      await enqueue(runId);
+    },
+
+    remove: async (runId) => {
+      const run = await runRow(runId);
+      controllers.get(runId)?.abort();
+      await db.delete(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
+      await deps.audit.record({ action: "agent.delete", target: runId });
+    },
+
+    list: async (limit) => {
+      const rows = await db
+        .select()
+        .from(schema.agentRuns)
+        .orderBy(desc(schema.agentRuns.updatedAt))
+        .limit(limit);
+      if (rows.length === 0) return [];
+      const pend = await db
+        .select({ runId: schema.agentApprovals.runId, n: sql<number>`count(*)::int` })
+        .from(schema.agentApprovals)
+        .where(
+          and(
+            inArray(
+              schema.agentApprovals.runId,
+              rows.map((r) => r.id),
+            ),
+            eq(schema.agentApprovals.status, "pending"),
+          ),
+        )
+        .groupBy(schema.agentApprovals.runId);
+      const byRun = new Map(pend.map((p) => [p.runId, p.n]));
+      return rows.map((r) => summary(r, byRun.get(r.id) ?? 0));
+    },
+
+    get: async (runId) => {
+      const r = await runRow(runId);
+      const approvals = await db
+        .select()
+        .from(schema.agentApprovals)
+        .where(eq(schema.agentApprovals.runId, runId))
+        .orderBy(asc(schema.agentApprovals.createdAt));
+      const [cost] = await db
+        .select({
+          c: sql<string | null>`sum(${schema.llmUsage.cost})`,
+          n: sql<number>`count(*) filter (where ${schema.llmUsage.cost} is null)::int`,
+        })
+        .from(schema.llmUsage)
+        .where(eq(schema.llmUsage.runId, runId));
+      const events: AgentEvent[] = [];
+      for (const e of r.events) {
+        const p = z.custom<AgentEvent>(() => true).safeParse(e);
+        if (p.success) events.push(p.data);
+      }
+      return {
+        ...summary(r, approvals.filter((a) => a.status === "pending").length),
+        events,
+        approvals: approvals.map((a) => toApproval(a, toolFieldsCache.get(a.toolName))),
+        skills: z.array(z.object({ name: z.string(), description: z.string() })).parse(r.skills),
+        cost: cost?.c === null || cost?.c === undefined ? null : Number(cost.c),
+      };
+    },
+
+    pendingApprovals: async () => {
+      const rows = await db
+        .select()
+        .from(schema.agentApprovals)
+        .where(eq(schema.agentApprovals.status, "pending"))
+        .orderBy(asc(schema.agentApprovals.createdAt));
+      return rows.map((a) => toApproval(a, toolFieldsCache.get(a.toolName)));
+    },
+
+    decide: async (approvalId, d) => {
+      const a = await db.query.agentApprovals.findFirst({
+        where: eq(schema.agentApprovals.id, approvalId),
+      });
+      if (a === undefined) throw new AppError(ErrorCode.NotFound, "승인 요청을 찾을 수 없습니다");
+      if (a.status !== "pending")
+        throw new AppError(ErrorCode.Conflict, "이미 처리된 승인 요청입니다");
+      if (d.approved && a.requiresReauth) {
+        // destructive/external은 앱에서 재인증한 뒤에만 (알림 액션으로는 거부만 된다)
+        if (d.via !== "app")
+          throw new AppError(ErrorCode.Forbidden, "이 작업은 앱에서 본인 확인 후 승인해야 합니다");
+        if (!d.reauthed)
+          throw new AppError(ErrorCode.ReauthRequired, "이 작업은 본인 확인이 다시 필요합니다");
+      }
+      const res = await db
+        .update(schema.agentApprovals)
+        .set({
+          status: d.approved ? "approved" : "rejected",
+          decidedVia: d.via,
+          decidedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(schema.agentApprovals.id, approvalId),
+            eq(schema.agentApprovals.status, "pending"),
+          ),
+        )
+        .returning({ id: schema.agentApprovals.id });
+      if (res.length === 0) throw new AppError(ErrorCode.Conflict, "이미 처리된 승인 요청입니다");
+      if (d.approved && d.userInput !== undefined && Object.keys(d.userInput).length > 0) {
+        userInputs.set(approvalId, d.userInput);
+        // 오래 남지 않게 (승인 후 바로 실행된다)
+        setTimeout(() => userInputs.delete(approvalId), 10 * 60_000).unref();
+      }
+      await deps.audit.record({
+        action: "agent.approval.decide",
+        target: `${a.toolName}:${approvalId}`,
+        meta: { runId: a.runId, approved: d.approved, via: d.via, risk: a.risk },
+      });
+      await pushEvents(a.runId, [
+        { type: "decision", at: now(), approvalId, approved: d.approved, via: d.via },
+      ]);
+      if (a.notificationId !== null)
+        await deps.notifications.markRead(a.notificationId).catch(() => false);
+      const run = await runRow(a.runId);
+      if (statusOf(run.status) === "waiting_approval" && (await allDecided(a.runId))) {
+        await flushDecisions(a.runId);
+        await setStatus(a.runId, "queued");
+        await enqueue(a.runId);
+      }
+    },
+
+    execute,
+
+    recover: async () => {
+      // gateway가 실행 중에 꺼졌으면 running/queued run을 다시 큐에 넣는다
+      const rows = await db
+        .select({ id: schema.agentRuns.id, status: schema.agentRuns.status })
+        .from(schema.agentRuns)
+        .where(inArray(schema.agentRuns.status, ["running", "queued"]));
+      for (const r of rows) {
+        await db
+          .update(schema.agentRuns)
+          .set({ status: "queued" })
+          .where(eq(schema.agentRuns.id, r.id));
+        await enqueue(r.id).catch(() => undefined);
+      }
+    },
+
+    toolCatalog: async () => {
+      const s = await settings();
+      const entries = await deps.tools({
+        runId: "00000000-0000-0000-0000-000000000000",
+        settings: s,
+        skills: [],
+        isTainted: () => false,
+        markTainted: () => undefined,
+      });
+      return entries.map((e) => ({
+        name: e.name,
+        description: e.description,
+        risk: e.risk,
+        source: e.source,
+        untrusted: e.untrusted,
+      }));
+    },
+  };
+
+  deps.notifications.registerActionHandler("agent.approval", async (notificationId, actionId) => {
+    const a = await db.query.agentApprovals.findFirst({
+      where: eq(schema.agentApprovals.notificationId, notificationId),
+    });
+    if (a === undefined || a.status !== "pending") return;
+    await service.decide(a.id, {
+      approved: actionId === "approve",
+      via: "notification",
+      reauthed: false,
+    });
+  });
+
+  return service;
+}

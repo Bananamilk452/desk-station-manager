@@ -37,7 +37,9 @@ export function scrubMcpError(err: unknown): string {
   msg = msg.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer …");
   msg = msg.replace(/(responseBody|body)[:=]\s*[\s\S]*$/i, "$1: …");
   const status =
-    err instanceof Error && "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : null;
+    err instanceof Error && "statusCode" in err && typeof err.statusCode === "number"
+      ? err.statusCode
+      : null;
   if (status === 401 || status === 403) return `인증 실패 (${status}): 헤더/토큰을 확인하세요`;
   if (status !== null) return `MCP 서버 오류 (${status})`;
   return msg.slice(0, 300);

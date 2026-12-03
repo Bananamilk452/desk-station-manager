@@ -15,7 +15,9 @@ describe("unifiedDiff", () => {
   });
 
   it("새 파일은 전부 추가", () => {
-    expect(unifiedDiff("", "x\ny")).toBe(["--- a", "+++ b", "@@ -1,0 +1,2 @@", "+x", "+y"].join("\n"));
+    expect(unifiedDiff("", "x\ny")).toBe(
+      ["--- a", "+++ b", "@@ -1,0 +1,2 @@", "+x", "+y"].join("\n"),
+    );
   });
 
   it("멀리 떨어진 변경은 hunk를 나눈다", () => {
