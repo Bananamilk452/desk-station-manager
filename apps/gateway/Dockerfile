@@ -7,9 +7,11 @@ ARG PNPM_VERSION=12.25.1
 
 FROM node:${NODE_VERSION}-trixie-slim AS base
 ARG PNPM_VERSION
+# npm_config_nodedir: 이미지에 든 Node 헤더를 쓴다 (pnpm 내장 node-gyp의 헤더 내려받기가 실패한다, node-pty)
 ENV CI=true \
     PNPM_HOME=/pnpm \
-    PATH=/pnpm:$PATH
+    PATH=/pnpm:$PATH \
+    npm_config_nodedir=/usr/local
 RUN npm install -g pnpm@${PNPM_VERSION} && npm cache clean --force
 WORKDIR /repo
 
@@ -54,11 +56,11 @@ ENV NODE_ENV=production \
 COPY --from=prod-deps --chown=node:node /repo /repo
 COPY --from=build --chown=node:node /repo/apps/web/dist /repo/apps/web/dist
 # node 사용자(UID 1000)가 파일 볼륨의 소유자다. samba도 같은 UID로 쓴다 (T2.36)
-RUN mkdir -p /config /data/files /data/samba /data/mail /cache /run/desk-search /run/desk-memory /run/desk-docs /scratch \
-    && chown -R node:node /config /data /cache /run/desk-search /run/desk-memory /run/desk-docs /scratch
+RUN mkdir -p /config /data/files /data/samba /data/mail /cache /run/desk-search /run/desk-memory /run/desk-docs /run/desk-terminal /scratch \
+    && chown -R node:node /config /data /cache /run/desk-search /run/desk-memory /run/desk-docs /run/desk-terminal /scratch
 USER node
 EXPOSE 8080
-VOLUME ["/config", "/data/files", "/data/samba", "/data/mail", "/cache", "/run/desk-search", "/run/desk-memory", "/run/desk-docs", "/scratch"]
+VOLUME ["/config", "/data/files", "/data/samba", "/data/mail", "/cache", "/run/desk-search", "/run/desk-memory", "/run/desk-docs", "/run/desk-terminal", "/scratch"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "apps/gateway/src/main.ts"]

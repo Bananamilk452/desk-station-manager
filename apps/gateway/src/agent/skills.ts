@@ -54,6 +54,8 @@ export interface Skill {
   dir: string;
   /** references/, assets/ 안의 파일 목록 (상대 경로) */
   files: string[];
+  /** scripts/ 안의 파일 목록. 실행은 run_skill_script(destructive, 승인 + 재인증)로만 (T7.14) */
+  scripts: string[];
 }
 
 export interface SkillProblem {
@@ -81,7 +83,7 @@ export function splitFrontmatter(text: string): { yaml: string; body: string } |
 export function parseSkillMd(
   text: string,
   dirName: string,
-): Omit<Skill, "source" | "dir" | "files"> {
+): Omit<Skill, "source" | "dir" | "files" | "scripts"> {
   const fm = splitFrontmatter(text);
   if (fm === null) throw new Error("SKILL.md에 YAML 프론트매터(---)가 없습니다");
   let raw: unknown;
@@ -137,7 +139,10 @@ async function isPlainDir(p: string): Promise<boolean> {
 }
 
 /** references/, assets/ 아래 일반 파일 (심볼릭 링크 제외, 최대 200개) */
-async function listSkillFiles(dir: string): Promise<string[]> {
+async function listSkillFiles(
+  dir: string,
+  subs: string[] = ["references", "assets"],
+): Promise<string[]> {
   const out: string[] = [];
   const walk = async (rel: string, depth: number) => {
     if (depth > 4 || out.length >= 200) return;
@@ -154,8 +159,7 @@ async function listSkillFiles(dir: string): Promise<string[]> {
       else if (e.isFile()) out.push(r);
     }
   };
-  for (const sub of ["references", "assets"])
-    if (await isPlainDir(path.join(dir, sub))) await walk(sub, 1);
+  for (const sub of subs) if (await isPlainDir(path.join(dir, sub))) await walk(sub, 1);
   return out.toSorted();
 }
 
@@ -175,7 +179,13 @@ async function loadSource(
       if (st.isSymbolicLink() || !st.isFile()) throw new Error("SKILL.md가 없습니다");
       if (st.size > MAX_SKILL_MD_BYTES) throw new Error("SKILL.md가 64KB를 넘습니다");
       const parsed = parseSkillMd(await readFile(md, "utf8"), e.name);
-      skills.push({ ...parsed, source: src, dir, files: await listSkillFiles(dir) });
+      skills.push({
+        ...parsed,
+        source: src,
+        dir,
+        files: await listSkillFiles(dir),
+        scripts: await listSkillFiles(dir, ["scripts"]),
+      });
     } catch (err) {
       problems.push({
         dir: e.name,
@@ -239,6 +249,59 @@ export async function readSkillFile(skill: Skill, relInput: string): Promise<str
   const buf = await readFile(cur);
   if (buf.includes(0)) throw new Error("텍스트 파일만 읽을 수 있습니다");
   return buf.toString("utf8");
+}
+
+export const MAX_SKILL_BUNDLE_BYTES = 4 * 1024 * 1024;
+const MAX_SKILL_BUNDLE_FILES = 300;
+
+/** 스킬 스크립트 경로 검사 (run_skill_script, T7.14) 🔒: scripts/ 아래, `..`/절대 경로/백슬래시/제어 문자 거부 */
+export function checkSkillScriptPath(skill: Skill, relInput: string): string {
+  const rel = relInput.normalize("NFC").replace(/^\.\/+/, "");
+  // oxlint-disable-next-line no-control-regex
+  if (rel === "" || rel.length > 512 || /[\\\u0000-\u001f]/.test(rel) || path.posix.isAbsolute(rel))
+    throw new Error("경로 형식이 올바르지 않습니다");
+  const parts = rel.split("/");
+  if (parts.some((p) => p === "" || p === "." || p === ".."))
+    throw new Error("경로 형식이 올바르지 않습니다");
+  if (parts[0] !== "scripts" || parts.length < 2)
+    throw new Error("scripts/ 아래 파일만 실행할 수 있습니다");
+  if (!skill.scripts.includes(rel)) throw new Error(`스킬에 없는 스크립트입니다: ${rel}`);
+  return rel;
+}
+
+/**
+ * 스킬 디렉터리 전체를 terminal로 보낼 번들로 읽는다 🔒. 심볼릭 링크는 건너뛰고(디렉터리 밖을 가리킬 수 있다),
+ * 실경로가 스킬 디렉터리 안인지 확인한다. 파일 300개, 합계 4MB 제한.
+ */
+export async function collectSkillBundle(
+  skill: Skill,
+): Promise<Array<{ path: string; data: Buffer }>> {
+  const rootReal = await realpath(skill.dir);
+  const out: Array<{ path: string; data: Buffer }> = [];
+  let total = 0;
+  const walk = async (rel: string, depth: number) => {
+    if (depth > 6) return;
+    const entries = await readdir(path.join(rootReal, rel), { withFileTypes: true });
+    for (const e of entries.toSorted((a, b) => a.name.localeCompare(b.name))) {
+      const r = rel === "" ? e.name : `${rel}/${e.name}`;
+      if (e.isSymbolicLink()) continue;
+      if (e.isDirectory()) {
+        await walk(r, depth + 1);
+        continue;
+      }
+      if (!e.isFile()) continue;
+      const abs = path.join(rootReal, ...r.split("/"));
+      const rp = path.relative(rootReal, await realpath(abs));
+      if (rp.startsWith("..") || path.isAbsolute(rp)) continue;
+      const st = await lstat(abs);
+      total += st.size;
+      if (out.length >= MAX_SKILL_BUNDLE_FILES || total > MAX_SKILL_BUNDLE_BYTES)
+        throw new Error("스킬 디렉터리가 너무 큽니다 (파일 300개, 4MB 이하)");
+      out.push({ path: r, data: await readFile(abs) });
+    }
+  };
+  await walk("", 0);
+  return out;
 }
 
 /** 시스템 프롬프트의 스킬 목록 (이름 + 설명만, 상한 적용) */

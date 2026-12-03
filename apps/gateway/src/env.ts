@@ -125,6 +125,21 @@ export const envSchema = z
     DOCRUNNER_URL: optionalUrl,
     DOCRUNNER_TOKEN_FILE: optionalString,
     DOCRUNNER_SCRATCH_DIR: z.string().default("/scratch"),
+    // 7단계: terminal (ADR 038). 비우면 터미널, 에이전트 터미널 도구, stdio MCP가 꺼진다
+    TERMINAL_URL: optionalUrl,
+    /** terminal 컨테이너와 공유하는 내부 토큰 파일 */
+    TERMINAL_TOKEN_FILE: optionalString,
+    /** terminal 서비스가 stdio MCP 실행 정보를 묻는 내부 콜백 포트 (terminal 네트워크 전용, 공개하지 않는다) */
+    TERMINAL_CALLBACK_PORT: z.coerce.number().int().min(1).max(65535).default(8091),
+    /** 내부 콜백을 부를 수 있는 컨테이너 호스트명 (비우면 토큰만 확인) */
+    TERMINAL_ALLOWED_HOST: optionalString,
+    // 7단계: monitor (ADR 039). 읽기 전용 docker-socket-proxy 주소. 비우면 컨테이너 정보가 꺼진다
+    DOCKER_PROXY_URL: optionalUrl,
+    /** 보여 줄 compose 프로젝트 이름 (com.docker.compose.project 라벨) */
+    MONITOR_COMPOSE_PROJECT: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9_-]{0,62}$/)
+      .default("desk-station"),
     /** E2E 전용: 목 LLM/MCP 서버처럼 내부 호스트명을 허용한다 (쉼표 구분). 운영에서는 비워 둔다 */
     LLM_ALLOW_INTERNAL_HOSTS: optionalString.pipe(
       z

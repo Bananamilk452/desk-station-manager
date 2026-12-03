@@ -5,3 +5,4 @@ export * from "./diff.ts";
 export * from "./errors.ts";
 export * from "./llm.ts";
 export * from "./schemas.ts";
+export * from "./terminal.ts";

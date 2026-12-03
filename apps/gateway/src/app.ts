@@ -1,4 +1,5 @@
 import { AppError, ErrorCode, errorBody, type HealthResponse } from "@desk/shared";
+import { createNodeWebSocket } from "@hono/node-ws";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { AppEnv } from "./context.ts";
@@ -10,6 +11,8 @@ import { davRoutes } from "./dav/proxy.ts";
 import { accountRoutes, davApiRoutes } from "./routes/accounts.ts";
 import { agentRoutes } from "./routes/agent.ts";
 import { llmRoutes } from "./routes/llm.ts";
+import { monitorRoutes } from "./routes/monitor.ts";
+import { terminalRoutes, type NodeUpgradeWebSocket } from "./routes/terminal.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
 import { searchRoutes } from "./routes/search.ts";
@@ -48,7 +51,7 @@ function healthRoute(deps: AppDeps) {
 }
 
 /** 전체 API 라우트. 체이닝으로 정의해 AppType을 유지한다 (SPEC 5.1). */
-function apiRoutes(deps: AppDeps, core: Core) {
+function apiRoutes(deps: AppDeps, core: Core, upgradeWebSocket: NodeUpgradeWebSocket) {
   return new Hono<AppEnv>().route(
     "/api",
     healthRoute(deps)
@@ -63,13 +66,24 @@ function apiRoutes(deps: AppDeps, core: Core) {
       .route("/dav", davApiRoutes(core))
       .route("/search", searchRoutes(core))
       .route("/llm", llmRoutes(core))
-      .route("/agent", agentRoutes(core)),
+      .route("/agent", agentRoutes(core))
+      .route("/terminal", terminalRoutes(core, upgradeWebSocket))
+      .route("/monitor", monitorRoutes(core)),
   );
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
+  return createAppWithWs(deps).app;
+}
+
+/** 앱 + WebSocket 연결 함수 (터미널 WS, T7.3). 서버를 띄운 뒤 `injectWebSocket(server)`를 부른다 */
+export function createAppWithWs(deps: AppDeps): {
+  app: Hono<AppEnv>;
+  injectWebSocket: ReturnType<typeof createNodeWebSocket>["injectWebSocket"];
+} {
   const core = deps.core;
   const app = new Hono<AppEnv>();
+  const nodeWs = createNodeWebSocket({ app });
   app.use(
     "*",
     requestContext({
@@ -115,7 +129,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     );
     app.use("/api/*", originCheck(core));
     app.use("/api/*", setupAndAuth(core));
-    app.route("/", apiRoutes(deps, core));
+    app.route("/", apiRoutes(deps, core, nodeWs.upgradeWebSocket));
   }
 
   app.notFound((c) => {
@@ -137,7 +151,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     return c.json(errorBody(ErrorCode.Internal, "내부 오류가 발생했습니다"), 500);
   });
 
-  return app;
+  return { app, injectWebSocket: (server) => nodeWs.injectWebSocket(server) };
 }
 
 /** 프론트의 `hc<AppType>`에서 사용한다. */

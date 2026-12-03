@@ -13,7 +13,9 @@ import { createSecretBox } from "../core/crypto/secretbox.ts";
 import { createCore, type Core } from "../core/index.ts";
 import { createInlineJobRunner } from "../jobs/queue.ts";
 import { DEFAULT_OAUTH_ENDPOINTS, type OAuthEndpoints } from "../accounts/oauth.ts";
+import type { DockerClient } from "../monitor/docker.ts";
 import type { PushSender } from "../notifications/service.ts";
+import type { TerminalClient } from "../terminal/client.ts";
 
 // gateway 통합 테스트 도구: 빈 DB + 코어 + 앱 + 쿠키를 기억하는 클라이언트.
 
@@ -132,6 +134,9 @@ export async function createHarness(
     searchEngine?: SearchEngine;
     /** 가짜 Hindsight (6단계 메모리) */
     memoryFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+    /** 7단계: 가짜 terminal 서비스 / Docker API */
+    terminalClient?: TerminalClient;
+    dockerClient?: DockerClient;
   } = {},
 ): Promise<Harness> {
   const url = process.env["TEST_DATABASE_URL"];
@@ -171,6 +176,8 @@ export async function createHarness(
     push: push.sender,
     ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
     ...(opts.searchEngine === undefined ? {} : { searchEngine: opts.searchEngine }),
+    ...(opts.terminalClient === undefined ? {} : { terminalClient: opts.terminalClient }),
+    ...(opts.dockerClient === undefined ? {} : { dockerClient: opts.dockerClient }),
     limiter: new LoginLimiter({
       freeFailures: 4,
       baseDelayMs: 60_000,

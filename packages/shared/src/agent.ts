@@ -165,6 +165,9 @@ export const mcpServerSchema = z.object({
   slug: z.string(),
   transport: z.enum(["http", "sse", "stdio"]),
   url: z.string().nullable(),
+  /** stdio 서버 (terminal 컨테이너에서 실행, ADR 038) */
+  command: z.string().nullable(),
+  args: z.array(z.string()),
   enabled: z.boolean(),
   status: z.enum(["unknown", "ok", "changed", "error", "pending"]),
   lastError: z.string().nullable(),

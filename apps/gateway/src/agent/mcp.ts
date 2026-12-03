@@ -1,6 +1,12 @@
 import { asc, eq, schema, sql, type Database } from "@desk/db";
 import { checkExternalUrl, headersSchema } from "@desk/llm";
-import { connectMcp, scrubMcpError, type McpConnection, type McpToolDef } from "@desk/llm/mcp";
+import {
+  connectMcp,
+  scrubMcpError,
+  type McpConnection,
+  type McpToolDef,
+  type McpTransport,
+} from "@desk/llm/mcp";
 import type { AgentToolRisk } from "@desk/module-sdk";
 import { AppError, ErrorCode, type McpServerInfo } from "@desk/shared";
 import { createHash } from "node:crypto";
@@ -23,14 +29,56 @@ const CALL_TIMEOUT_MS = 60_000;
 const CONNECT_TIMEOUT_MS = 15_000;
 export const MCP_RESULT_MAX_CHARS = 100_000;
 
-export const mcpServerInputSchema = z.object({
+const nameSlug = {
   name: z.string().trim().min(1).max(80),
   slug: z.string().regex(/^[a-z0-9_]{1,24}$/, "slug는 소문자/숫자/밑줄 1~24자"),
-  transport: z.enum(["http", "sse"]),
-  url: z.string().min(1).max(2048),
-  /** 헤더 이름 → 값. 값이 빈 문자열이면 기존 값을 유지한다 */
-  headers: z.record(z.string(), z.string()).default({}),
-});
+};
+
+/** stdio 서버 환경변수 이름. 동적 링커/런타임 주입 변수는 받지 않는다 (브리지도 다시 거른다) */
+export const STDIO_ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const BLOCKED_ENV = new Set(["LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "NODE_OPTIONS"]);
+
+export const mcpServerInputSchema = z.discriminatedUnion("transport", [
+  z.object({
+    ...nameSlug,
+    transport: z.enum(["http", "sse"]),
+    url: z.string().min(1).max(2048),
+    /** 헤더 이름 → 값. 값이 빈 문자열이면 기존 값을 유지한다 */
+    headers: z.record(z.string(), z.string()).default({}),
+  }),
+  // 7단계 (T7.13): terminal 컨테이너에서 실행하는 stdio 서버. 명령/인자는 여기 등록한 값만 실행된다
+  z.object({
+    ...nameSlug,
+    transport: z.literal("stdio"),
+    command: z
+      .string()
+      .trim()
+      .min(1)
+      .max(256)
+      // oxlint-disable-next-line no-control-regex
+      .refine((c) => !/[\u0000-\u001f]/.test(c), "명령에 제어 문자를 쓸 수 없습니다"),
+    args: z
+      .array(
+        z
+          .string()
+          .max(2000)
+          // oxlint-disable-next-line no-control-regex
+          .refine((a) => !/[\u0000\n\r]/.test(a), "인자에 줄바꿈을 쓸 수 없습니다"),
+      )
+      .max(32)
+      .default([]),
+    /** 환경변수 이름 → 값 (시크릿으로 암호화 저장). 값이 빈 문자열이면 기존 값을 유지한다 */
+    env: z
+      .record(
+        z
+          .string()
+          .regex(STDIO_ENV_NAME, "환경변수 이름 형식 오류")
+          .refine((n) => !BLOCKED_ENV.has(n.toUpperCase()), "쓸 수 없는 환경변수입니다"),
+        z.string().max(16_384),
+      )
+      .default({}),
+  }),
+]);
 export type McpServerInput = z.infer<typeof mcpServerInputSchema>;
 
 type Row = typeof schema.mcpServers.$inferSelect;
@@ -43,6 +91,11 @@ export function toolsHash(tools: McpToolDef[]): string {
 /** 도구별 정의 해시 (바뀐 도구만 끄기 위해) */
 function toolHash(t: McpToolDef): string {
   return createHash("sha256").update(stableStringify(t)).digest("hex");
+}
+
+/** 원격은 헤더, stdio는 환경변수. 값은 secrets에 둔다 */
+function secretValues(input: McpServerInput): Record<string, string> {
+  return input.transport === "stdio" ? input.env : input.headers;
 }
 
 export function mcpToolName(slug: string, tool: string): string | null {
@@ -70,6 +123,13 @@ export interface McpManager {
   tools: () => Promise<{ entries: AgentToolEntry[]; errors: string[] }>;
   health: () => Promise<{ status: "ok" | "degraded"; message?: string } | null>;
   closeAll: () => Promise<void>;
+  /**
+   * terminal 브리지가 묻는 stdio 서버 실행 정보 (내부 콜백 전용, ADR 038). 켜진 stdio 서버만.
+   * 환경변수 값(시크릿)이 들어 있으므로 terminal 내부 토큰을 확인한 요청에만 준다.
+   */
+  stdioSpec: (
+    id: string,
+  ) => Promise<{ command: string; args: string[]; env: Record<string, string> } | null>;
 }
 
 function info(r: Row): McpServerInfo {
@@ -80,6 +140,8 @@ function info(r: Row): McpServerInfo {
     slug: r.slug,
     transport: r.transport === "sse" ? "sse" : r.transport === "stdio" ? "stdio" : "http",
     url: r.url,
+    command: r.command,
+    args: r.args,
     enabled: r.enabled,
     status: st.success ? st.data : "unknown",
     lastError: r.lastError,
@@ -101,6 +163,8 @@ export function createMcpManager(deps: {
   logger: Logger;
   fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
   allowInternalHosts?: string[];
+  /** stdio 서버용 transport (terminal 브리지). terminal이 없으면 null */
+  stdioTransport?: ((serverId: string) => McpTransport) | null;
 }): McpManager {
   const { db, secrets, fetchFn } = deps;
   const pool = new Map<string, { conn: McpConnection; lastUsed: number; timer: NodeJS.Timeout }>();
@@ -112,6 +176,14 @@ export function createMcpManager(deps: {
   };
 
   const validate = (input: McpServerInput) => {
+    if (input.transport === "stdio") {
+      if (deps.stdioTransport == null)
+        throw new AppError(
+          ErrorCode.Unavailable,
+          "stdio MCP는 terminal 서비스가 있어야 합니다 (compose terminal)",
+        );
+      return;
+    }
     const u = checkExternalUrl(input.url, { allowInternal: deps.allowInternalHosts ?? [] });
     if (!u.ok) throw new AppError(ErrorCode.ValidationFailed, u.reason);
     const names = Object.keys(input.headers);
@@ -136,8 +208,19 @@ export function createMcpManager(deps: {
       hit.timer.refresh();
       return hit.conn;
     }
-    if (r.transport !== "http" && r.transport !== "sse")
-      throw new Error("stdio MCP 서버는 7단계(terminal 브리지)에서 지원합니다");
+    if (r.transport === "stdio") {
+      const make = deps.stdioTransport;
+      if (make == null) throw new Error("terminal 서비스가 없어 stdio MCP를 쓸 수 없습니다");
+      const conn = await connectMcp(
+        { transport: "custom", impl: make(r.id) },
+        { signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS) },
+      );
+      const timer = setTimeout(() => void close(r.id), IDLE_MS);
+      timer.unref();
+      pool.set(r.id, { conn, lastUsed: Date.now(), timer });
+      return conn;
+    }
+    if (r.transport !== "http" && r.transport !== "sse") throw new Error("알 수 없는 방식입니다");
     if (r.url === null) throw new Error("URL이 없습니다");
     const check = checkExternalUrl(r.url, { allowInternal: deps.allowInternalHosts ?? [] });
     if (!check.ok) throw new Error(check.reason);
@@ -232,15 +315,28 @@ export function createMcpManager(deps: {
         throw new AppError(ErrorCode.Conflict, "같은 slug의 서버가 있습니다");
       const [r] = await db
         .insert(schema.mcpServers)
-        .values({ name: input.name, slug: input.slug, transport: input.transport, url: input.url })
+        .values(
+          input.transport === "stdio"
+            ? {
+                name: input.name,
+                slug: input.slug,
+                transport: "stdio",
+                command: input.command,
+                args: input.args,
+              }
+            : { name: input.name, slug: input.slug, transport: input.transport, url: input.url },
+        )
         .returning();
       if (r === undefined) throw new Error("insert failed");
-      const names = await saveHeaders(r.id, input.headers, []);
+      const names = await saveHeaders(r.id, secretValues(input), []);
       await setStatus(r.id, { secretNames: names });
       await deps.audit.record({
         action: "agent.mcp.create",
         target: input.slug,
-        meta: { url: new URL(input.url).origin, headers: names },
+        meta:
+          input.transport === "stdio"
+            ? { transport: "stdio", command: input.command, args: input.args, env: names }
+            : { url: new URL(input.url).origin, headers: names },
       });
       return r.id;
     },
@@ -249,12 +345,19 @@ export function createMcpManager(deps: {
       validate(input);
       const r = await row(id);
       await close(id);
-      const names = await saveHeaders(id, input.headers, r.secretNames);
-      const urlChanged = r.url !== input.url || r.transport !== input.transport;
+      const names = await saveHeaders(id, secretValues(input), r.secretNames);
+      const urlChanged =
+        input.transport === "stdio"
+          ? r.transport !== "stdio" ||
+            r.command !== input.command ||
+            JSON.stringify(r.args) !== JSON.stringify(input.args)
+          : r.url !== input.url || r.transport !== input.transport;
       await setStatus(id, {
         name: input.name,
         transport: input.transport,
-        url: input.url,
+        ...(input.transport === "stdio"
+          ? { url: null, command: input.command, args: input.args }
+          : { url: input.url, command: null, args: [] }),
         secretNames: names,
         // 주소가 바뀌면 다른 서버일 수 있으므로 도구 고정을 처음부터 다시 한다
         ...(urlChanged
@@ -389,6 +492,18 @@ export function createMcpManager(deps: {
 
     closeAll: async () => {
       for (const id of Array.from(pool.keys())) await close(id);
+    },
+
+    stdioSpec: async (id) => {
+      const r = await db.query.mcpServers.findFirst({ where: eq(schema.mcpServers.id, id) });
+      if (r === undefined || !r.enabled || r.transport !== "stdio" || r.command === null)
+        return null;
+      const env: Record<string, string> = {};
+      for (const n of r.secretNames) {
+        const v = await secrets.get(`${SECRET_PREFIX}${r.id}:${n}`);
+        if (v !== null) env[n] = v;
+      }
+      return { command: r.command, args: r.args, env };
     },
   };
 }
