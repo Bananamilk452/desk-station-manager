@@ -69,6 +69,14 @@ jobs:
           load: true
           cache-from: type=gha,scope=samba
           cache-to: type=gha,mode=max,scope=samba
+      - name: Build radicale image
+        uses: docker/build-push-action@v7
+        with:
+          context: services/radicale
+          tags: desk-station-radicale:local
+          load: true
+          cache-from: type=gha,scope=radicale
+          cache-to: type=gha,mode=max,scope=radicale
       - name: Start stack
         working-directory: infra
         env:

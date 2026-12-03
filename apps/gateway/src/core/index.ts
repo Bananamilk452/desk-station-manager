@@ -1,4 +1,11 @@
 import type { Database } from "@desk/db";
+import type { OAuthEndpoints } from "../accounts/oauth.ts";
+import { createAccountService, type AccountService } from "../accounts/service.ts";
+import {
+  createDavPasswordService,
+  DAV_USERNAME,
+  type DavPasswordService,
+} from "../dav/passwords.ts";
 import type { ServerModule } from "@desk/module-sdk/server";
 import { LoginLimiter } from "../auth/rate-limit.ts";
 import { createSessionService, type SessionService } from "../auth/sessions.ts";
@@ -30,6 +37,8 @@ import {
 import { createSettingsService, type SettingsService } from "./settings.ts";
 import { z } from "zod";
 
+export const ACCOUNTS_CHECK_JOB = "accounts.check";
+
 export interface CoreConfig {
   /** 환경변수 PUBLIC_ORIGIN (마법사에서 저장한 값이 우선) */
   envPublicOrigin: string | null;
@@ -44,6 +53,10 @@ export interface CoreConfig {
   presetSetupToken?: string | undefined;
   masterKey: { source: MasterKeySource; path: string | null };
   pushSubject?: string | undefined;
+  /** OAuth/외부 API 주소 (테스트에서 목 서버로 바꾼다) */
+  oauthEndpoints: OAuthEndpoints;
+  /** 내부 Radicale 주소 (`http://radicale:5232`). 없으면 DAV 비활성 */
+  radicaleUrl: string | null;
   /** 테스트에서 소켓이 없을 때 쓸 IP */
   fallbackIp?: string;
 }
@@ -66,6 +79,8 @@ export interface Core {
   webauthn: WebAuthnAdapter;
   setupToken: SetupTokenManager;
   jobs: JobRunner;
+  accounts: AccountService;
+  davPasswords: DavPasswordService;
   /** 현재 적용 중인 IP allowlist */
   allowlist: () => IpAllowlist;
   /** 실효 공개 주소 (owner 설정 → 환경변수) */
@@ -82,6 +97,8 @@ export interface CreateCoreOptions {
   webauthn?: WebAuthnAdapter;
   push?: PushSender;
   limiter?: LoginLimiter;
+  /** 외부 HTTP 호출 (테스트용) */
+  fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
 export async function createCore(opts: CreateCoreOptions): Promise<Core> {
@@ -118,6 +135,20 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     await notifications.deliver(parsed.id, parsed.channel);
   });
 
+  const accounts = createAccountService({
+    db,
+    secrets,
+    logger: logger.child({ svc: "accounts" }),
+    notifications,
+    bus,
+    endpoints: config.oauthEndpoints,
+    publicOrigin,
+    ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+  });
+  await opts.jobs.register(ACCOUNTS_CHECK_JOB, () => accounts.checkAll());
+  // 6시간마다 리프레시 토큰이 살아 있는지 확인한다 (T3.5)
+  await opts.jobs.schedule(ACCOUNTS_CHECK_JOB, "17 */6 * * *");
+
   const modules = loadModules({
     builtin: CORE_MODULES,
     modules: opts.modules,
@@ -129,6 +160,16 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     bus,
     jobs: opts.jobs,
     paths: { data: config.dataDir, cache: config.cacheDir },
+    accounts: accounts.moduleApi(),
+    localDav:
+      config.radicaleUrl === null
+        ? null
+        : {
+            homeUrl: `${config.radicaleUrl.replace(/\/$/, "")}/${DAV_USERNAME}/`,
+            headers: { "X-Remote-User": DAV_USERNAME },
+          },
+    publicOrigin,
+    timezone: async () => (await owner.get())?.timezone ?? "UTC",
   });
 
   // IP allowlist: 환경변수 > 설정 값 > 기본(사설망)
@@ -174,6 +215,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
       presetToken: config.presetSetupToken,
     }),
     jobs: opts.jobs,
+    accounts,
+    davPasswords: createDavPasswordService(db, keys.sessionKey),
     allowlist: () => allowlist,
     publicOrigin,
   };

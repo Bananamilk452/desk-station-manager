@@ -6,6 +6,8 @@ import type { Core } from "./core/index.ts";
 import { scrubString } from "./core/redact.ts";
 import { ipAllowlist, originCheck, requestContext, setupAndAuth } from "./http/middleware.ts";
 import type { Logger } from "./logger.ts";
+import { davRoutes } from "./dav/proxy.ts";
+import { accountRoutes, davApiRoutes } from "./routes/accounts.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
 import { settingsRoutes } from "./routes/settings.ts";
@@ -53,7 +55,9 @@ function apiRoutes(deps: AppDeps, core: Core) {
       .route("/settings", settingsRoutes(core))
       .route("/notifications", notificationRoutes(core))
       .route("/modules", moduleRoutes(core))
-      .route("/audit", auditRoutes(core)),
+      .route("/audit", auditRoutes(core))
+      .route("/accounts", accountRoutes(core))
+      .route("/dav", davApiRoutes(core)),
   );
 }
 
@@ -76,6 +80,33 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     });
   } else {
     app.use("*", ipAllowlist(core));
+    // 폰 동기화용 DAV (T3.11). 웹 세션이 아니라 앱 비밀번호로 인증한다.
+    app.route(
+      "/",
+      davRoutes({
+        radicaleUrl: core.config.radicaleUrl,
+        passwords: core.davPasswords,
+        logger: core.logger.child({ svc: "dav" }),
+        onAuthFailure: (ip, count) => {
+          if (count !== 10) return;
+          void core.notifications
+            .notify({
+              category: "security.login_failed",
+              title: "DAV 로그인 실패가 이어지고 있습니다",
+              body: `${ip ?? "알 수 없는 IP"}에서 앱 비밀번호 실패 ${count}회`,
+              severity: "warning",
+              tag: "security.dav_failed",
+              link: "/app/settings?tab=dav",
+            })
+            .catch(() => undefined);
+          void core.audit.record({
+            action: "dav.auth_failed",
+            success: false,
+            meta: { ip, count },
+          });
+        },
+      }),
+    );
     app.use("/api/*", originCheck(core));
     app.use("/api/*", setupAndAuth(core));
     app.route("/", apiRoutes(deps, core));

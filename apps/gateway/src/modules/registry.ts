@@ -7,6 +7,8 @@ import {
 import {
   REAUTH_HEADER,
   type AgentToolDef,
+  type LocalDav,
+  type ModuleAccounts,
   type ModuleContext,
   type ModuleFetch,
   type ModuleKv,
@@ -54,6 +56,10 @@ export interface LoadModulesDeps {
   bus: NotificationBus;
   jobs: JobRunner;
   paths: { data: string; cache: string };
+  accounts: ModuleAccounts;
+  localDav: LocalDav | null;
+  publicOrigin: () => Promise<string | null>;
+  timezone: () => Promise<string>;
 }
 
 const KV_KEY_PATTERN = /^[A-Za-z0-9_.:/-]{1,200}$/;
@@ -108,8 +114,13 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       kv: moduleKv(deps.db, manifest.id),
       jobs: {
         register: (name, handler) => deps.jobs.register(queueName(name), handler),
-        enqueue: (name, data) => deps.jobs.enqueue(queueName(name), data),
+        enqueue: (name, data, opts) => deps.jobs.enqueue(queueName(name), data, opts),
+        schedule: (name, cron, data) => deps.jobs.schedule(queueName(name), cron, data),
       },
+      accounts: deps.accounts,
+      localDav: deps.localDav,
+      publicOrigin: deps.publicOrigin,
+      timezone: deps.timezone,
       publish: (type, data) => {
         if (!MODULE_EVENT_TYPE.test(type)) throw new Error(`이벤트 이름 형식 오류: ${type}`);
         deps.bus.broadcast({ event: "module", data: { moduleId: manifest.id, type, data } });

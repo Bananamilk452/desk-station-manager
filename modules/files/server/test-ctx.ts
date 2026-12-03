@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { REAUTH_HEADER, type ModuleContext } from "@desk/module-sdk/server";
+import { AccountAuthError, REAUTH_HEADER, type ModuleContext } from "@desk/module-sdk/server";
 
 // 테스트 전용 ModuleContext: DB 없이 메모리 kv, 이벤트 기록, 임시 데이터 디렉터리.
 
@@ -14,7 +14,10 @@ export interface FakeCtx extends ModuleContext {
   cleanup: () => Promise<void>;
 }
 
-export async function createFakeCtx(moduleId = "files"): Promise<FakeCtx> {
+export async function createFakeCtx(
+  moduleId = "files",
+  overrides: Partial<ModuleContext> = {},
+): Promise<FakeCtx> {
   const base = await mkdtemp(path.join(tmpdir(), "desk-mod-"));
   const data = path.join(base, "data");
   const cache = path.join(base, "cache");
@@ -59,12 +62,29 @@ export async function createFakeCtx(moduleId = "files"): Promise<FakeCtx> {
         ctx.jobsSent.push({ name, data: d });
         return Promise.resolve();
       },
+      schedule: () => Promise.resolve(),
     },
     publish: (type, d) => {
       ctx.events.push({ type, data: d });
     },
     isReauthed: (req) => req.headers.get(REAUTH_HEADER) === "1",
+    accounts: {
+      list: () => Promise.resolve([]),
+      get: () => Promise.resolve(null),
+      getAccessToken: (id) => Promise.reject(new AccountAuthError(id, "no account")),
+      getCredentials: () => Promise.resolve(null),
+      reportAuthFailure: () => Promise.resolve(),
+      endpoints: () => ({
+        googleApi: "https://www.googleapis.com",
+        googlePeopleApi: "https://people.googleapis.com",
+        microsoftGraph: "https://graph.microsoft.com",
+      }),
+    },
+    localDav: null,
+    publicOrigin: () => Promise.resolve(null),
+    timezone: () => Promise.resolve("Asia/Seoul"),
     cleanup: () => rm(base, { recursive: true, force: true, maxRetries: 3 }),
+    ...overrides,
   };
   return ctx;
 }
