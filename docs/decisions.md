@@ -18,6 +18,7 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 - **Q2**: Outlook 캘린더를 쓰므로 **T3.20(Microsoft Graph 캘린더)을 3단계 PR에 넣어 구현했다** (ADR 022).
   회사 계정을 쓰지 않으므로 Microsoft 테넌트는 `consumers`를 권장한다.
 - **Q3**: 4단계 T4.16(방식 A)을 기본으로 구현한다. API/SMTP로 보낼 때 별칭 SMTP 라우팅과 보낸편지함 저장(R9)은 **테스트 계정으로 실제 확인**하고, 안 되면 다시 묻는다. 방식 B/C(T4.17~T4.19)는 대비책으로 둔다.
+  → 4단계에서 Gmail API 문서(`sendAs.smtpMsa`)와 목 Gmail E2E로 확인했다 (ADR 025). 사용자의 테스트 Gmail로 하는 최종 확인은 `docs/mail.md` 절차로 남겼다.
 - **Q4**: R8(mbsync vs ImapFlow) 결정에서 양방향 플래그 동기화가 필수 조건이다. T4.11은 원본 서버 반영을 기본 동작으로 한다 (삭제는 확인 단계, SPEC 10절 8항).
 
 ## 결정됨
@@ -42,3 +43,6 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 | 2026-12-03 | Outlook 캘린더는 Graph calendarView delta로 회차 단위 동기화한다.               | ADR 022 |
 | 2026-12-03 | Mailgun 별칭은 Gmail 별칭 경유(방식 A)로 보낸다.                                | Q3      |
 | 2026-12-03 | 메일 상태 변경은 원본 서버에 반드시 양방향으로 반영한다.                        | Q4      |
+| 2026-12-03 | 메일 동기화는 mbsync 대신 ImapFlow로 직접 구현한다. 모듈 SDK v4(`ctx.db`).      | ADR 023 |
+| 2026-12-03 | HTML 메일은 서버 DOMPurify로 정화하고 원격 이미지는 서명 프록시로만 연다.       | ADR 024 |
+| 2026-12-03 | 발송은 MailSender 뒤에서, Gmail 별칭은 Gmail API `messages.send`(방식 A).       | ADR 025 |

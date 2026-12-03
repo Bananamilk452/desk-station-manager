@@ -31,8 +31,8 @@
 | R5 ✅ | 창 관리자 참고 구현(daedalOS, Puter) 라이선스 (ADR 009) | 7.15 | 1단계 |
 | R6 ✅ | Gmail/Outlook/Google Calendar OAuth scope, 개인용 앱 등록 절차, "테스트" 상태 리프레시 토큰 만료 정책 (ADR 018) | 7.3 | 3단계 |
 | R7 🔍 | KDE Connect 연락처 플러그인 접근 방법 (연락처 가져오기 경로 1). 3단계에서 8단계로 미룸 (ADR 021) | 7.5, 7.13 | 3단계(해당 경로는 8단계로 미뤄도 됨) |
-| R8 🔍 | mbsync 양방향 플래그 동기화 vs ImapFlow 직접 구현 | 7.6 | 4단계 |
-| R9 🔍 | Gmail API/SMTP로 별칭(Mailgun SMTP 연결) 발송 시 실제 라우팅과 보낸편지함 저장 여부, `sendAs.list` scope | 7.6 | 4단계 |
+| R8 ✅ | mbsync 양방향 플래그 동기화 vs ImapFlow 직접 구현 → ImapFlow (ADR 023) | 7.6 | 4단계 |
+| R9 ✅ | Gmail API/SMTP로 별칭(Mailgun SMTP 연결) 발송 시 실제 라우팅과 보낸편지함 저장 여부, `sendAs.list` scope (ADR 025: 문서 + 목 E2E 확인, 실계정 최종 확인 절차는 `docs/mail.md`) | 7.6 | 4단계 |
 | R10 🔍 | Meilisearch 한국어 토크나이저 지원 범위, 공식 이미지 포함 여부 | 7.7 | 5단계 |
 | R11 🔍 | `chrono-node` 한국어 지원 범위와 자체 파서 보완 방안 | 7.8 | 5단계 |
 | R12 🔍 | AI SDK 현재 provider 목록, 커뮤니티 provider 패키지명, usage/미들웨어 API | 7.9 | 6단계 |
@@ -269,32 +269,32 @@
 **선행**: Q3, Q4, R8, R9
 
 ### (a) 계정 1개 읽기 전용
-- [ ] T4.1 🔍 ADR: mbsync(Maildir) vs ImapFlow(IDLE, DB 저장) 결정 (R8)
-- [ ] T4.2 `mail_*` 테이블 (계정/폴더/메시지 메타), 모든 행에 `account_id`
-- [ ] T4.3 동기화 작업 구현 (결정된 방식), mail 볼륨
-- [ ] T4.4 `mailparser` 파싱, 첨부 저장
-- [ ] T4.5 🔒 HTML 정화 (DOMPurify) + 원격 이미지 기본 차단 + sandboxed iframe 렌더링 (테스트)
-- [ ] T4.6 메일 UI: 폴더 목록, 메시지 목록(가상화), 읽기 화면, 원격 이미지 허용 토글
+- [x] T4.1 🔍 ADR: mbsync(Maildir) vs ImapFlow(IDLE, DB 저장) 결정 (R8) → ImapFlow, ADR 023
+- [x] T4.2 `mail_*` 테이블 (계정/폴더/메시지 메타), 모든 행에 `account_id`
+- [x] T4.3 동기화 작업 구현 (결정된 방식), mail 볼륨 (모듈 SDK v4 `ctx.db`, IDLE + 5분 cron)
+- [x] T4.4 `mailparser` 파싱, 첨부 저장
+- [x] T4.5 🔒 HTML 정화 (DOMPurify) + 원격 이미지 기본 차단 + sandboxed iframe 렌더링 (테스트)
+- [x] T4.6 메일 UI: 폴더 목록, 메시지 목록(가상화), 읽기 화면, 원격 이미지 허용 토글
 
 ### (b) OAuth2
-- [ ] T4.7 🔒 XOAUTH2 인증 (accounts의 `getAccessToken`), 앱 비밀번호 인증
+- [x] T4.7 🔒 XOAUTH2 인증 (accounts의 `getAccessToken`), 앱 비밀번호 인증
 
 ### (c) 발송, 상태 변경, 다계정
-- [ ] T4.8 `MailSender` 인터페이스, 발송 결과/오류를 감사 로그와 알림에 기록
-- [ ] T4.9 Tiptap 작성 에디터, 초안 자동 저장
-- [ ] T4.10 답장/전달/첨부 (files에서 드래그 포함), 연락처 자동완성
-- [ ] T4.11 상태 변경(읽음/별표/이동/삭제) 원본 서버 반영 (Q4)
-- [ ] T4.12 다계정, 통합 받은편지함과 계정별 보기
-- [ ] T4.13 `mail.new` 알림
-- [ ] T4.14 🔒 외부 식별자(메일 ID, 폴더명) 정규화/검증
+- [x] T4.8 `MailSender` 인터페이스, 발송 결과/오류를 감사 로그와 알림에 기록
+- [x] T4.9 Tiptap 작성 에디터, 초안 자동 저장
+- [x] T4.10 답장/전달/첨부 (files에서 드래그 포함), 연락처 자동완성
+- [x] T4.11 상태 변경(읽음/별표/이동/삭제) 원본 서버 반영 (Q4)
+- [x] T4.12 다계정, 통합 받은편지함과 계정별 보기
+- [x] T4.13 `mail.new` 알림
+- [x] T4.14 🔒 외부 식별자(메일 ID, 폴더명) 정규화/검증
 
 ### (d) 별칭/Mailgun Identity
-- [ ] T4.15 `SendIdentity` 모델과 관리 UI (주소, 표시 이름, 서명, 수신 계정, `sendVia`)
-- [ ] T4.16 🔍 방식 A: Gmail 별칭 경유 발송, `sendAs.list` 조회 (R9 실제 테스트, 테스트 계정 사용)
-- [ ] T4.17 방식 B: SMTP(Mailgun) 직접 발송
-- [ ] T4.18 방식 C: Mailgun API 발송
-- [ ] T4.19 B/C 발송 후 IMAP APPEND로 보낸편지함 사본 저장 (옵션: BCC)
-- [ ] T4.20 From 드롭다운 (전 계정 Identity), 답장 시 수신 주소와 일치하는 Identity 자동 선택
+- [x] T4.15 `SendIdentity` 모델과 관리 UI (주소, 표시 이름, 서명, 수신 계정, `sendVia`)
+- [x] T4.16 🔍 방식 A: Gmail 별칭 경유 발송, `sendAs.list` 조회 (R9: 목 Gmail로 검증, 테스트 계정 최종 확인은 `docs/mail.md` 절차, ADR 025)
+- [x] T4.17 방식 B: SMTP(Mailgun) 직접 발송
+- [x] T4.18 방식 C: Mailgun API 발송
+- [x] T4.19 B/C 발송 후 IMAP APPEND로 보낸편지함 사본 저장 (옵션: BCC)
+- [x] T4.20 From 드롭다운 (전 계정 Identity), 답장 시 수신 주소와 일치하는 Identity 자동 선택
 
 ---
 

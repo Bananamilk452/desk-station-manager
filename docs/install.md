@@ -46,4 +46,4 @@ docker compose logs gateway | grep "설정 토큰"   # 설치 마법사 토큰
 
 ## 백업
 
-`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본)를 백업한다. `cache`, `samba-auth`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).
+`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본), `mail-data`(메일 원문 복제본, 메타는 `pg-data`)를 백업한다. `cache`, `samba-auth`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).
