@@ -63,6 +63,8 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      # 7단계: node-pty(services/terminal)는 Linux에서 node-gyp로 빌드한다. pnpm 내장 node-gyp의 헤더 내려받기가 실패해 설치된 Node 헤더를 쓴다
+      - run: echo "npm_config_nodedir=$(dirname "$(dirname "$(which node)")")" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm lint
@@ -124,6 +126,17 @@ jobs:
           tags: desk-station-docrunner:local
           load: true
           cache-from: type=gha,scope=docrunner
+      # 7단계: 터미널 (ADR 038). 빌드 컨텍스트는 레포 루트
+      - name: Build terminal image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/terminal/Dockerfile
+          target: runtime
+          tags: desk-station-terminal:local
+          load: true
+          cache-from: type=gha,scope=terminal
+          cache-to: type=gha,mode=max,scope=terminal
       - name: Start stack
         working-directory: infra
         env:
@@ -135,6 +148,7 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      - run: echo "npm_config_nodedir=$(dirname "$(dirname "$(which node)")")" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - name: E2E smoke
