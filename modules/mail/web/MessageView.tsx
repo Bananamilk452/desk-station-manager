@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ComposeMode, Folder, MessageDetail } from "../shared/types.ts";
-import { errorMessage, formatSize, longDate, mailApi, srcdocOf } from "./api.ts";
+import { errorMessage, folderLabel, formatSize, longDate, mailApi, srcdocOf } from "./api.ts";
 
 // 읽기 화면 (T4.6): 정화한 본문을 sandboxed iframe(스크립트 불가)으로 보여 주고, 원격 이미지는 토글로만 연다 (ADR 024).
 
@@ -132,7 +132,7 @@ export function MessageView({
               .filter((f) => f.id !== m.folderId)
               .map((f) => (
                 <DropdownMenuItem key={f.id} onSelect={() => act("move", f.id)}>
-                  {f.name}
+                  {folderLabel(f)}
                 </DropdownMenuItem>
               ))}
           </DropdownMenuContent>

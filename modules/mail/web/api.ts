@@ -138,6 +138,20 @@ export const mailApi = {
     }).catch(() => ({ items: [] })),
 };
 
+/** 특수 폴더는 서버 이름(Sent, [Gmail]/Trash…) 대신 한국어 이름으로 보여 준다 */
+const FOLDER_LABEL: Record<string, string> = {
+  inbox: "받은편지함",
+  sent: "보낸편지함",
+  drafts: "임시보관함",
+  trash: "휴지통",
+  junk: "스팸",
+  archive: "보관함",
+};
+
+export function folderLabel(f: { specialUse: string | null; name: string }): string {
+  return FOLDER_LABEL[f.specialUse ?? ""] ?? f.name;
+}
+
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "알 수 없는 오류";
 }

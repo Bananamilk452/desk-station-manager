@@ -30,7 +30,14 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ComposeMode, Draft, Folder, MailAccount, MessageSummary } from "../shared/types.ts";
-import { errorMessage, mailApi, senderName, shortDate, type ListQuery } from "./api.ts";
+import {
+  errorMessage,
+  folderLabel,
+  mailApi,
+  senderName,
+  shortDate,
+  type ListQuery,
+} from "./api.ts";
 import { Composer } from "./Composer.tsx";
 import { IdentitiesDialog } from "./IdentitiesDialog.tsx";
 import { MessageView } from "./MessageView.tsx";
@@ -131,7 +138,10 @@ function Mail({ params, windowId }: AppProps) {
   useEffect(() => {
     const title =
       view.type === "folder"
-        ? (allFolders.find((f) => f.id === view.folderId)?.name ?? "메일")
+        ? (() => {
+            const f = allFolders.find((x) => x.id === view.folderId);
+            return f === undefined ? "메일" : folderLabel(f);
+          })()
         : view.type === "account"
           ? (accounts.data?.accounts.find((a) => a.id === view.accountId)?.label ?? "메일")
           : "통합 받은편지함";
@@ -421,7 +431,7 @@ function AccountTree({
           indent
           active={view.type === "folder" && view.folderId === f.id}
           icon={FOLDER_ICON[f.specialUse ?? ""] ?? <FolderIcon className="size-4" />}
-          label={f.name}
+          label={folderLabel(f)}
           count={f.specialUse === "sent" || f.specialUse === "trash" ? undefined : f.unread}
           onClick={() => onSelectFolder(f)}
         />
