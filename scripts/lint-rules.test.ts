@@ -19,8 +19,10 @@ const files: Record<string, string> = {
   // ADR 034: v2 이름의 커뮤니티 provider와 AI SDK 본체도 packages/llm(@desk/llm 재노출)으로만
   "modules/agent/server/bad-community-v2.ts":
     'import { createOllama } from "ollama-ai-provider-v2";\nexport const o = createOllama;\n',
-  "apps/gateway/src/bad-ai-core.ts": 'import { streamText } from "ai";\nexport const s = streamText;\n',
-  "packages/llm/src/ok-ai-core.ts": 'import { streamText } from "ai";\nexport const s = streamText;\n',
+  "apps/gateway/src/bad-ai-core.ts":
+    'import { streamText } from "ai";\nexport const s = streamText;\n',
+  "packages/llm/src/ok-ai-core.ts":
+    'import { streamText } from "ai";\nexport const s = streamText;\n',
   "apps/web/src/ok-react.ts":
     'import { useChat } from "@ai-sdk/react";\nexport const u = useChat;\n',
   // 모듈 SDK v4 (ADR 023): 모듈은 자기 테이블만
