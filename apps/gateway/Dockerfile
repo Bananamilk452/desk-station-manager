@@ -24,7 +24,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm fetch
 # 개발용 (compose.dev.yaml): 전체 의존성 + 소스, 소스 변경은 compose watch로 동기화
 FROM fetch AS dev
 COPY . .
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --offline --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --prefer-offline --frozen-lockfile
 ENV NODE_ENV=development
 EXPOSE 8080 5173
 CMD ["pnpm", "--filter", "@desk/gateway", "dev"]
@@ -36,7 +36,7 @@ RUN pnpm --filter @desk/web build
 FROM fetch AS prod-deps
 COPY . .
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --offline --frozen-lockfile --prod --filter "@desk/gateway..."
+    pnpm install --prefer-offline --frozen-lockfile --prod --filter "@desk/gateway..."
 
 FROM base AS runtime
 # 영상 썸네일용 ffmpeg (T2.9). 이미지를 줄이려면 --build-arg WITH_FFMPEG=false (영상 썸네일만 빠진다)
