@@ -1,4 +1,5 @@
 import type { ModuleDatabase } from "@desk/db/module-db";
+import type { IndexSource } from "@desk/search";
 import type {
   AccountCredentials,
   AccountInfo,
@@ -156,6 +157,9 @@ export interface ModuleContext {
    * (modules/**에서 `@desk/db`, `@desk/db/schema` import는 lint가 막는다).
    */
   db: ModuleDatabase;
+  // ── API v5 (ADR 027) ──
+  /** 검색 인덱스 변경 알림 */
+  search: ModuleSearch;
 }
 
 export interface SearchResult {
@@ -164,12 +168,52 @@ export interface SearchResult {
   snippet?: string;
   link: string;
   score?: number;
+  /** 미리보기 패널에 보여줄 값 (API v5) */
+  meta?: Record<string, unknown>;
+}
+
+/** 커넥터가 만드는 검색 문서 (API v5, ADR 027). `id`/`source`는 gateway가 붙인다 */
+export interface IndexDocInput {
+  externalId: string;
+  /** 앱 딥링크 (`/app/<appId>?...`) */
+  uri: string;
+  title: string;
+  body: string;
+  /** ISO 8601 */
+  updatedAt: string;
+  meta?: Record<string, unknown>;
+}
+
+/**
+ * 검색 인덱스 커넥터 (API v5, ADR 027). 모듈은 변경을 `ctx.search.changed`로 알리고, gateway 인덱서(작업 큐)가
+ * `load`로 문서를 만들어 Meilisearch에 넣는다. `scan`은 전체 재인덱싱과 정리(지워진 문서 찾기)에 쓴다.
+ */
+export interface SearchConnectorDef {
+  source: IndexSource;
+  /** 모든 externalId를 배치로 돌려준다 */
+  scan: () => AsyncIterable<string[]>;
+  /** 문서를 만든다. 없어진 ID는 결과에서 빼면 인덱스에서 지운다 */
+  load: (externalIds: string[]) => Promise<IndexDocInput[]>;
 }
 
 export interface SearchSourceDef {
+  /** 통합 검색 결과의 소스 이름 (SSE `source`) */
   id: string;
   name: string;
-  search: (query: string, opts: { limit: number; signal: AbortSignal }) => Promise<SearchResult[]>;
+  /** 검색 인덱스 커넥터 (API v5). 있으면 인덱스에서 찾는다 */
+  connector?: SearchConnectorDef;
+  /** 모듈이 직접 찾는다. 커넥터가 없거나 검색 엔진을 쓸 수 없을 때 쓴다 */
+  search?: (query: string, opts: { limit: number; signal: AbortSignal }) => Promise<SearchResult[]>;
+}
+
+/** 검색 인덱스에 변경을 알린다 (API v5). 실제 색인은 작업 큐에서 하므로 바로 돌아온다 */
+export interface ModuleSearch {
+  /** 이 문서들이 생기거나 바뀌거나 없어졌다 */
+  changed: (source: IndexSource, externalIds: string[]) => Promise<void>;
+  /** externalId가 이 접두사로 시작하는 문서를 모두 지운다 (폴더 삭제 등) */
+  removePrefix: (source: IndexSource, prefix: string) => Promise<void>;
+  /** 소스 전체를 다시 훑어 바뀐 것만 반영한다 (scan + load + 해시 비교) */
+  resync: (source: IndexSource) => Promise<void>;
 }
 
 export interface AgentToolDef<I extends z.ZodType = z.ZodType> {

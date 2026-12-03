@@ -12,6 +12,7 @@ import {
   type ModuleContext,
   type ModuleFetch,
   type ModuleKv,
+  type ModuleSearch,
   type SearchSourceDef,
   type ServerModule,
 } from "@desk/module-sdk/server";
@@ -60,6 +61,7 @@ export interface LoadModulesDeps {
   localDav: LocalDav | null;
   publicOrigin: () => Promise<string | null>;
   timezone: () => Promise<string>;
+  search: ModuleSearch;
 }
 
 const KV_KEY_PATTERN = /^[A-Za-z0-9_.:/-]{1,200}$/;
@@ -124,6 +126,7 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       publicOrigin: deps.publicOrigin,
       timezone: deps.timezone,
       db: modDb,
+      search: deps.search,
       publish: (type, data) => {
         if (!MODULE_EVENT_TYPE.test(type)) throw new Error(`이벤트 이름 형식 오류: ${type}`);
         deps.bus.broadcast({ event: "module", data: { moduleId: manifest.id, type, data } });
@@ -177,8 +180,14 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       });
     }
     const fetch = server?.routes?.(ctx) ?? null;
-    for (const s of server?.searchSources?.(ctx) ?? [])
+    for (const s of server?.searchSources?.(ctx) ?? []) {
+      if (!/^[a-z][a-z0-9-]{1,31}$/.test(s.id)) throw new Error(`검색 소스 id 형식 오류: ${s.id}`);
+      if (sources.some((x) => x.id === s.id)) throw new Error(`검색 소스 id 중복: ${s.id}`);
+      const src = s.connector?.source;
+      if (src !== undefined && sources.some((x) => x.connector?.source === src))
+        throw new Error(`검색 커넥터 중복: ${src}`);
       sources.push({ ...s, moduleId: manifest.id });
+    }
     for (const t of server?.agentTools?.(ctx) ?? []) tools.push({ ...t, moduleId: manifest.id });
     loaded.set(manifest.id, { manifest, server, ctx, fetch, builtin });
   };

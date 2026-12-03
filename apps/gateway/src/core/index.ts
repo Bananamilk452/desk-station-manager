@@ -36,6 +36,10 @@ import {
 } from "./secrets.ts";
 import { createSettingsService, type SettingsService } from "./settings.ts";
 import { z } from "zod";
+import type { SearchEngine } from "@desk/search";
+import { MeiliEngine } from "@desk/search/meili";
+import { ensureMeiliKey, MEILI_KEY_NAME } from "../search/key.ts";
+import { createSearchService, type SearchService } from "../search/service.ts";
 
 export const ACCOUNTS_CHECK_JOB = "accounts.check";
 
@@ -59,6 +63,16 @@ export interface CoreConfig {
   radicaleUrl: string | null;
   /** 테스트에서 소켓이 없을 때 쓸 IP */
   fallbackIp?: string;
+  /** 검색 엔진 (5단계, ADR 027). url이 없으면 인덱스 없이 모듈의 직접 검색만 쓴다 */
+  search?: {
+    meiliUrl: string | null;
+    /** 환경변수 MEILI_MASTER_KEY (있으면 자동 생성 키 대신) */
+    masterKey: string | null;
+    /** Meilisearch 컨테이너와 공유하는 키 파일 */
+    keyFile: string | null;
+    /** 인덱스 이름 접두사 (테스트 격리) */
+    indexPrefix?: string;
+  };
 }
 
 export interface Core {
@@ -81,6 +95,7 @@ export interface Core {
   jobs: JobRunner;
   accounts: AccountService;
   davPasswords: DavPasswordService;
+  search: SearchService;
   /** 현재 적용 중인 IP allowlist */
   allowlist: () => IpAllowlist;
   /** 실효 공개 주소 (owner 설정 → 환경변수) */
@@ -99,6 +114,8 @@ export interface CreateCoreOptions {
   limiter?: LoginLimiter;
   /** 외부 HTTP 호출 (테스트용) */
   fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** 테스트: 검색 엔진을 바꿔 끼운다 (config.search보다 우선) */
+  searchEngine?: SearchEngine;
 }
 
 export async function createCore(opts: CreateCoreOptions): Promise<Core> {
@@ -149,6 +166,31 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   // 6시간마다 리프레시 토큰이 살아 있는지 확인한다 (T3.5)
   await opts.jobs.schedule(ACCOUNTS_CHECK_JOB, "17 */6 * * *");
 
+  let engine: SearchEngine | null = opts.searchEngine ?? null;
+  const meiliUrl = config.search?.meiliUrl ?? null;
+  if (engine === null && meiliUrl !== null) {
+    const { key, created } = await ensureMeiliKey(secrets, {
+      override: config.search?.masterKey ?? null,
+      keyFile: config.search?.keyFile ?? null,
+    });
+    if (created) logger.info({ created: [MEILI_KEY_NAME] }, "generated search engine key");
+    engine = new MeiliEngine({
+      url: meiliUrl,
+      apiKey: key,
+      ...(config.search?.indexPrefix === undefined ? {} : { prefix: config.search.indexPrefix }),
+    });
+  }
+  // 모듈이 로드되기 전에 만든다 (ctx.search). 소스 목록은 모듈 로드 뒤에 읽는다.
+  let registry: ModuleRegistry | null = null;
+  const search = createSearchService({
+    db,
+    logger: logger.child({ svc: "search" }),
+    jobs: opts.jobs,
+    bus,
+    engine,
+    sources: () => registry?.searchSources() ?? [],
+  });
+
   const modules = loadModules({
     builtin: CORE_MODULES,
     modules: opts.modules,
@@ -170,7 +212,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
           },
     publicOrigin,
     timezone: async () => (await owner.get())?.timezone ?? "UTC",
+    search: search.moduleApi(),
   });
+  registry = modules;
 
   // IP allowlist: 환경변수 > 설정 값 > 기본(사설망)
   let allowlist = createAllowlist(config.ipAllowlistOverride ?? DEFAULT_ALLOWLIST);
@@ -217,9 +261,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     jobs: opts.jobs,
     accounts,
     davPasswords: createDavPasswordService(db, keys.sessionKey),
+    search,
     allowlist: () => allowlist,
     publicOrigin,
   };
   await modules.init();
+  await search.start();
   return core;
 }

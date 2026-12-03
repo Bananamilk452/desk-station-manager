@@ -1,6 +1,7 @@
 // `docker compose exec gateway pnpm cli <command>` 진입점.
 import { createDb } from "@desk/db";
 import { loadEnv } from "../env.ts";
+import { enqueueReindex, parseReindexArgs } from "./reindex.ts";
 import { CliError, resetPassword } from "./reset-password.ts";
 
 interface Command {
@@ -47,6 +48,19 @@ async function readSecret(prompt: string): Promise<string> {
 }
 
 const commands: Record<string, Command> = {
+  reindex: {
+    description:
+      "검색 인덱스를 비우고 다시 만든다 (인자: [file|note|mail|event|contact] [--no-clear])",
+    run: async (args) => {
+      const env = loadEnv();
+      if (env.MEILI_URL === undefined) throw new CliError("MEILI_URL이 설정되지 않았습니다");
+      const opts = parseReindexArgs(args);
+      const jobId = await enqueueReindex(env.DATABASE_URL, opts);
+      console.log(
+        `재인덱싱을 작업 큐에 넣었습니다 (job ${jobId}, 대상: ${opts.source ?? "전체"}). 진행은 설정 > 검색에서 봅니다.`,
+      );
+    },
+  },
   "reset-password": {
     description: "웹 로그인 패스워드를 재설정하고 모든 세션을 로그아웃한다",
     run: async () => {

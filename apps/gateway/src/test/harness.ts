@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestDatabase, type TestDatabase } from "@desk/db/testing";
 import type { ServerModule } from "@desk/module-sdk/server";
+import type { SearchEngine } from "@desk/search";
 import { pino } from "pino";
 import { createApp } from "../app.ts";
 import { LoginLimiter } from "../auth/rate-limit.ts";
@@ -128,6 +129,7 @@ export async function createHarness(
     radicaleUrl?: string;
     fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
     publicOrigin?: string;
+    searchEngine?: SearchEngine;
   } = {},
 ): Promise<Harness> {
   const url = process.env["TEST_DATABASE_URL"];
@@ -162,6 +164,7 @@ export async function createHarness(
     webauthn,
     push: push.sender,
     ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+    ...(opts.searchEngine === undefined ? {} : { searchEngine: opts.searchEngine }),
     limiter: new LoginLimiter({
       freeFailures: 4,
       baseDelayMs: 60_000,

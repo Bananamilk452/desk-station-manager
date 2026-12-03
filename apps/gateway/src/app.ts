@@ -10,6 +10,7 @@ import { davRoutes } from "./dav/proxy.ts";
 import { accountRoutes, davApiRoutes } from "./routes/accounts.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
+import { searchRoutes } from "./routes/search.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { setupRoutes } from "./routes/setup.ts";
 import { auditRoutes, moduleRoutes, systemRoutes } from "./routes/system.ts";
@@ -57,7 +58,8 @@ function apiRoutes(deps: AppDeps, core: Core) {
       .route("/modules", moduleRoutes(core))
       .route("/audit", auditRoutes(core))
       .route("/accounts", accountRoutes(core))
-      .route("/dav", davApiRoutes(core)),
+      .route("/dav", davApiRoutes(core))
+      .route("/search", searchRoutes(core)),
   );
 }
 

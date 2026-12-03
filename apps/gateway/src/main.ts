@@ -53,6 +53,11 @@ async function main(): Promise<void> {
       pushSubject: env.PUSH_SUBJECT,
       oauthEndpoints: oauthEndpointsFromEnv(env),
       radicaleUrl: env.RADICALE_URL ?? null,
+      search: {
+        meiliUrl: env.MEILI_URL ?? null,
+        masterKey: env.MEILI_MASTER_KEY ?? null,
+        keyFile: env.MEILI_KEY_FILE ?? null,
+      },
     },
     db: dbHandle.db,
     box: await createSecretBox(masterKey.key),
@@ -85,6 +90,8 @@ async function main(): Promise<void> {
     checks: {
       db: () => pingDb(dbHandle.pool),
       queue: () => Promise.resolve(queue.isReady()),
+      // T5.11: 검색 엔진을 설정했으면 상태 확인에 넣는다
+      ...(core.search.configured ? { search: () => core.search.check() } : {}),
     },
   });
 
@@ -112,6 +119,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string) => {
     logger.info({ signal }, "shutting down");
     server.close();
+    core.search.stop();
     await core.modules.stop();
     await queue.stop().catch((err: unknown) => logger.error({ err }, "queue stop failed"));
     await dbHandle.close().catch((err: unknown) => logger.error({ err }, "db close failed"));
