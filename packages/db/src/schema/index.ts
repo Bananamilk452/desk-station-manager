@@ -170,6 +170,42 @@ export const moduleKv = pgTable(
   (t) => [primaryKey({ columns: [t.moduleId, t.key] })],
 );
 
+/**
+ * 연결된 계정 (SPEC 7.3, T3.1, ADR 017). 토큰/패스워드는 여기 두지 않고 `secrets`에
+ * `accounts.token:<id>`, `accounts.cred:<id>`로 암호화해 둔다.
+ */
+export const connectedAccounts = pgTable(
+  "connected_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** `google` | `microsoft` | `imap` | `dav` | `mailgun` */
+    kind: text("kind").notNull(),
+    label: text("label").notNull(),
+    identity: text("identity"),
+    /** 이 계정이 제공하는 기능 (`mail`, `send`, `calendar`, `contacts`) */
+    services: jsonb("services").$type<string[]>().notNull().default([]),
+    /** OAuth로 허용받은 scope */
+    scopes: jsonb("scopes").$type<string[]>().notNull().default([]),
+    /** 종류별 공개 설정 (호스트, 포트, URL 등). 시크릿 없음 */
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    /** `ok` | `reauth` | `error` */
+    status: text("status").notNull().default("ok"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("connected_accounts_kind_idx").on(t.kind)],
+);
+
+/** DAV 전용 앱 비밀번호 (T3.12). 원문은 저장하지 않고 HMAC만 둔다. */
+export const davAppPasswords = pgTable("dav_app_passwords", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  hash: text("hash").notNull().unique(),
+  createdAt: createdAt(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+});
+
 export const notificationPrefs = pgTable("notification_prefs", {
   category: text("category").primaryKey(),
   enabled: boolean("enabled").notNull(),

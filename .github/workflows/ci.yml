@@ -32,8 +32,15 @@ jobs:
           --health-retries 20
     env:
       TEST_DATABASE_URL: postgres://desk:desk@localhost:5432/desk
+      # 3단계: 캘린더/연락처 왕복 테스트용 Radicale (services/radicale 이미지)
+      TEST_RADICALE_URL: http://localhost:5232
     steps:
       - uses: actions/checkout@v7
+      - name: Start radicale
+        run: |
+          docker build -t desk-station-radicale:local services/radicale
+          docker run -d --name radicale -p 5232:5232 desk-station-radicale:local
+          for i in $(seq 1 30); do nc -z localhost 5232 && break; sleep 1; done
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -69,11 +76,20 @@ jobs:
           load: true
           cache-from: type=gha,scope=samba
           cache-to: type=gha,mode=max,scope=samba
+      - name: Build radicale image
+        uses: docker/build-push-action@v7
+        with:
+          context: services/radicale
+          tags: desk-station-radicale:local
+          load: true
+          cache-from: type=gha,scope=radicale
+          cache-to: type=gha,mode=max,scope=radicale
       - name: Start stack
         working-directory: infra
         env:
           DESK_SETUP_TOKEN: e2e-setup-token-0123456789abcdef
-        run: docker compose -f compose.yaml up -d --no-build --wait --wait-timeout 180
+        # 3단계: 가짜 Google(OAuth/Calendar/People)을 함께 띄운다 (실제 계정 미사용)
+        run: docker compose -f compose.yaml -f compose.e2e.yaml up -d --no-build --wait --wait-timeout 180
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -91,7 +107,7 @@ jobs:
       - name: Logs on failure
         if: failure()
         working-directory: infra
-        run: docker compose -f compose.yaml logs --no-color
+        run: docker compose -f compose.yaml -f compose.e2e.yaml logs --no-color
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

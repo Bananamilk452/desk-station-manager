@@ -11,6 +11,7 @@ import type { WebAuthnAdapter } from "../auth/webauthn.ts";
 import { createSecretBox } from "../core/crypto/secretbox.ts";
 import { createCore, type Core } from "../core/index.ts";
 import { createInlineJobRunner } from "../jobs/queue.ts";
+import { DEFAULT_OAUTH_ENDPOINTS, type OAuthEndpoints } from "../accounts/oauth.ts";
 import type { PushSender } from "../notifications/service.ts";
 
 // gateway 통합 테스트 도구: 빈 DB + 코어 + 앱 + 쿠키를 기억하는 클라이언트.
@@ -120,7 +121,14 @@ export interface Client {
 }
 
 export async function createHarness(
-  opts: { modules?: ServerModule[]; fallbackIp?: string } = {},
+  opts: {
+    modules?: ServerModule[];
+    fallbackIp?: string;
+    oauthEndpoints?: OAuthEndpoints;
+    radicaleUrl?: string;
+    fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
+    publicOrigin?: string;
+  } = {},
 ): Promise<Harness> {
   const url = process.env["TEST_DATABASE_URL"];
   if (url === undefined) throw new Error("TEST_DATABASE_URL is required");
@@ -135,7 +143,7 @@ export async function createHarness(
   const logger = pino({ level: "silent" });
   const core = await createCore({
     config: {
-      envPublicOrigin: null,
+      envPublicOrigin: opts.publicOrigin ?? null,
       trustProxy: true,
       ipAllowlistOverride: null,
       configDir,
@@ -143,6 +151,8 @@ export async function createHarness(
       cacheDir,
       masterKey: { source: "env", path: null },
       fallbackIp: opts.fallbackIp ?? "127.0.0.1",
+      oauthEndpoints: opts.oauthEndpoints ?? DEFAULT_OAUTH_ENDPOINTS,
+      radicaleUrl: opts.radicaleUrl ?? null,
     },
     db: tdb.db,
     box: await createSecretBox(new Uint8Array(randomBytes(32))),
@@ -151,6 +161,7 @@ export async function createHarness(
     modules: opts.modules ?? [],
     webauthn,
     push: push.sender,
+    ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
     limiter: new LoginLimiter({
       freeFailures: 4,
       baseDelayMs: 60_000,

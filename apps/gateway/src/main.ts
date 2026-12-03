@@ -7,7 +7,7 @@ import { loadMasterKey, MasterKeyError } from "./core/crypto/master-key.ts";
 import { createSecretBox } from "./core/crypto/secretbox.ts";
 import { createCore } from "./core/index.ts";
 import { registerSecretValue } from "./core/redact.ts";
-import { EnvError, loadEnv } from "./env.ts";
+import { EnvError, loadEnv, oauthEndpointsFromEnv } from "./env.ts";
 import { startJobQueue } from "./jobs/queue.ts";
 import { createLogger } from "./logger.ts";
 import { installedModules } from "./modules/installed.ts";
@@ -51,6 +51,8 @@ async function main(): Promise<void> {
       presetSetupToken: env.DESK_SETUP_TOKEN,
       masterKey: { source: masterKey.source, path: masterKey.path ?? null },
       pushSubject: env.PUSH_SUBJECT,
+      oauthEndpoints: oauthEndpointsFromEnv(env),
+      radicaleUrl: env.RADICALE_URL ?? null,
     },
     db: dbHandle.db,
     box: await createSecretBox(masterKey.key),

@@ -3,7 +3,7 @@ import { z } from "zod";
 // 모듈 매니페스트 (SPEC 5.2, ADR 006). 매니페스트는 안정 계약이다. 필드를 바꿀 때는 ADR을 남긴다.
 // 이 파일은 서버와 웹이 함께 import하는 공통 부분이다. 서버 전용 필드는 ./server, 웹 전용 필드는 ./web에 있다.
 
-export const MODULE_SDK_API_VERSION = 2;
+export const MODULE_SDK_API_VERSION = 3;
 
 export const MODULE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 /** 알림 카테고리, 액션 ID: `<moduleId>.<name>` */

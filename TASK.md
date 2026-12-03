@@ -13,10 +13,10 @@
 
 구현 전에 답을 받아야 하는 항목입니다. 답변은 `docs/decisions.md`에 기록합니다.
 
-- [ ] Q1. 공개 주소/도메인 계획 (HTTPS, OAuth, 패스키가 이것에 의존) → 3, 4단계 전까지
-- [ ] Q2. 사용할 외부 서비스 목록 (Gmail, Outlook, Google Calendar, 회사 계정 여부) → 3단계 전까지
-- [ ] Q3. Mailgun 사용 방식: Gmail 별칭 경유 유지 vs 직접 발송 전환 → 4단계 전까지
-- [ ] Q4. 메일 변경(읽음/삭제)을 원본 서버에 반드시 반영해야 하는지 → 4단계 전까지
+- [x] Q1. 공개 주소/도메인 계획 (HTTPS, OAuth, 패스키가 이것에 의존) → 3, 4단계 전까지
+- [x] Q2. 사용할 외부 서비스 목록 (Gmail, Outlook, Google Calendar, 회사 계정 여부) → 3단계 전까지
+- [x] Q3. Mailgun 사용 방식: Gmail 별칭 경유 유지 vs 직접 발송 전환 → 4단계 전까지
+- [x] Q4. 메일 변경(읽음/삭제)을 원본 서버에 반드시 반영해야 하는지 → 4단계 전까지
 
 ## 사전 조사 (SPEC 11절)
 
@@ -29,8 +29,8 @@
 | R3 ✅ | pg-boss 유지보수 상태 (대안 포함) (ADR 003) | 3 | 0단계 |
 | R4 ✅ | Web Push 브라우저/iOS 지원 현황, 내부망 HTTPS(Caddy DNS-01) 구성 (ADR 011) | 6.4, 7.11 | 1단계 |
 | R5 ✅ | 창 관리자 참고 구현(daedalOS, Puter) 라이선스 (ADR 009) | 7.15 | 1단계 |
-| R6 🔍 | Gmail/Outlook/Google Calendar OAuth scope, 개인용 앱 등록 절차, "테스트" 상태 리프레시 토큰 만료 정책 | 7.3 | 3단계 |
-| R7 🔍 | KDE Connect 연락처 플러그인 접근 방법 (연락처 가져오기 경로 1) | 7.5, 7.13 | 3단계(해당 경로는 8단계로 미뤄도 됨) |
+| R6 ✅ | Gmail/Outlook/Google Calendar OAuth scope, 개인용 앱 등록 절차, "테스트" 상태 리프레시 토큰 만료 정책 (ADR 018) | 7.3 | 3단계 |
+| R7 🔍 | KDE Connect 연락처 플러그인 접근 방법 (연락처 가져오기 경로 1). 3단계에서 8단계로 미룸 (ADR 021) | 7.5, 7.13 | 3단계(해당 경로는 8단계로 미뤄도 됨) |
 | R8 🔍 | mbsync 양방향 플래그 동기화 vs ImapFlow 직접 구현 | 7.6 | 4단계 |
 | R9 🔍 | Gmail API/SMTP로 별칭(Mailgun SMTP 연결) 발송 시 실제 라우팅과 보낸편지함 저장 여부, `sendAs.list` scope | 7.6 | 4단계 |
 | R10 🔍 | Meilisearch 한국어 토크나이저 지원 범위, 공식 이미지 포함 여부 | 7.7 | 5단계 |
@@ -220,45 +220,45 @@
 **완료 기준**: Google 일정이 양방향으로 반영되고, `.vcf`/CardDAV 가져오기가 된다.
 
 ### accounts (7.3)
-- [ ] T3.1 `connected_accounts` 테이블, 종류: Google, Microsoft, IMAP/SMTP, CalDAV/CardDAV, Mailgun
-- [ ] T3.2 🔍 OAuth 클라이언트 ID/Secret 입력 UI와 등록 방법 안내 화면 (R6)
-- [ ] T3.3 🔒 OAuth 흐름 (PKCE, state 검증), 여러 scope 한 번에 동의
-- [ ] T3.4 🔒 토큰 암호화 저장, 자동 갱신, `getAccessToken(accountId)` API
-- [ ] T3.5 만료/재동의 감지 → `account.reauth` 알림
-- [ ] T3.6 IMAP/SMTP, CalDAV/CardDAV, Mailgun 자격증명 입력과 연결 테스트
-- [ ] T3.7 HTTPS가 아니면 OAuth 비활성과 안내
-- [ ] T3.8 계정 설정 변경 시 재인증
-- [ ] T3.9 Google "테스트" 상태 토큰 만료 대응 문서화 (R6)
+- [x] T3.1 `connected_accounts` 테이블, 종류: Google, Microsoft, IMAP/SMTP, CalDAV/CardDAV, Mailgun
+- [x] T3.2 🔍 OAuth 클라이언트 ID/Secret 입력 UI와 등록 방법 안내 화면 (R6)
+- [x] T3.3 🔒 OAuth 흐름 (PKCE, state 검증), 여러 scope 한 번에 동의
+- [x] T3.4 🔒 토큰 암호화 저장, 자동 갱신, `getAccessToken(accountId)` API
+- [x] T3.5 만료/재동의 감지 → `account.reauth` 알림 (모듈 ID 규칙에 따라 `accounts.reauth`, ADR 017)
+- [x] T3.6 IMAP/SMTP, CalDAV/CardDAV, Mailgun 자격증명 입력과 연결 테스트
+- [x] T3.7 HTTPS가 아니면 OAuth 비활성과 안내
+- [x] T3.8 계정 설정 변경 시 재인증
+- [x] T3.9 Google "테스트" 상태 토큰 만료 대응 문서화 (R6)
 
 ### Radicale / DAV
-- [ ] T3.10 compose `radicale` 서비스 (내부 전용, dav 볼륨)
-- [ ] T3.11 🔒 Gateway `/dav/*` 프록시
-- [ ] T3.12 🔒 DAV 전용 앱 비밀번호 발급/폐기 (해시 저장)
-- [ ] T3.13 DAVx⁵ 연결 안내 문서
+- [x] T3.10 compose `radicale` 서비스 (내부 전용, dav 볼륨)
+- [x] T3.11 🔒 Gateway `/dav/*` 프록시
+- [x] T3.12 🔒 DAV 전용 앱 비밀번호 발급/폐기 (해시 저장)
+- [x] T3.13 DAVx⁵ 연결 안내 문서
 
 ### calendar (7.4)
-- [ ] T3.14 `CalendarProvider` 인터페이스, 내부 일정 JSON 모델 (원본 provider/ID/etag 포함)
-- [ ] T3.15 `ical.js` + `rrule` 파싱, 반복/예외/타임존 처리와 테스트 케이스
-- [ ] T3.16 로컬 provider (Radicale CalDAV)
-- [ ] T3.17 Google Calendar provider: syncToken 증분 동기화, 쓰기 반영
-- [ ] T3.18 일반 CalDAV provider (`tsdav`)
-- [ ] T3.19 ICS 구독 provider (URL 폴링, 읽기 전용)
-- [ ] T3.20 (선택) Microsoft Graph provider
-- [ ] T3.21 동기화 작업 스케줄 (작업 큐)
-- [ ] T3.22 UI: FullCalendar 또는 Schedule-X (ADR로 선택), 일정 생성/수정/삭제
-- [ ] T3.23 캘린더별 표시/색상, 새 일정 기본 저장 캘린더 설정
-- [ ] T3.24 리마인더: 작업 큐 스케줄로 `calendar.reminder` 알림 (토스트 + Push)
+- [x] T3.14 `CalendarProvider` 인터페이스, 내부 일정 JSON 모델 (원본 provider/ID/etag 포함)
+- [x] T3.15 `ical.js` + `rrule` 파싱, 반복/예외/타임존 처리와 테스트 케이스 (rrule은 유지보수 중단으로 쓰지 않고 ical.js `Recur`, ADR 019)
+- [x] T3.16 로컬 provider (Radicale CalDAV)
+- [x] T3.17 Google Calendar provider: syncToken 증분 동기화, 쓰기 반영
+- [x] T3.18 일반 CalDAV provider (`tsdav`)
+- [x] T3.19 ICS 구독 provider (URL 폴링, 읽기 전용)
+- [x] T3.20 (선택) Microsoft Graph provider (Q2 답변으로 3단계에 포함, calendarView delta, ADR 022)
+- [x] T3.21 동기화 작업 스케줄 (작업 큐)
+- [x] T3.22 UI: FullCalendar 또는 Schedule-X (ADR로 선택), 일정 생성/수정/삭제
+- [x] T3.23 캘린더별 표시/색상, 새 일정 기본 저장 캘린더 설정
+- [x] T3.24 리마인더: 작업 큐 스케줄로 `calendar.reminder` 알림 (토스트 + Push)
 
 ### contacts (7.5)
-- [ ] T3.25 Radicale CardDAV 원본, vCard ↔ 내부 JSON 변환
-- [ ] T3.26 전화번호 정규화 (`libphonenumber-js`)
-- [ ] T3.27 연락처 목록/상세/편집 UI
-- [ ] T3.28 가져오기: `.vcf` 파일
-- [ ] T3.29 가져오기: CSV (구글 연락처 형식 포함)
-- [ ] T3.30 가져오기: DAVx⁵ 등 CardDAV 양방향 (`/dav` + 앱 비밀번호)
-- [ ] T3.31 가져오기: Google People API
-- [ ] T3.32 중복 감지 (이름/전화/이메일)와 병합 미리보기 UI
-- [ ] T3.33 다른 모듈용 연락처 조회 API (메일 자동완성, 참석자, 스포트라이트 `@`, 에이전트 도구)
+- [x] T3.25 Radicale CardDAV 원본, vCard ↔ 내부 JSON 변환
+- [x] T3.26 전화번호 정규화 (`libphonenumber-js`)
+- [x] T3.27 연락처 목록/상세/편집 UI
+- [x] T3.28 가져오기: `.vcf` 파일
+- [x] T3.29 가져오기: CSV (구글 연락처 형식 포함)
+- [x] T3.30 가져오기: DAVx⁵ 등 CardDAV 양방향 (`/dav` + 앱 비밀번호)
+- [x] T3.31 가져오기: Google People API
+- [x] T3.32 중복 감지 (이름/전화/이메일)와 병합 미리보기 UI
+- [x] T3.33 다른 모듈용 연락처 조회 API (메일 자동완성, 참석자, 스포트라이트 `@`, 에이전트 도구)
 - [ ] (8단계) KDE Connect 연락처 가져오기 → T8.x
 
 ---

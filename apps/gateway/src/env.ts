@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_OAUTH_ENDPOINTS, type OAuthEndpoints } from "./accounts/oauth.ts";
 import { parseCidr } from "./security/ip.ts";
 
 const optionalString = z
@@ -6,6 +7,8 @@ const optionalString = z
   .trim()
   .transform((v) => (v === "" ? undefined : v))
   .optional();
+
+const optionalUrl = optionalString.pipe(z.url({ protocol: /^https?$/ }).optional());
 
 const originSchema = z
   .url({ protocol: /^https?$/ })
@@ -63,6 +66,17 @@ export const envSchema = z
         .regex(/^(mailto:|https:\/\/)/, "mailto: 또는 https:// 로 시작해야 합니다")
         .optional(),
     ),
+    /** 내부 Radicale 주소 (3단계, ADR 020). 비우면 /dav와 로컬 캘린더/연락처가 꺼진다 */
+    RADICALE_URL: optionalString.pipe(z.url({ protocol: /^https?$/ }).optional()),
+    // OAuth/외부 API 주소. 운영에서는 비워 둔다 (기본값이 실제 Google/Microsoft). E2E 목 서버용
+    OAUTH_GOOGLE_AUTH_URL: optionalUrl,
+    OAUTH_GOOGLE_TOKEN_URL: optionalUrl,
+    OAUTH_GOOGLE_USERINFO_URL: optionalUrl,
+    OAUTH_MICROSOFT_LOGIN_BASE: optionalUrl,
+    OAUTH_MICROSOFT_TOKEN_BASE: optionalUrl,
+    GOOGLE_API_BASE: optionalUrl,
+    GOOGLE_PEOPLE_API_BASE: optionalUrl,
+    MICROSOFT_GRAPH_BASE: optionalUrl,
   })
   .refine((e) => (e.TLS_CERT === undefined) === (e.TLS_KEY === undefined), {
     message: "TLS_CERT와 TLS_KEY는 함께 설정해야 합니다",
@@ -70,6 +84,22 @@ export const envSchema = z
   });
 
 export type Env = z.infer<typeof envSchema>;
+
+export function oauthEndpointsFromEnv(env: Env): OAuthEndpoints {
+  const d = DEFAULT_OAUTH_ENDPOINTS;
+  return {
+    googleAuthUrl: env.OAUTH_GOOGLE_AUTH_URL ?? d.googleAuthUrl,
+    googleTokenUrl: env.OAUTH_GOOGLE_TOKEN_URL ?? d.googleTokenUrl,
+    googleUserinfoUrl: env.OAUTH_GOOGLE_USERINFO_URL ?? d.googleUserinfoUrl,
+    microsoftLoginBase: env.OAUTH_MICROSOFT_LOGIN_BASE ?? d.microsoftLoginBase,
+    ...(env.OAUTH_MICROSOFT_TOKEN_BASE === undefined
+      ? {}
+      : { microsoftTokenBase: env.OAUTH_MICROSOFT_TOKEN_BASE }),
+    googleApi: env.GOOGLE_API_BASE ?? d.googleApi,
+    googlePeopleApi: env.GOOGLE_PEOPLE_API_BASE ?? d.googlePeopleApi,
+    microsoftGraph: env.MICROSOFT_GRAPH_BASE ?? d.microsoftGraph,
+  };
+}
 
 export class EnvError extends Error {
   override name = "EnvError";

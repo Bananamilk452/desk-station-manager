@@ -1,3 +1,9 @@
+import type {
+  AccountCredentials,
+  AccountInfo,
+  AccountKind,
+  AccountServiceName,
+} from "@desk/shared";
 import type { z } from "zod";
 import {
   validateManifest,
@@ -24,10 +30,60 @@ export interface ModuleKv {
   delete: (key: string) => Promise<void>;
 }
 
+export interface EnqueueOptions {
+  /** 이 시각 이후에 실행한다 */
+  startAfter?: Date;
+  /** 같은 키의 대기 중인 작업이 있으면 새로 넣지 않는다 */
+  singletonKey?: string;
+}
+
 /** 모듈 작업 큐 (pg-boss). 이름 앞에 `<moduleId>.`가 자동으로 붙는다. */
 export interface ModuleJobs {
   register: (name: string, handler: (data: unknown) => Promise<void>) => Promise<void>;
-  enqueue: (name: string, data: Record<string, unknown>) => Promise<void>;
+  enqueue: (name: string, data: Record<string, unknown>, opts?: EnqueueOptions) => Promise<void>;
+  /** cron 일정으로 반복 실행한다 (API v3). 같은 이름으로 다시 부르면 일정을 바꾼다. */
+  schedule: (name: string, cron: string, data?: Record<string, unknown>) => Promise<void>;
+}
+
+/** 계정 토큰을 쓸 수 없을 때 (재동의 필요, 연결 끊김). 계정 상태는 이미 `reauth`로 바뀌어 있다. */
+export class AccountAuthError extends Error {
+  override name = "AccountAuthError";
+  readonly accountId: string;
+  constructor(accountId: string, message: string) {
+    super(message);
+    this.accountId = accountId;
+  }
+}
+
+/** OAuth 계정의 API 주소 (테스트에서 목 서버로 바꿀 수 있다) */
+export interface AccountEndpoints {
+  googleApi: string;
+  googlePeopleApi: string;
+  microsoftGraph: string;
+}
+
+/**
+ * 연결된 계정 (SPEC 7.3, ADR 017). 토큰 저장/갱신/재동의 감지는 gateway가 하고, 모듈은 이것만 쓴다.
+ * `getCredentials`는 자격증명 계정(IMAP/DAV/Mailgun)만 값을 돌려주고, 호출은 감사 로그에 남지 않는다
+ * (동기화마다 불리므로). 값을 로그/응답에 넣지 않는다.
+ */
+export interface ModuleAccounts {
+  list: (filter?: { kind?: AccountKind; service?: AccountServiceName }) => Promise<AccountInfo[]>;
+  get: (id: string) => Promise<AccountInfo | null>;
+  /** OAuth 접근 토큰. 만료가 가까우면 갱신한다. 갱신이 거절되면 AccountAuthError */
+  getAccessToken: (id: string, opts?: { resource?: "graph" | "outlook" }) => Promise<string>;
+  getCredentials: (id: string) => Promise<AccountCredentials | null>;
+  /** API가 401/403으로 토큰을 거절했을 때 알린다. 계정을 `reauth`로 바꾸고 알림을 보낸다. */
+  reportAuthFailure: (id: string, message: string) => Promise<void>;
+  endpoints: () => AccountEndpoints;
+}
+
+/** 내부 Radicale(CalDAV/CardDAV) 접속 정보 (ADR 020). 설정되지 않았으면 null */
+export interface LocalDav {
+  /** 사용자 홈 컬렉션 URL (`http://radicale:5232/desk/`) */
+  homeUrl: string;
+  /** Radicale에 보낼 인증 헤더 (`X-Remote-User`) */
+  headers: Record<string, string>;
 }
 
 /** gateway가 모듈 요청에 붙이는 내부 헤더. 클라이언트가 보낸 같은 이름의 헤더는 gateway가 지운다. */
@@ -57,6 +113,14 @@ export interface ModuleContext {
   publish: (type: string, data: unknown) => void;
   /** 이 요청의 세션이 최근 재인증(step-up)했는가. gateway가 붙인 내부 헤더로 판단한다. */
   isReauthed: (request: Request) => boolean;
+  // ── API v3 (ADR 017) ──
+  accounts: ModuleAccounts;
+  /** 내부 Radicale. compose에 radicale이 없으면 null */
+  localDav: LocalDav | null;
+  /** 실효 공개 주소 (`https://desk.example.com`). 없으면 null */
+  publicOrigin: () => Promise<string | null>;
+  /** 소유자 시간대 (IANA, 예: `Asia/Seoul`) */
+  timezone: () => Promise<string>;
 }
 
 export interface SearchResult {
