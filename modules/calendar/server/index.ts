@@ -1,6 +1,7 @@
 import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
 import { manifest } from "../manifest.ts";
 import { createCalendarApp } from "./routes.ts";
+import { calendarConnector } from "./search.ts";
 import { CalendarService, errorText } from "./service.ts";
 
 // calendar 서버 (SPEC 7.4, T3.14~T3.24)
@@ -40,6 +41,9 @@ export const serverModule = defineServerModule({
         ctx.logger.warn({ err: errorText(err) }, "initial calendar sync failed"),
       );
   },
+  searchSources: (ctx) => [
+    { id: "calendar", name: "일정", connector: calendarConnector(serviceOf(ctx)) },
+  ],
   health: async (ctx) => {
     const cals = await serviceOf(ctx).calendars();
     const failing = cals.filter((c) => c.lastError !== null);

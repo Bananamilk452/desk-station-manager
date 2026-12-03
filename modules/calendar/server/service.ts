@@ -128,12 +128,19 @@ export class CalendarService {
   async #saveEvents(calId: string, list: CalEvent[]) {
     this.#eventCache.set(calId, list);
     await this.#ctx.kv.set(`events:${calId}`, list);
+    this.#searchChanged();
   }
 
   async #dropCalendarData(calId: string) {
     this.#eventCache.delete(calId);
     await this.#ctx.kv.delete(`events:${calId}`);
     await this.#ctx.kv.delete(`sync:${calId}`);
+    this.#searchChanged();
+  }
+
+  /** 검색 인덱스를 맞춘다 (T5.7). 작업 큐에서 한 번으로 묶이고, 해시가 같은 일정은 다시 넣지 않는다 */
+  #searchChanged() {
+    void this.#ctx.search.resync("event").catch(() => undefined);
   }
 
   async #state(calId: string): Promise<SyncState | null> {

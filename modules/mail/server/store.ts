@@ -97,6 +97,8 @@ export function decodeCursor(c: string): { date: Date; id: string } | null {
 export class MailStore {
   readonly db: ModuleDatabase;
   readonly root: string;
+  /** 메시지가 생기거나 바뀌거나(이동, 원문 저장) 지워졌을 때 (검색 인덱스 알림, T5.7) */
+  onChange: (ids: string[]) => void = () => undefined;
 
   constructor(db: ModuleDatabase, dataDir: string) {
     this.db = db;
@@ -161,6 +163,7 @@ export class MailStore {
       ids.map((r) => r.id),
     );
     await this.db.delete(mailFolders).where(eq(mailFolders.id, f.id));
+    this.onChange(ids.map((r) => r.id));
   }
 
   /** UIDVALIDITY가 바뀌었을 때: 폴더의 메시지를 모두 버린다 */
@@ -175,6 +178,7 @@ export class MailStore {
     );
     await this.db.delete(mailMessages).where(eq(mailMessages.folderId, f.id));
     await this.updateFolder(f.id, { uidValidity, lastUid: 0, minUid: 0, highestModseq: null });
+    this.onChange(ids.map((r) => r.id));
   }
 
   async recount(folderId: string): Promise<{ total: number; unread: number }> {
@@ -204,6 +208,7 @@ export class MailStore {
           .returning()),
       );
     }
+    if (out.length > 0) this.onChange(out.map((r) => r.id));
     return out;
   }
 
@@ -246,6 +251,7 @@ export class MailStore {
   ): Promise<void> {
     if (ids.length === 0) return;
     await this.db.update(mailMessages).set(patch).where(inArray(mailMessages.id, ids));
+    this.onChange(ids);
   }
 
   async deleteMessages(rows: Array<{ id: string; accountId: string }>): Promise<void> {
@@ -257,6 +263,7 @@ export class MailStore {
         rows.map((r) => r.id),
       ),
     );
+    this.onChange(rows.map((r) => r.id));
   }
 
   /**
@@ -335,6 +342,7 @@ export class MailStore {
     const p = this.rawPath(accountId, id);
     await mkdir(path.dirname(p), { recursive: true });
     await writeFile(p, source, { mode: 0o600 });
+    this.onChange([id]);
   }
 
   async removeRaw(accountId: string, ids: string[]): Promise<void> {
@@ -342,17 +350,21 @@ export class MailStore {
   }
 
   /** 지워진 계정의 원문 디렉터리를 치운다 */
-  async removeAccountDirs(keep: string[]): Promise<void> {
+  async removeAccountDirs(keep: string[]): Promise<number> {
     let names: string[] = [];
     try {
       names = await readdir(this.root);
     } catch {
-      return;
+      return 0;
     }
+    let removed = 0;
     for (const name of names) {
-      if (UUID.test(name) && !keep.includes(name))
+      if (UUID.test(name) && !keep.includes(name)) {
         await rm(path.join(this.root, name), { recursive: true, force: true });
+        removed++;
+      }
     }
+    return removed;
   }
 
   draftDir(draftId: string): string {

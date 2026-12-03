@@ -128,6 +128,13 @@ export class ContactsService {
     }
     this.#cache = next;
     this.#lastSync = this.#now();
+    // 폰 등 다른 곳에서 바뀐 연락처를 검색 인덱스에 반영한다 (T5.7, 해시가 같으면 건너뛴다)
+    if (changed.length > 0 || next.size !== byUrl.size)
+      void this.#ctx.search.resync("contact").catch(() => undefined);
+  }
+
+  #searchChanged(uid: string) {
+    void this.#ctx.search.changed("contact", [uid]).catch(() => undefined);
   }
 
   #toContact(s: Stored, country: string): Contact {
@@ -177,6 +184,7 @@ export class ContactsService {
     };
     this.#cache.set(uid, s);
     this.#ctx.publish("changed", { uid });
+    this.#searchChanged(uid);
     return this.#toContact(s, await this.country());
   }
 
@@ -200,6 +208,7 @@ export class ContactsService {
     };
     this.#cache.set(uid, s);
     this.#ctx.publish("changed", { uid });
+    this.#searchChanged(uid);
     return this.#toContact(s, await this.country());
   }
 
@@ -211,6 +220,7 @@ export class ContactsService {
     await this.#write(() => client.delete(prev.url, prev.etag));
     this.#cache.delete(uid);
     this.#ctx.publish("changed", { uid });
+    this.#searchChanged(uid);
   }
 
   async #write<T>(fn: () => Promise<T>): Promise<T> {
