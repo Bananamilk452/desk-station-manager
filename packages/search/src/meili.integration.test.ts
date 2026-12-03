@@ -116,6 +116,11 @@ describe.skipIf(URL === undefined)("Meilisearch 엔진 (R10)", () => {
     expect(await ids("ㅎㅇ", ["event"])).toEqual(["event:cal|e1"]);
   });
 
+  it("여러 낱말은 모두 맞아야 한다 (문장 입력에 엉뚱한 결과가 섞이지 않게)", async () => {
+    expect(await ids("회의록 검색")).toEqual(["note:/Notes/회의록.md"]);
+    expect(await ids("내일 오후 3시 치과 예약")).toEqual([]);
+  });
+
   it("소스 필터", async () => {
     expect(await ids("회의", ["note"])).toEqual(["note:/Notes/회의록.md"]);
     expect(await ids("견적", ["note", "file"])).toEqual([]);

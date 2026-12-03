@@ -1,4 +1,4 @@
-import { apiErrorSchema, type ErrorCode } from "@desk/shared";
+import { apiErrorSchema, type ErrorCode, type SpotlightHotkey } from "@desk/shared";
 import {
   createContext,
   useContext,
@@ -71,6 +71,13 @@ export interface HostApi {
   };
   /** 파일 경로를 열 수 있는 앱 ID (매니페스트 `app.opens`). 없으면 null */
   appForFile: (path: string) => string | null;
+  // ── API v5 (ADR 028) ──
+  /** 스포트라이트 (셸). 단축키는 이 기기에 저장된다 */
+  spotlight: {
+    open: (query?: string) => void;
+    hotkeys: () => SpotlightHotkey[];
+    setHotkeys: (keys: SpotlightHotkey[]) => void;
+  };
 }
 
 // ── 창 간 드래그 프로토콜 (T2.19, ADR 014) ─────────────────

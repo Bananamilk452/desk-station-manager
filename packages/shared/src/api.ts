@@ -8,6 +8,17 @@ export type LoginPolicy = z.infer<typeof loginPolicySchema>;
 
 export const SUPPORTED_LOCALES = ["ko", "en"] as const;
 
+/** 스포트라이트 단축키로 고를 수 있는 값 (T5.13, react-hotkeys-hook 형식). 기본은 앞의 둘 */
+export const SPOTLIGHT_HOTKEYS = [
+  "ctrl+k",
+  "alt+space",
+  "meta+k",
+  "ctrl+space",
+  "ctrl+shift+f",
+] as const;
+export type SpotlightHotkey = (typeof SPOTLIGHT_HOTKEYS)[number];
+export const DEFAULT_SPOTLIGHT_HOTKEYS: SpotlightHotkey[] = ["ctrl+k", "alt+space"];
+
 export const DEVICE_ID_HEADER = "x-desk-device";
 export const deviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 

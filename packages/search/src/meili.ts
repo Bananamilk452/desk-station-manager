@@ -347,7 +347,13 @@ export class MeiliEngine implements SearchEngine {
         sort: ["updatedAtTs:desc"],
       });
     } else {
-      queries.push({ ...base, q, ...(src === null ? {} : { filter: src }) });
+      // 모든 낱말이 맞는 문서만 (기본 `last`는 뒤 낱말부터 빼며 찾아서, 한국어 문장 입력에 엉뚱한 결과가 섞인다)
+      queries.push({
+        ...base,
+        q,
+        matchingStrategy: "all",
+        ...(src === null ? {} : { filter: src }),
+      });
       // 합성어 안쪽 부분(`찌개` ⊂ `김치찌개`)은 형태소 검색에 안 걸린다. 제목 부분 일치로 보완 (T5.4)
       if (kind === "short-hangul" && this.#contains) {
         queries.push({

@@ -1,4 +1,5 @@
 import { defineModule } from "@desk/module-sdk";
+import { DEFAULT_SPOTLIGHT_HOTKEYS, SPOTLIGHT_HOTKEYS } from "@desk/shared";
 import { z } from "zod";
 import { DEFAULT_ALLOWLIST, parseCidr } from "../security/ip.ts";
 
@@ -91,6 +92,12 @@ export const shellModule = defineModule({
         .default(true)
         .meta({ title: "창 배치 복원", description: "다시 열 때 창 배치를 복원" }),
       layout: z.array(windowLayoutSchema).max(30).default([]),
+      // T5.13: 스포트라이트 단축키 (설정 > 일반에서 고른다)
+      spotlightHotkeys: z
+        .array(z.enum(SPOTLIGHT_HOTKEYS))
+        .max(SPOTLIGHT_HOTKEYS.length)
+        .default(DEFAULT_SPOTLIGHT_HOTKEYS)
+        .meta({ title: "스포트라이트 단축키" }),
     }),
     uiSchema: { layout: { "ui:widget": "hidden" } },
   },
