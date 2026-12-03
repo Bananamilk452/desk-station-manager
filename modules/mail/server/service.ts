@@ -75,6 +75,10 @@ export class MailService {
     this.ctx = ctx;
     this.#opts = opts;
     this.store = new MailStore(ctx.db, ctx.paths.data);
+    // T5.7: 바뀐 메시지를 검색 인덱스에 알린다 (실제 색인은 gateway 작업 큐)
+    this.store.onChange = (ids) => {
+      void ctx.search.changed("mail", ids).catch(() => undefined);
+    };
     this.sync = new MailSync(ctx, this.store);
     this.pool = new ImapPool(ctx);
     this.fetch = opts.fetch ?? ((i, init) => fetch(i, init));
@@ -133,9 +137,11 @@ export class MailService {
         this.ctx.logger.warn({ accountId: a.id, err: errorText(err) }, "mail sync failed");
       }
     }
-    await this.store
+    const removedAccounts = await this.store
       .removeAccountDirs([...accounts.map((a) => a.id), "drafts"])
-      .catch(() => undefined);
+      .catch(() => 0);
+    // 계정이 지워지면 메시지는 FK로 함께 지워진다. 검색 인덱스에서도 정리한다
+    if (removedAccounts > 0) await this.ctx.search.resync("mail").catch(() => undefined);
     await this.refreshIdle(accounts);
     return { accounts: accounts.length, errors };
   }

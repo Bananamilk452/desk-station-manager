@@ -10,8 +10,9 @@ import {
 import { cn } from "@desk/ui/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { MoonIcon, SunIcon } from "lucide-react";
+import { MoonIcon, SearchIcon, SunIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useHotkeys } from "react-hotkeys-hook";
 import { useShallow } from "zustand/react/shallow";
 import { fetchHealth } from "../api/client.ts";
 import { modulesQuery } from "../api/queries.ts";
@@ -20,6 +21,9 @@ import { webModuleMap } from "../modules/registry.ts";
 import { HttpBanner } from "./HttpBanner.tsx";
 import { openApp } from "./host.ts";
 import { Launcher } from "./Launcher.tsx";
+import { parseAppLink } from "./links.ts";
+import { Spotlight } from "./spotlight/Spotlight.tsx";
+import { useSpotlightStore } from "./spotlight/store.ts";
 import { useShellLayout } from "./layout.ts";
 import { NotificationCenter } from "./notifications/NotificationCenter.tsx";
 import { useNotificationStream } from "./notifications/stream.ts";
@@ -27,16 +31,6 @@ import { ReauthDialog } from "./reauth.tsx";
 import { rectForZone, type SnapZone } from "./windows/geometry.ts";
 import { useWindowStore } from "./windows/store.ts";
 import { WindowFrame } from "./windows/WindowFrame.tsx";
-
-/** 앱 내부 링크(`/app/<id>?a=b`)를 창 열기로 바꾼다 */
-export function parseAppLink(
-  link: string,
-): { appId: string; params: Record<string, string> } | null {
-  const url = new URL(link, "http://local");
-  const m = /^\/app\/([a-z][a-z0-9-]{1,31})\/?$/.exec(url.pathname);
-  if (m?.[1] === undefined) return null;
-  return { appId: m[1], params: Object.fromEntries(url.searchParams) };
-}
 
 export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
   const navigate = useNavigate();
@@ -67,6 +61,14 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
   }, [navigate, queryClient]);
 
   useNotificationStream({ onOpenLink: openLink, onLogout: logout });
+
+  // 스포트라이트 단축키 (T5.13): 기본 Ctrl+K / Alt+Space, 설정 > 일반에서 바꾼다. 입력 칸 안에서도 동작한다
+  const hotkeys = useSpotlightStore((s) => s.hotkeys);
+  useHotkeys(hotkeys, () => useSpotlightStore.getState().toggle(), {
+    enableOnFormTags: true,
+    enableOnContentEditable: true,
+    preventDefault: true,
+  });
 
   // 딥링크 (/app/<id>) 처리: 레이아웃 복원 뒤에 연다
   useEffect(() => {
@@ -128,6 +130,22 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
           className="flex h-12 shrink-0 items-center gap-1.5 border-t bg-background/75 px-2 backdrop-blur-md"
         >
           <Launcher modules={modules.data ?? []} onLogout={() => void doLogout()} />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="스포트라이트 검색"
+                data-testid="spotlight-button"
+                onClick={() => useSpotlightStore.getState().show()}
+              >
+                <SearchIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              검색 ({hotkeys.map((k) => k.replace("+", " + ")).join(", ")})
+            </TooltipContent>
+          </Tooltip>
           <div className="mx-1 h-6 w-px bg-border" />
           <nav className="flex min-w-0 flex-1 gap-1 overflow-x-auto" aria-label="실행 중인 창">
             {windows.map((w) => (
@@ -181,6 +199,7 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
           <Clock />
         </footer>
         <ReauthDialog />
+        <Spotlight onLogout={() => void doLogout()} />
         <Toaster theme={theme} position="bottom-right" richColors={false} offset={{ bottom: 60 }} />
       </div>
     </TooltipProvider>

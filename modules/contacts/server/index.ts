@@ -2,6 +2,7 @@ import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server"
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
 import { createContactsApp } from "./routes.ts";
+import { contactsConnector } from "./search.ts";
 import { ContactsService } from "./service.ts";
 
 // contacts 서버 (SPEC 7.5, T3.25~T3.33)
@@ -41,12 +42,15 @@ export const serverModule = defineServerModule({
     {
       id: "contacts",
       name: "연락처",
+      connector: contactsConnector(serviceOf(ctx)),
+      // 엔진을 못 쓸 때 (전화번호 정규화 포함 직접 검색)
       search: async (query, opts) =>
         (await serviceOf(ctx).lookup(query, opts.limit)).map((c) => ({
           id: c.uid,
           title: c.name,
           snippet: [c.email, c.phone, c.org].filter((x) => x !== null && x !== "").join(" · "),
           link: `/app/contacts?uid=${encodeURIComponent(c.uid)}`,
+          meta: { email: c.email, phone: c.phone, org: c.org },
         })),
     },
   ],

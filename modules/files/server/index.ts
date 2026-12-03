@@ -2,8 +2,9 @@ import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
 import { manifest } from "../manifest.ts";
-import type { TaskInfo } from "../shared/types.ts";
+import type { ChangedEvent, TaskInfo } from "../shared/types.ts";
 import { createFilesApp, type FilesServices, type FilesSettings } from "./routes.ts";
+import { filesConnector, searchChangesOf } from "./search.ts";
 import { SmbCredentials } from "./smb.ts";
 import { TaskManager } from "./tasks.ts";
 import { Thumbnailer } from "./thumbs.ts";
@@ -13,7 +14,6 @@ import { FileWatcher } from "./watcher.ts";
 
 // files 서버 모듈 (SPEC 7.1). 파일 볼륨은 `<DATA_DIR>/files`, SMB 자격증명은 `<DATA_DIR>/samba`(samba와 공유하는 볼륨).
 
-export const INDEX_JOB = "index";
 const DAY_MS = 24 * 60 * 60_000;
 
 export function filesRoot(ctx: Pick<ModuleContext, "paths">): string {
@@ -73,9 +73,9 @@ async function startWatcher(ctx: ModuleContext) {
     usePolling: settings.watchPolling,
     onBatch: (batch) => {
       ctx.publish("changed", batch);
-      // 검색 인덱싱 (5단계 커넥터가 소비)
-      ctx.jobs.enqueue(INDEX_JOB, { paths: batch.paths }).catch((err: unknown) => {
-        ctx.logger.warn({ err: String(err) }, "failed to enqueue index job");
+      // 검색 인덱싱 (T5.7): gateway 인덱서가 작업 큐에서 처리한다. `.md`는 notes 커넥터에도 알린다.
+      void notifySearch(ctx, batch).catch((err: unknown) => {
+        ctx.logger.warn({ err: String(err) }, "failed to enqueue search indexing");
       });
     },
     onError: (err) => ctx.logger.warn({ err: String(err) }, "file watcher error"),
@@ -83,6 +83,21 @@ async function startWatcher(ctx: ModuleContext) {
   await watcher.start();
   s.watcher = watcher;
   ctx.logger.info({ polling: settings.watchPolling }, "file watcher started");
+}
+
+export async function notifySearch(ctx: ModuleContext, batch: ChangedEvent): Promise<void> {
+  const { changed, removedDirs, notes } = searchChangesOf(batch);
+  for (const dir of removedDirs) {
+    await ctx.search.removePrefix("file", `${dir}/`);
+    await ctx.search.removePrefix("note", `${dir}/`);
+  }
+  // 폴더가 통째로 들어오면(이동/복원) 그 아래도 다시 훑어야 하므로 소스를 맞춘다
+  if (batch.paths.some((p) => p.event === "addDir")) {
+    await ctx.search.resync("file");
+    await ctx.search.resync("note");
+  }
+  await ctx.search.changed("file", changed);
+  if (notes.length > 0) await ctx.search.changed("note", notes);
 }
 
 async function purgeTrash(ctx: ModuleContext) {
@@ -114,6 +129,9 @@ export const serverModule = defineServerModule({
   onSettingsChange: async (_value, ctx) => {
     await startWatcher(ctx);
   },
+  searchSources: (ctx) => [
+    { id: "files", name: "파일", connector: filesConnector(filesRoot(ctx)) },
+  ],
   stop: async (ctx) => {
     const s = servicesOf(ctx);
     if (s.timer !== null) clearInterval(s.timer);

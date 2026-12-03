@@ -6,7 +6,8 @@ import { AppError, ErrorCode } from "@desk/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
-import { MAX_NOTE_BYTES, Vault, VaultError } from "./vault.ts";
+import { notesConnector } from "./search.ts";
+import { MAX_NOTE_BYTES, Vault, VaultError, vaultVirtual } from "./vault.ts";
 
 // notes 서버 (SPEC 7.2, T2.24~T2.33). 경로 검증은 files 모듈의 resolveSafePath를 그대로 쓴다.
 
@@ -86,6 +87,8 @@ export function createNotesApp(ctx: ModuleContext, vault: Vault) {
         if (b.baseEtag === null)
           await guard(async () => validateNewName(path.posix.basename(b.path)));
         const res = await guard(() => vault.write(s.vaultPath, b.path, b.content, b.baseEtag));
+        // 감시자가 꺼져 있어도 검색에 바로 반영한다 (같은 내용이면 인덱서가 건너뛴다)
+        void ctx.search.changed("note", [vaultVirtual(s.vaultPath, b.path)]).catch(() => undefined);
         return c.json(res);
       },
     )
@@ -139,6 +142,17 @@ function vaultOf(ctx: ModuleContext): Vault {
 export const serverModule = defineServerModule({
   manifest,
   routes: (ctx) => createNotesApp(ctx, vaultOf(ctx)).fetch,
+  searchSources: (ctx) => [
+    {
+      id: "notes",
+      name: "메모",
+      connector: notesConnector(vaultOf(ctx), () => readNotesSettings(ctx)),
+    },
+  ],
+  // 볼트 위치가 바뀌면 메모 인덱스를 다시 맞춘다
+  onSettingsChange: async (_value, ctx) => {
+    await ctx.search.resync("note");
+  },
   init: async (ctx) => {
     // 볼트 폴더가 없으면 만든다 (첫 실행 안내용 메모 포함)
     const s = await readNotesSettings(ctx);

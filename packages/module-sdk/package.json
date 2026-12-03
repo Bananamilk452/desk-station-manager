@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@desk/db": "workspace:*",
+    "@desk/search": "workspace:*",
     "@desk/shared": "workspace:*",
     "zod": "4.6.7"
   },

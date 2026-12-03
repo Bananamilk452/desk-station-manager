@@ -107,6 +107,12 @@ export const envSchema = z
     /** Mailgun API 주소 (두 지역 모두 이 주소로 보낸다) */
     MAILGUN_API_BASE: optionalUrl,
     MAILGUN_SMTP: optionalMailEndpoint,
+    // 5단계: 검색 엔진 (ADR 027). 비우면 인덱스 없이 메일/연락처 직접 검색만 된다
+    MEILI_URL: optionalUrl,
+    /** Meilisearch 컨테이너와 공유하는 키 파일 (compose가 정한다) */
+    MEILI_KEY_FILE: optionalString,
+    /** 직접 운영하는 Meilisearch의 마스터 키. 비우면 최초 기동 때 만들어 암호화 저장한다 */
+    MEILI_MASTER_KEY: optionalString.pipe(z.string().min(16, "16자 이상이어야 합니다").optional()),
   })
   .refine((e) => (e.TLS_CERT === undefined) === (e.TLS_KEY === undefined), {
     message: "TLS_CERT와 TLS_KEY는 함께 설정해야 합니다",

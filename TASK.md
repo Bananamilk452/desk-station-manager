@@ -33,8 +33,8 @@
 | R7 🔍 | KDE Connect 연락처 플러그인 접근 방법 (연락처 가져오기 경로 1). 3단계에서 8단계로 미룸 (ADR 021) | 7.5, 7.13 | 3단계(해당 경로는 8단계로 미뤄도 됨) |
 | R8 ✅ | mbsync 양방향 플래그 동기화 vs ImapFlow 직접 구현 → ImapFlow (ADR 023) | 7.6 | 4단계 |
 | R9 ✅ | Gmail API/SMTP로 별칭(Mailgun SMTP 연결) 발송 시 실제 라우팅과 보낸편지함 저장 여부, `sendAs.list` scope (ADR 025: 문서 + 목 E2E 확인, 실계정 최종 확인 절차는 `docs/mail.md`) | 7.6 | 4단계 |
-| R10 🔍 | Meilisearch 한국어 토크나이저 지원 범위, 공식 이미지 포함 여부 | 7.7 | 5단계 |
-| R11 🔍 | `chrono-node` 한국어 지원 범위와 자체 파서 보완 방안 | 7.8 | 5단계 |
+| R10 ✅ | Meilisearch 한국어 토크나이저 지원 범위, 공식 이미지 포함 여부 (ADR 026: 공식 이미지에 lindera + ko-dic 포함, 부분 일치/초성 보완) | 7.7 | 5단계 |
+| R11 ✅ | `chrono-node` 한국어 지원 범위와 자체 파서 보완 방안 (ADR 028: 2.10.3에 ko 없음 → 자체 한국어 파서 + chrono en) | 7.8 | 5단계 |
 | R12 🔍 | AI SDK 현재 provider 목록, 커뮤니티 provider 패키지명, usage/미들웨어 API | 7.9 | 6단계 |
 | R13 🔍 | LLM 모델 가격 데이터 출처와 라이선스 | 7.9 | 6단계 |
 | R14 🔍 | 호스트 지표 수집 방법 (`systeminformation` 등, 컨테이너 내부에서의 정확도) | 7.14 | 7단계 |
@@ -304,30 +304,30 @@
 **선행**: R10 (엔진은 Meilisearch로 확정, ADR 002)
 
 ### search (7.7)
-- [ ] T5.1 compose `meilisearch` 서비스 (내부 전용, `meili-data` 볼륨), 마스터 키 자동 생성과 암호화 저장, `search_docs`(인덱싱 상태 추적) 테이블
-- [ ] T5.2 `IndexDoc` 스키마, `SearchEngine` 인터페이스 (`index`, `delete`, `search`)
-- [ ] T5.3 🔍 Meilisearch 엔진 구현 (R10): 인덱스 설정(검색 필드 가중치 제목 > 본문, 최신성 정렬, 필터 가능 필드)
-- [ ] T5.4 짧은(1~2글자) 한국어 검색어 동작 확인과 보완
-- [ ] T5.5 (대비책, 필요 시에만) 한국어 품질 부족 시 bigram 토큰 → Postgres `tsvector`(simple) 엔진. 기본은 구현하지 않음
-- [ ] T5.6 인덱서 워커: 멱등 처리, 전체 재인덱싱 명령 (인덱스 손상/불일치 복구 수단)
-- [ ] T5.7 커넥터: files, notes, mail, calendar, contacts
-- [ ] T5.8 긴 문서 청크 분할 (`chunks` 인덱스, RAG 컨텍스트용)
-- [ ] T5.9 한글 초성 검색 유틸 (서버/클라이언트 공용)
-- [ ] T5.10 매니페스트 `searchSources` 기반 소스 등록
-- [ ] T5.11 Meilisearch 헬스 체크를 `/api/health`와 monitor에 연결
-- [ ] T5.12 실제 데이터로 한국어 검색 품질 확인 → ADR 기록
+- [x] T5.1 compose `meilisearch` 서비스 (내부 전용, `meili-data` 볼륨), 마스터 키 자동 생성과 암호화 저장, `search_docs`(인덱싱 상태 추적) 테이블
+- [x] T5.2 `IndexDoc` 스키마, `SearchEngine` 인터페이스 (`index`, `delete`, `search`)
+- [x] T5.3 🔍 Meilisearch 엔진 구현 (R10, ADR 026): 인덱스 설정(검색 필드 가중치 제목 > 본문, 최신성 정렬, 필터 가능 필드)
+- [x] T5.4 짧은(1~2글자) 한국어 검색어 동작 확인과 보완
+- [x] T5.5 (대비책, 필요 시에만) 한국어 품질 부족 시 bigram 토큰 → Postgres `tsvector`(simple) 엔진. 기본은 구현하지 않음 → 품질 확인 결과 불필요 (ADR 026)
+- [x] T5.6 인덱서 워커: 멱등 처리, 전체 재인덱싱 명령 (인덱스 손상/불일치 복구 수단)
+- [x] T5.7 커넥터: files, notes, mail, calendar, contacts
+- [x] T5.8 긴 문서 청크 분할 (`chunks` 인덱스, RAG 컨텍스트용)
+- [x] T5.9 한글 초성 검색 유틸 (서버/클라이언트 공용)
+- [x] T5.10 매니페스트 `searchSources` 기반 소스 등록 (모듈 SDK v5 `connector`, ADR 027)
+- [x] T5.11 Meilisearch 헬스 체크를 `/api/health`와 monitor에 연결 (monitor는 7단계가 `/api/modules/health`의 `search`를 읽는다)
+- [x] T5.12 실제 데이터로 한국어 검색 품질 확인 → ADR 기록 (ADR 026, 테스트 데이터/E2E 스택 기준)
 
 ### 스포트라이트 (7.8)
-- [ ] T5.13 단축키 (`Ctrl+K` / `Alt+Space`, 설정에서 변경)
-- [ ] T5.14 즉시 층: 앱/설정 항목/액션 uFuzzy 매칭 (+ 초성)
-- [ ] T5.15 서버 층: `GET /api/search/stream?q=` SSE, 소스별 `results`/`done` 이벤트, 디바운스, `AbortController` 취소
-- [ ] T5.16 `>` 액션 (매니페스트 `actions`)
-- [ ] T5.17 `=` 계산 (mathjs)
-- [ ] T5.18 `@` 연락처
-- [ ] T5.19 🔍 자연어 일정 (`chrono-node` + 한국어 자체 파서, R11)
-- [ ] T5.20 `!` 터미널 한 줄 (확인 필수, 7단계 터미널과 연결)
-- [ ] T5.21 `?` 에이전트 질문 (6단계 에이전트와 연결)
-- [ ] T5.22 결과 미리보기 패널, 최근/빈도 가중치
+- [x] T5.13 단축키 (`Ctrl+K` / `Alt+Space`, 설정에서 변경)
+- [x] T5.14 즉시 층: 앱/설정 항목/액션 uFuzzy 매칭 (+ 초성)
+- [x] T5.15 서버 층: `GET /api/search/stream?q=` SSE, 소스별 `results`/`done` 이벤트, 디바운스, `AbortController` 취소
+- [x] T5.16 `>` 액션 (매니페스트 `actions`)
+- [x] T5.17 `=` 계산 (mathjs)
+- [x] T5.18 `@` 연락처
+- [x] T5.19 🔍 자연어 일정 (`chrono-node` + 한국어 자체 파서, R11, ADR 028)
+- [x] T5.20 `!` 터미널 한 줄 (확인 필수, 7단계 터미널과 연결) → 접두사/확인 창/`terminal` 앱 연결 지점까지, 실행은 T7.7
+- [x] T5.21 `?` 에이전트 질문 (6단계 에이전트와 연결) → 접두사/`agent` 앱 연결 지점까지, 실행은 T6.28
+- [x] T5.22 결과 미리보기 패널, 최근/빈도 가중치
 
 ---
 

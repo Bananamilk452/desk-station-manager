@@ -14,6 +14,7 @@ import MailComposer from "nodemailer/lib/mail-composer";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DraftService } from "./drafts.ts";
 import { IdentityService } from "./identities.ts";
+import { mailConnector } from "./search.ts";
 import { MailService } from "./service.ts";
 
 // 메일 동기화/상태 변경/발송 통합 테스트 (T4.2~T4.20, ADR 023, 025).
@@ -276,6 +277,27 @@ describe.skipIf(!enabled)("메일 (GreenMail + Postgres)", () => {
     expect(a.content.toString()).toBe("첨부 내용");
     const allowed = await svc.detail(m?.id ?? "", true);
     expect(allowed.html).toContain("/api/modules/mail/proxy?u=https%3A%2F%2Ftracker.example");
+  });
+
+  it("T5.7: 받은 메시지와 원문 저장을 검색 인덱스에 알리고, 커넥터가 본문까지 문서를 만든다", async () => {
+    const m = (await svc.list({ view: "unified", limit: 50, q: "HTML" })).items[0];
+    const id = m?.id ?? "";
+    const calls = ctx.searchCalls.filter((c) => c.op === "changed" && c.source === "mail");
+    expect(calls.flatMap((c) => c.ids)).toContain(id);
+
+    const connector = mailConnector(svc.store);
+    const all: string[] = [];
+    for await (const b of connector.scan()) all.push(...b);
+    expect(all).toContain(id);
+    // 앞 테스트에서 열어서 원문이 저장되어 있다 → 본문(text 부분)이 들어간다. 없는 ID는 결과에서 빠진다
+    const docs = await connector.load([id, "00000000-0000-4000-8000-000000000000"]);
+    expect(docs).toHaveLength(1);
+    const doc = docs[0];
+    expect(doc?.uri).toBe(`/app/mail?message=${id}`);
+    expect((await svc.store.message(id))?.stored).toBe(true);
+    expect(doc?.body).toContain("bob@example.test");
+    expect(doc?.body).toContain("본문");
+    expect(doc?.meta?.["folder"]).toBeTypeOf("string");
   });
 
   it("T4.11/Q4: 읽음/별표/이동/휴지통/영구 삭제를 원본 서버에 반영한다", async () => {

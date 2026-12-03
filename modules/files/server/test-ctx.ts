@@ -16,6 +16,8 @@ export interface FakeCtx extends ModuleContext {
   events: Array<{ type: string; data: unknown }>;
   audits: Array<{ action: string; target?: string }>;
   jobsSent: Array<{ name: string; data: Record<string, unknown> }>;
+  /** ctx.search 호출 기록 (API v5) */
+  searchCalls: Array<{ op: "changed" | "prefix" | "resync"; source: string; ids: string[] }>;
   base: string;
   settings: Record<string, unknown>;
   cleanup: () => Promise<void>;
@@ -92,6 +94,21 @@ export async function createFakeCtx(
     publicOrigin: () => Promise.resolve(null),
     timezone: () => Promise.resolve("Asia/Seoul"),
     db: unusableModuleDb(),
+    search: {
+      changed: (source, ids) => {
+        ctx.searchCalls.push({ op: "changed", source, ids });
+        return Promise.resolve();
+      },
+      removePrefix: (source, prefix) => {
+        ctx.searchCalls.push({ op: "prefix", source, ids: [prefix] });
+        return Promise.resolve();
+      },
+      resync: (source) => {
+        ctx.searchCalls.push({ op: "resync", source, ids: [] });
+        return Promise.resolve();
+      },
+    },
+    searchCalls: [],
     cleanup: () => rm(base, { recursive: true, force: true, maxRetries: 3 }),
     ...overrides,
   };

@@ -5,6 +5,7 @@ import { errorText } from "./connect.ts";
 import { DraftService } from "./drafts.ts";
 import { IdentityService } from "./identities.ts";
 import { createMailApp } from "./routes.ts";
+import { mailConnector } from "./search.ts";
 import { MailService } from "./service.ts";
 
 // mail 서버 (SPEC 7.6, T4.1~T4.20, ADR 023~025)
@@ -57,6 +58,8 @@ export const serverModule = defineServerModule({
     {
       id: "mail",
       name: "메일",
+      // T5.7: 검색 인덱스. 엔진을 못 쓰면 아래 DB 검색으로 대신한다
+      connector: mailConnector(servicesOf(ctx).svc.store),
       search: async (query, opts) => {
         const res = await servicesOf(ctx).svc.list({ q: query, limit: opts.limit });
         return res.items.map((m) => ({
@@ -67,6 +70,7 @@ export const serverModule = defineServerModule({
             200,
           ),
           link: `/app/mail?message=${m.id}`,
+          meta: { from: m.from[0] ?? null, date: m.date },
         }));
       },
     },
