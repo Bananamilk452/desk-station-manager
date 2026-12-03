@@ -10,7 +10,7 @@ import { registerSecretValue } from "./core/redact.ts";
 import { EnvError, loadEnv, oauthEndpointsFromEnv } from "./env.ts";
 import { startJobQueue } from "./jobs/queue.ts";
 import { createLogger } from "./logger.ts";
-import { createLlmProxy } from "./llm/proxy.ts";
+import { allowHost, createLlmProxy } from "./llm/proxy.ts";
 import { installedModules } from "./modules/installed.ts";
 import { tlsServerOptions } from "./server-options.ts";
 import { webStatic } from "./static.ts";
@@ -135,6 +135,9 @@ async function main(): Promise<void> {
               llm: core.llm,
               token: () => proxyToken,
               logger: logger.child({ svc: "llm-proxy" }),
+              ...(env.LLM_PROXY_ALLOWED_HOST === undefined
+                ? {}
+                : { allowRemote: allowHost(env.LLM_PROXY_ALLOWED_HOST) }),
             }).fetch,
             hostname: env.HOST,
             port: env.LLM_PROXY_PORT,

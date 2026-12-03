@@ -10,6 +10,8 @@ export async function ensureInternalToken(
   store: SecretStore,
   name: string,
   file: string | null,
+  /** 파일 권한. 다른 UID의 컨테이너(docrunner 10001)가 그룹으로 읽어야 하면 0o640 */
+  mode = 0o600,
 ): Promise<{ token: string; created: boolean }> {
   let token = await store.get(name);
   let created = false;
@@ -19,7 +21,7 @@ export async function ensureInternalToken(
     created = true;
   }
   registerSecretValue(token);
-  if (file !== null) await writeKeyFile(file, token);
+  if (file !== null) await writeKeyFile(file, token, mode);
   return { token, created };
 }
 

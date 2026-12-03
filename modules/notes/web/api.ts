@@ -31,6 +31,13 @@ export const notesApi = {
     }
     return z.object({ path: z.string(), markdown: z.string() }).parse(body);
   },
+  /** T6.35: DOCX/PDF로 내보내기 (같은 폴더에 새 파일) */
+  exportNote: (path: string, format: "docx" | "pdf") =>
+    apiRequest(`${BASE}/export`, {
+      method: "POST",
+      body: { path, format },
+      schema: z.object({ path: z.string() }),
+    }),
   mkdir: (dir: string, name: string) =>
     apiRequest(`${FILES}/mkdir`, { method: "POST", body: { dir, name, parents: true } }),
   rename: (path: string, name: string) =>

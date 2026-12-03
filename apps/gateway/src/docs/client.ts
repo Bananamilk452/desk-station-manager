@@ -16,7 +16,14 @@ const runResponse = z
     json: z.unknown().optional(),
     outputs: z
       .array(
-        z.object({ name: z.string().regex(/^[^/\\\0]{1,255}$/), size: z.number().int().min(0) }),
+        z.object({
+          // `name.ext` 또는 출력 폴더 안의 `dir/file`
+          name: z
+            .string()
+            .regex(/^[^/\\\0]{1,128}(\/[^/\\\0]{1,128})?$/)
+            .refine((n) => !n.split("/").some((s) => s === "." || s === "..")),
+          size: z.number().int().min(0),
+        }),
       )
       .default([]),
     error: z.object({ code: z.string(), message: z.string() }).optional(),
@@ -70,9 +77,9 @@ export function createDocRunnerClient(cfg: DocRunnerConfig): ModuleDocRunner {
         stdout: r.stdout,
         stderr: r.stderr,
         outputs: r.outputs.map((o) => ({
-          name: path.basename(o.name),
+          name: o.name,
           size: o.size,
-          path: path.join(dir, path.basename(o.name)),
+          path: path.join(dir, ...o.name.split("/")),
         })),
         ...(r.json === undefined ? {} : { json: r.json }),
         ...(r.error === undefined ? {} : { error: r.error }),

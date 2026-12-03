@@ -147,6 +147,8 @@ export interface Core {
   skills: () => Promise<SkillCatalog>;
   /** 내부 LLM 프록시 토큰 (메모리를 쓸 때만) */
   llmProxyToken: string | null;
+  /** 문서 실행기 (compose에 docrunner가 없으면 null) */
+  docs: ModuleDocRunner | null;
   /** 현재 적용 중인 IP allowlist */
   allowlist: () => IpAllowlist;
   /** 실효 공개 주소 (owner 설정 → 환경변수) */
@@ -274,7 +276,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   let docs: ModuleDocRunner | null = null;
   const dr = config.docrunner;
   if (dr !== undefined && dr.url !== null) {
-    const { token } = await ensureInternalToken(secrets, "docs.runner_token", dr.tokenFile);
+    // docrunner(uid 10001)가 그룹 권한으로 읽는다 (gateway는 group_add 10001, ADR 037)
+    const { token } = await ensureInternalToken(secrets, "docs.runner_token", dr.tokenFile, 0o640);
     docs = createDocRunnerClient({
       url: dr.url,
       token: () => token,
@@ -462,6 +465,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     memory,
     skills,
     llmProxyToken,
+    docs,
     allowlist: () => allowlist,
     publicOrigin,
   };

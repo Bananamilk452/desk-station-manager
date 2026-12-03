@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { generateText, jsonSchema, Output } from "@desk/llm";
 import { AppError, ErrorCode } from "@desk/shared";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { bearerMatches } from "../core/internal-token.ts";
 import type { Logger } from "../logger.ts";
@@ -54,6 +55,35 @@ export const chatRequestSchema = z
   })
   .strict();
 
+/** @hono/node-server 소켓의 원격 주소 */
+function remoteAddress(c: Context): string | null {
+  const env: unknown = c.env;
+  if (env !== null && typeof env === "object" && "incoming" in env) {
+    const incoming: unknown = env.incoming;
+    if (incoming !== null && typeof incoming === "object" && "socket" in incoming) {
+      const socket: unknown = incoming.socket;
+      if (socket !== null && typeof socket === "object" && "remoteAddress" in socket)
+        return typeof socket.remoteAddress === "string"
+          ? socket.remoteAddress.replace(/^::ffff:/, "")
+          : null;
+    }
+  }
+  return null;
+}
+
+/** compose 서비스 이름의 현재 IP와 비교한다 (컨테이너가 다시 만들어지면 IP가 바뀌므로 매번 조회) */
+export function allowHost(host: string): (ip: string | null) => Promise<boolean> {
+  return async (ip) => {
+    if (ip === null) return false;
+    try {
+      const addrs = await lookup(host, { all: true });
+      return addrs.some((a) => a.address.replace(/^::ffff:/, "") === ip);
+    } catch {
+      return false;
+    }
+  };
+}
+
 function oaiError(status: number, message: string, type: string, code: string) {
   return { status, body: { error: { message, type, code } } };
 }
@@ -62,9 +92,14 @@ export function createLlmProxy(deps: {
   llm: LlmService;
   token: () => string | null;
   logger: Logger;
+  /** 요청한 쪽 IP가 허용된 컨테이너(hindsight)인가. 없으면 토큰만 본다 (심층 방어) */
+  allowRemote?: (ip: string | null) => Promise<boolean>;
 }) {
   const app = new Hono();
   app.post("/internal/llm/v1/chat/completions", async (c) => {
+    if (deps.allowRemote !== undefined && !(await deps.allowRemote(remoteAddress(c)))) {
+      return c.json(oaiError(403, "forbidden", "invalid_request_error", "forbidden").body, 403);
+    }
     const token = deps.token();
     if (token === null || !bearerMatches(c.req.header("authorization"), token)) {
       const e = oaiError(401, "invalid token", "invalid_request_error", "invalid_api_key");

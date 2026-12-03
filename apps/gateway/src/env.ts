@@ -119,6 +119,8 @@ export const envSchema = z
     MEMORY_KEYS_DIR: optionalString,
     /** 내부 LLM 프록시 포트 (memory 네트워크 전용, 공개하지 않는다) */
     LLM_PROXY_PORT: z.coerce.number().int().min(1).max(65535).default(8090),
+    /** 내부 LLM 프록시를 부를 수 있는 컨테이너 호스트명 (비우면 토큰만 확인) */
+    LLM_PROXY_ALLOWED_HOST: optionalString,
     // 6단계: 문서 실행기 (ADR 033). 비우면 Office/PDF 도구가 꺼진다
     DOCRUNNER_URL: optionalUrl,
     DOCRUNNER_TOKEN_FILE: optionalString,
