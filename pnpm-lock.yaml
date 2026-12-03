@@ -248,6 +248,9 @@ importers:
       '@desk/module-mail':
         specifier: workspace:*
         version: link:../../modules/mail
+      '@desk/module-monitor':
+        specifier: workspace:*
+        version: link:../../modules/monitor
       '@desk/module-notes':
         specifier: workspace:*
         version: link:../../modules/notes
@@ -257,6 +260,9 @@ importers:
       '@desk/module-settings':
         specifier: workspace:*
         version: link:../../modules/settings
+      '@desk/module-terminal':
+        specifier: workspace:*
+        version: link:../../modules/terminal
       '@desk/search':
         specifier: workspace:*
         version: link:../../packages/search
@@ -266,6 +272,9 @@ importers:
       '@hono/node-server':
         specifier: 2.1.11
         version: 2.1.11(hono@4.13.23)
+      '@hono/node-ws':
+        specifier: 1.3.2
+        version: 1.3.2(@hono/node-server@2.1.11(hono@4.13.23))(hono@4.13.23)
       '@hono/zod-validator':
         specifier: 0.9.1
         version: 0.9.1(hono@4.13.23)(zod@4.6.7)
@@ -290,6 +299,9 @@ importers:
       web-push:
         specifier: 3.6.7
         version: 3.6.7
+      ws:
+        specifier: 8.23.1
+        version: 8.23.1
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -300,6 +312,9 @@ importers:
       '@types/web-push':
         specifier: 3.6.4
         version: 3.6.4
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
       pino-pretty:
         specifier: 13.2.0
         version: 13.2.0
@@ -336,6 +351,9 @@ importers:
       '@desk/module-mail':
         specifier: workspace:*
         version: link:../../modules/mail
+      '@desk/module-monitor':
+        specifier: workspace:*
+        version: link:../../modules/monitor
       '@desk/module-notes':
         specifier: workspace:*
         version: link:../../modules/notes
@@ -345,6 +363,9 @@ importers:
       '@desk/module-settings':
         specifier: workspace:*
         version: link:../../modules/settings
+      '@desk/module-terminal':
+        specifier: workspace:*
+        version: link:../../modules/terminal
       '@desk/search':
         specifier: workspace:*
         version: link:../../packages/search
@@ -833,6 +854,34 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
 
+  modules/monitor:
+    dependencies:
+      '@desk/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@desk/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@desk/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tanstack/react-query':
+        specifier: 5.108.4
+        version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      lucide-react:
+        specifier: 1.86.0
+        version: 1.86.0(@types/react@19.3.3)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+
   modules/notes:
     dependencies:
       '@desk/markdown':
@@ -902,6 +951,40 @@ importers:
       '@tanstack/react-query':
         specifier: 5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      lucide-react:
+        specifier: 1.86.0
+        version: 1.86.0(@types/react@19.3.3)(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+
+  modules/terminal:
+    dependencies:
+      '@desk/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@desk/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@desk/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tanstack/react-query':
+        specifier: 5.108.4
+        version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      '@xterm/addon-fit':
+        specifier: 0.11.0
+        version: 0.11.0
+      '@xterm/xterm':
+        specifier: 6.0.0
+        version: 6.0.0
       lucide-react:
         specifier: 1.86.0
         version: 1.86.0(@types/react@19.3.3)(react@19.3.1)
@@ -1199,6 +1282,22 @@ importers:
       shadcn:
         specifier: 4.23.1
         version: 4.23.1
+
+  services/terminal:
+    dependencies:
+      node-pty:
+        specifier: 1.1.0
+        version: 1.1.0
+      ws:
+        specifier: 8.23.1
+        version: 8.23.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/ws':
+        specifier: 8.18.2
+        version: 8.18.2
 
 packages:
 
@@ -2172,6 +2271,13 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
+
+  '@hono/node-ws@1.3.2':
+    resolution: {integrity: sha512-+AmbA68lcspwOTzqTTZlehv0uT5Uc0CPKzTjEOa57LFDz2uyj77Tof1DKu1Eiri2WO1ig4WA1vayExdYDtu5Lg==}
+    engines: {node: '>=18.14.1'}
+    peerDependencies:
+      '@hono/node-server': ^2.1.6
+      hono: ^4.6.0
 
   '@hono/zod-validator@0.9.1':
     resolution: {integrity: sha512-iiv6w0qrIc0arfvCtUqBWsvl4fXjzaTcQcCJTTtCnkawF9HHGE+KjEl0ox3gQJ6rKZEgE3mLExlQCF72M+mNuw==}
@@ -4201,6 +4307,9 @@ packages:
   '@types/web-push@3.6.4':
     resolution: {integrity: sha512-GnJmSr40H3RAnj0s34FNTcJi1hmWFV5KXugE0mYWnYhgTAHLJ/dJKAwDmvPJYMke0RplY2XE9LnM4hqSqKIjhQ==}
 
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
+
   '@types/yauzl@3.4.0':
     resolution: {integrity: sha512-NRPn5w6h8dhcnmx3YIRQcqMywY/+nND/uOkJessedcrowO3C0AssHp3tMJpxKAwOhFOo0OV1y9VtsC5hbKKBAw==}
 
@@ -4366,6 +4475,12 @@ packages:
 
   '@x0k/json-schema-merge@1.3.0':
     resolution: {integrity: sha512-TsfjWf5WZrPu6vcFx2TlRoN4qO73Pg+e5js0xI1DB82dav8mcFe0RJdF/dmwgZNh4O3PNdZ92oDnP9oruMYbNQ==}
+
+  '@xterm/addon-fit@0.11.0':
+    resolution: {integrity: sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g==}
+
+  '@xterm/xterm@6.0.0':
+    resolution: {integrity: sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==}
 
   '@zone-eu/mailsplit@5.4.31':
     resolution: {integrity: sha512-P031SeyobwXE/aZf1f/hN9RZm/t8ZSibCUYA7Us6Fory4b1p5HxNEA08YcfTynkPnvJ3nFjMFguwSp30TXc4Tw==}
@@ -5694,6 +5809,9 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
+  node-addon-api@7.1.1:
+    resolution: {integrity: sha512-5m3bsyrjFWE1xf7nz7YXdN4udnVtXK6/Yfgn5qnahL6bCkf2yKt4k3nuTKAtT4r3IG8JNR2ncsIMdZuAzJjHQQ==}
+
   node-domexception@1.0.0:
     resolution: {integrity: sha512-/jKZoMpw0F8GRwl4/eLROPA3cfcXtLApP0QzLmUT/HuPCZWyB7IY9ZrMeKw2O/nFIqPQB3PVM9aYm0F312AXDQ==}
     engines: {node: '>=10.5.0'}
@@ -5702,6 +5820,9 @@ packages:
   node-fetch@3.3.2:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
+
+  node-pty@1.1.0:
+    resolution: {integrity: sha512-20JqtutY6JPXTUnL0ij1uad7Qe1baT46lyolh2sSENDd4sTzKZ4nmAFkeAARDKwmlLjPx6XKRlwRUxwjOy+lUg==}
 
   node-releases@2.0.66:
     resolution: {integrity: sha512-uSMWN9/XtWzxaE0d9ZNHe00Hda6028AXH3WRjTsK71neiPCSeL5nGSD9MXTQX/6Qx0k7Op1AyyinmIUw9fBzrg==}
@@ -6732,6 +6853,18 @@ packages:
 
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
+
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
 
   wsl-utils@1.0.1:
     resolution: {integrity: sha512-c16PKLIRxBYpR3jSWsdS7SFp0COm5SOQdiFjY818dYFHJbMGuLBszpF07LBWmOS1uzrHa9VGdynsEgoeKy0oOQ==}
@@ -7791,6 +7924,15 @@ snapshots:
   '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:
       hono: 4.13.23
+
+  '@hono/node-ws@1.3.2(@hono/node-server@2.1.11(hono@4.13.23))(hono@4.13.23)':
+    dependencies:
+      '@hono/node-server': 2.1.11(hono@4.13.23)
+      hono: 4.13.23
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   '@hono/zod-validator@0.9.1(hono@4.13.23)(zod@4.6.7)':
     dependencies:
@@ -9700,6 +9842,10 @@ snapshots:
     dependencies:
       '@types/node': 26.6.11
 
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 26.6.11
+
   '@types/yauzl@3.4.0':
     dependencies:
       '@types/node': 26.6.11
@@ -9789,6 +9935,10 @@ snapshots:
   '@x0k/json-schema-merge@1.3.0':
     dependencies:
       '@types/json-schema': 7.0.15
+
+  '@xterm/addon-fit@0.11.0': {}
+
+  '@xterm/xterm@6.0.0': {}
 
   '@zone-eu/mailsplit@5.4.31':
     dependencies:
@@ -11160,6 +11310,8 @@ snapshots:
   napi-windows-process-start-time@0.1.0:
     optional: true
 
+  node-addon-api@7.1.1: {}
+
   node-domexception@1.0.0: {}
 
   node-fetch@3.3.2:
@@ -11167,6 +11319,10 @@ snapshots:
       data-uri-to-buffer: 4.0.1
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
+
+  node-pty@1.1.0:
+    dependencies:
+      node-addon-api: 7.1.1
 
   node-releases@2.0.66: {}
 
@@ -12346,6 +12502,8 @@ snapshots:
   why-is-node-running@3.2.1: {}
 
   wrappy@1.0.2: {}
+
+  ws@8.23.1: {}
 
   wsl-utils@1.0.1:
     dependencies:
