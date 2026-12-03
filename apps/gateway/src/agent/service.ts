@@ -29,7 +29,7 @@ import type { Logger } from "../logger.ts";
 import type { NotificationBus } from "../notifications/bus.ts";
 import type { NotificationService } from "../notifications/service.ts";
 import { gateFor, maxRisk, previewHash, type ApprovalGate } from "./policy.ts";
-import { buildInstructions } from "./prompt.ts";
+import { buildInstructions, buildTurnContext, TURN_CONTEXT_TAG } from "./prompt.ts";
 import type { AgentToolEntry } from "./tools.ts";
 import { toText, truncate, wrapUntrusted } from "./untrusted.ts";
 
@@ -134,6 +134,22 @@ function statusOf(s: string): AgentRunStatus {
 
 function parseMessages(raw: unknown[]): ModelMessage[] {
   return z.array(modelMessageSchema).parse(raw);
+}
+
+/** 마지막 사용자 메시지 앞에 턴 맥락을 붙인다 (이미 붙어 있으면 그대로) */
+export function withTurnContext(messages: ModelMessage[], context: string): ModelMessage[] {
+  const last = messages.at(-1);
+  if (last?.role !== "user") return messages;
+  const parts =
+    typeof last.content === "string"
+      ? [{ type: "text" as const, text: last.content }]
+      : last.content;
+  const first = parts[0];
+  if (first?.type === "text" && first.text.startsWith(`<${TURN_CONTEXT_TAG}>`)) return messages;
+  return [
+    ...messages.slice(0, -1),
+    { ...last, content: [{ type: "text", text: context }, ...parts] },
+  ];
 }
 
 function summarize(value: unknown, max = 300): string {
@@ -665,12 +681,17 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       }
 
       const { model } = await deps.llm.getModel("agent", { runId });
-      const instructions = buildInstructions({
-        now: new Date(),
-        timezone: await deps.timezone(),
-        skills,
-        memoryBlock,
-      });
+      const instructions = buildInstructions({ skills });
+      if (lastIsUser) {
+        // 시각/메모리는 이 턴의 사용자 메시지에 붙여 저장한다. 시스템 프롬프트와 이전 기록이 그대로라
+        // 다음 스텝/턴에서 provider 프롬프트 캐시가 맞는다
+        const context = buildTurnContext({
+          now: new Date(),
+          timezone: await deps.timezone(),
+          memoryBlock,
+        });
+        messages = withTurnContext(messages, context);
+      }
       const tools = buildToolSet(run, entries, state);
       const remaining = Math.max(1, s.maxSteps - run.steps);
 

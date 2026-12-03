@@ -420,6 +420,28 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("memory", () => {
     expect(hs.calls).toContain("PATCH /v1/default/banks/owner/config");
   });
 
+  it("프롬프트 캐시: 시스템 프롬프트와 이전 기록은 다음 턴에도 그대로이고, 시각/메모리는 턴 메시지에 붙는다", async () => {
+    hs.recall = [];
+    script = [{ text: "첫 답" }, { text: "둘째 답" }];
+    const r = await client.json<{ runId: string }>("POST", "/api/agent/runs", { text: "첫 질문" });
+    const first = mock.doStreamCalls.at(-1)?.prompt ?? [];
+    await client.json("POST", `/api/agent/runs/${r.body.runId}/messages`, { text: "둘째 질문" });
+    const second = mock.doStreamCalls.at(-1)?.prompt ?? [];
+    expect(second.length).toBeGreaterThan(first.length);
+    // 첫 호출의 프롬프트 전체가 둘째 호출의 앞부분이다 (캐시 중단점 표시는 빼고 비교)
+    const strip = (m: (typeof first)[number]) => ({ ...m, providerOptions: undefined });
+    expect(second.slice(0, first.length).map(strip)).toEqual(first.map(strip));
+    expect(JSON.stringify(first[0])).not.toContain("지금:");
+    expect(JSON.stringify(second.at(-1))).toContain("<turn_context>");
+    // Anthropic 계열용 중단점: 마지막 system과 마지막 메시지
+    expect(first[0]?.providerOptions).toEqual({
+      anthropic: { cacheControl: { type: "ephemeral" } },
+    });
+    expect(second.at(-1)?.providerOptions).toEqual({
+      anthropic: { cacheControl: { type: "ephemeral" } },
+    });
+  });
+
   it("run 끝 자동 retain: 발화/답변/도구 요약, run_id/tainted 메타데이터 (T6.51)", async () => {
     script = [{ text: "답변입니다" }];
     const r = await client.json<{ runId: string }>("POST", "/api/agent/runs", {

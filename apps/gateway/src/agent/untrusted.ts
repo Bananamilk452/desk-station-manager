@@ -6,7 +6,10 @@ export const MAX_TOOL_RESULT_CHARS = 100_000;
 
 /** `<untrusted_content`, `</untrusted_content`, `<memory`, `</memory` 같은 태그 흉내를 깨뜨린다 (대소문자/공백 무시) */
 export function neutralizeTags(text: string): string {
-  return text.replace(/<\s*(\/?)\s*(untrusted_content|memory|system|instructions)/gi, "‹$1$2");
+  return text.replace(
+    /<\s*(\/?)\s*(untrusted_content|memory|system|instructions|turn_context)/gi,
+    "‹$1$2",
+  );
 }
 
 export function toText(value: unknown): string {

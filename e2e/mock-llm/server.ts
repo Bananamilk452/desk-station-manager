@@ -33,11 +33,10 @@ function plan(
   toolNames: string[],
 ): { tool?: { name: string; args: Json }; text?: string } {
   const lastUserIdx = messages.map((m) => m.role).lastIndexOf("user");
-  // `/skill` 지정으로 앞에 붙은 스킬 본문은 빼고 실제 요청만 본다
-  const user = textOf(messages[lastUserIdx]?.content).replace(
-    /<skill name="[^"]*">[\s\S]*?<\/skill>/g,
-    "",
-  );
+  // `/skill` 지정으로 앞에 붙은 스킬 본문과 턴 맥락(시각/메모리)은 빼고 실제 요청만 본다
+  const user = textOf(messages[lastUserIdx]?.content)
+    .replace(/<skill name="[^"]*">[\s\S]*?<\/skill>/g, "")
+    .replace(/<turn_context>[\s\S]*?<\/turn_context>/g, "");
   const after = messages.slice(lastUserIdx + 1);
   const toolResults = after.filter((m) => m.role === "tool").map((m) => textOf(m.content));
   const called = after.flatMap((m) => (m.tool_calls ?? []).map((t) => t.function.name));

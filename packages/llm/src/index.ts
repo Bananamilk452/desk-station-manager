@@ -3,11 +3,13 @@
 // gateway/모듈은 provider 대신 이 패키지가 만든 모델 객체와 아래에서 다시 내보내는 AI SDK 함수만 쓴다.
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import { wrapLanguageModel } from "ai";
+import { promptCacheMiddleware } from "./cache.ts";
 import { providerEntry, type ProviderValues } from "./registry.ts";
 import { guardMiddleware, usageMiddleware, type UsageEvent } from "./usage.ts";
 
 export const LLM_PACKAGE_NAME = "@desk/llm";
 
+export * from "./cache.ts";
 export * from "./registry.ts";
 export * from "./usage.ts";
 export * from "./url.ts";
@@ -50,6 +52,7 @@ export function createTrackedModel(opts: TrackedModelOptions): LanguageModelV4 {
     middleware: [
       ...(opts.guard === undefined ? [] : [guardMiddleware(opts.guard)]),
       usageMiddleware(opts.onUsage),
+      promptCacheMiddleware(),
     ],
   });
 }

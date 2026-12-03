@@ -59,6 +59,18 @@ LLM은 `e2e/mock-llm`(OpenAI 호환, 키워드별로 정해진 도구 호출, MC
   `tainted` 태그 → run 오염), run 끝 자동 retain(작업 큐), `recall_memory`/`reflect_memory`/`remember`(삭제 도구 없음), 메모리 탭(목록/검색/삭제/전체 삭제(재인증)/내보내기/설정).
 - **화면**: 에이전트 앱(대화/승인 카드/스킬/MCP/메모리/도구), LLM 설정 앱(Provider/모델/단가/비용), 설치 마법사 LLM 안내(T6.14), 스포트라이트 `?`(T6.28), notes 내보내기 메뉴.
 
+## 프롬프트 캐시
+
+- 시스템 프롬프트는 run 안에서 바뀌지 않는다(스킬 목록은 run 시작 시 고정). 현재 시각과 recall한 메모리는 턴마다 사용자 메시지 앞의
+  `<turn_context>`로 붙여 대화 기록에 저장한다. 그래서 같은 턴의 다음 스텝과 다음 턴에서 시스템 프롬프트 + 도구 정의 + 이전 기록이 같은 앞부분으로 남는다.
+- OpenAI/DeepSeek/Gemini/xAI 등은 자동 prefix 캐시다. Anthropic 계열은 `promptCacheMiddleware`(`packages/llm/src/cache.ts`)가
+  마지막 system 메시지와 마지막 메시지에 `cacheControl` 중단점을 단다. 캐시 읽기/쓰기 토큰은 `llm_usage`에 기록되고 비용에 반영된다.
+- 실제 API 확인 (DeepSeek `deepseek-flash`, 2026-12-03, E2E 스택 데이터): RAG → 이어 묻기 → 메모 만들기(승인) → `/mail-writing` 초안(승인) → PDF 생성(승인)이 모두 동작했다.
+  - 같은 턴 안의 스텝: 입력의 97~99%가 캐시에서 읽혔다(예: 26,960 중 26,240). 새 run도 시스템 프롬프트와 도구 정의(약 25k 토큰)가 캐시에 맞았다.
+  - 다음 턴: 시스템 프롬프트와 도구 정의까지만 맞았다. DeepSeek은 지난 턴의 추론 내용(reasoning)을 다시 보내지 않으므로, 첫 assistant 메시지부터 앞부분이 달라진다(provider 특성).
+  - 메모리(Hindsight → 내부 프록시 → DeepSeek): 한국어 사실/observation 추출이 정상이었다. 전체 비용은 약 0.05달러였다.
+- 도구 정의만 약 25k 토큰이다(문서 도구 30개 포함). 캐시로 비용은 작지만, 도구를 필요할 때만 싣는 방식은 후속 과제로 둔다.
+
 ## 새 의존성/이미지
 
 | 패키지/이미지                                                               | 버전       | 라이선스    | 이유                                                     |

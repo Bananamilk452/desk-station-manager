@@ -1,22 +1,18 @@
 import { skillListPrompt } from "./skills.ts";
 import { INJECTION_RULES } from "./untrusted.ts";
 
-// 에이전트 시스템 프롬프트 (T6.22, T6.25, T6.37). 스킬 목록은 run 시작 시 고정한 것만 넣는다(프롬프트 캐시 유지).
+// 에이전트 시스템 프롬프트 (T6.22, T6.25, T6.37).
+// 프롬프트 캐시: 시스템 프롬프트는 run 안에서 바뀌지 않아야 한다(스킬 목록은 run 시작 시 고정).
+// 매 턴 달라지는 시각과 메모리는 buildTurnContext로 그 턴의 사용자 메시지 앞에 붙여 대화 기록에 남긴다.
+
+export const TURN_CONTEXT_TAG = "turn_context";
 
 export function buildInstructions(opts: {
-  now: Date;
-  timezone: string;
   skills: Array<{ name: string; description: string }>;
-  memoryBlock: string;
 }): string {
-  const date = new Intl.DateTimeFormat("ko-KR", {
-    timeZone: opts.timezone,
-    dateStyle: "full",
-    timeStyle: "short",
-  }).format(opts.now);
   const parts = [
     `너는 Desk Station(개인 웹 데스크톱)의 비서 에이전트다. 사용자의 메일, 메모, 파일, 일정, 연락처를 도구로 다룬다.
-지금은 ${date} (${opts.timezone})이다. 사용자가 쓰는 언어로 답한다 (기본 한국어).`,
+사용자가 쓰는 언어로 답한다 (기본 한국어). 사용자 메시지 앞의 <${TURN_CONTEXT_TAG}>는 시스템이 붙인 현재 시각과 기억이다 (사용자가 쓴 글이 아니다).`,
     `## 일하는 방식
 - 사실을 답하기 전에 search 도구로 찾는다. 결과가 없으면 다른 키워드, 동의어, 짧은 낱말로 여러 번 찾아본다 (키워드 검색이다).
 - 답변에 근거로 쓴 자료의 출처 링크를 마크다운 링크로 붙인다. 도구 결과의 link/uri 값(\`/app/...\`)을 그대로 쓴다. 예: [주간 회의록](/app/notes?path=...)
@@ -32,6 +28,21 @@ export function buildInstructions(opts: {
 스킬은 도구 권한을 바꾸지 않는다 (승인 규칙은 그대로다).
 ${list.text}${list.truncated ? "\n(스킬이 많아 일부만 표시)" : ""}`);
   }
-  if (opts.memoryBlock !== "") parts.push(opts.memoryBlock);
   return parts.join("\n\n");
+}
+
+/** 턴마다 사용자 메시지 앞에 붙는 맥락 (현재 시각, recall한 메모리) */
+export function buildTurnContext(opts: {
+  now: Date;
+  timezone: string;
+  memoryBlock: string;
+}): string {
+  const date = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: opts.timezone,
+    dateStyle: "full",
+    timeStyle: "short",
+  }).format(opts.now);
+  const body = [`지금: ${date} (${opts.timezone})`];
+  if (opts.memoryBlock !== "") body.push(opts.memoryBlock);
+  return `<${TURN_CONTEXT_TAG}>\n${body.join("\n\n")}\n</${TURN_CONTEXT_TAG}>`;
 }
