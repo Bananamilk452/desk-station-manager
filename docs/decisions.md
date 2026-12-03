@@ -60,3 +60,5 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 | 2026-12-03 | 에이전트는 gateway 코어 + 얇은 모듈, 내장 승인 + 서버 재확인(해시 고정).            | ADR 035 |
 | 2026-12-03 | Hindsight 1.3.1 API 이미지 + API 키 + memory 네트워크, `memory` 프로필로 켠다.      | ADR 036 |
 | 2026-12-03 | docrunner는 Hermes 2ce45c3 고정, 계약 `tools.json`, LibreOffice 매크로 잠금.        | ADR 037 |
+| 2026-12-03 | 터미널은 재인증 + 1회용 티켓 WS, stdio MCP는 terminal 브리지가 등록값만 실행한다.   | ADR 038 |
+| 2026-12-03 | monitor는 읽기 전용 docker-socket-proxy + fetch/zod, 호스트 지표는 /proc 직접.      | ADR 039 |
