@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { DEFAULT_MAIL_ENDPOINTS, type MailEndpoints } from "@desk/module-sdk/server";
 import type { AccountServiceName, OAuthProvider } from "@desk/shared";
 import { z } from "zod";
 
@@ -15,6 +16,8 @@ export interface OAuthEndpoints {
   googleApi: string;
   googlePeopleApi: string;
   microsoftGraph: string;
+  /** IMAP/SMTP/Mailgun 주소 (4단계, ADR 023) */
+  mail: MailEndpoints;
 }
 
 export const DEFAULT_OAUTH_ENDPOINTS: OAuthEndpoints = {
@@ -25,6 +28,7 @@ export const DEFAULT_OAUTH_ENDPOINTS: OAuthEndpoints = {
   googleApi: "https://www.googleapis.com",
   googlePeopleApi: "https://people.googleapis.com",
   microsoftGraph: "https://graph.microsoft.com",
+  mail: DEFAULT_MAIL_ENDPOINTS,
 };
 
 export interface OAuthClient {

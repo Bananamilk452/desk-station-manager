@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@desk/db": "workspace:*",
     "@desk/shared": "workspace:*",
     "zod": "4.6.7"
   },

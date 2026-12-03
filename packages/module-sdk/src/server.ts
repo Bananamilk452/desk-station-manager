@@ -1,8 +1,10 @@
+import type { ModuleDatabase } from "@desk/db/module-db";
 import type {
   AccountCredentials,
   AccountInfo,
   AccountKind,
   AccountServiceName,
+  ServerEndpoint,
 } from "@desk/shared";
 import type { z } from "zod";
 import {
@@ -55,11 +57,38 @@ export class AccountAuthError extends Error {
   }
 }
 
+/** 메일 서버 주소 (API v4, ADR 023). 운영 기본값은 실제 서비스이고 E2E에서만 목 서버로 바꾼다. */
+export interface MailEndpoints {
+  google: { imap: ServerEndpoint; smtp: ServerEndpoint };
+  microsoft: { imap: ServerEndpoint; smtp: ServerEndpoint };
+  /** Mailgun API 기본 주소 (지역별) */
+  mailgunApi: { us: string; eu: string };
+  mailgunSmtp: { us: ServerEndpoint; eu: ServerEndpoint };
+}
+
+export const DEFAULT_MAIL_ENDPOINTS: MailEndpoints = {
+  google: {
+    imap: { host: "imap.gmail.com", port: 993, security: "tls" },
+    smtp: { host: "smtp.gmail.com", port: 465, security: "tls" },
+  },
+  microsoft: {
+    imap: { host: "outlook.office365.com", port: 993, security: "tls" },
+    smtp: { host: "smtp.office365.com", port: 587, security: "starttls" },
+  },
+  mailgunApi: { us: "https://api.mailgun.net", eu: "https://api.eu.mailgun.net" },
+  mailgunSmtp: {
+    us: { host: "smtp.mailgun.org", port: 587, security: "starttls" },
+    eu: { host: "smtp.eu.mailgun.org", port: 587, security: "starttls" },
+  },
+};
+
 /** OAuth 계정의 API 주소 (테스트에서 목 서버로 바꿀 수 있다) */
 export interface AccountEndpoints {
   googleApi: string;
   googlePeopleApi: string;
   microsoftGraph: string;
+  /** API v4 */
+  mail: MailEndpoints;
 }
 
 /**
@@ -121,6 +150,12 @@ export interface ModuleContext {
   publicOrigin: () => Promise<string | null>;
   /** 소유자 시간대 (IANA, 예: `Asia/Seoul`) */
   timezone: () => Promise<string>;
+  // ── API v4 (ADR 023) ──
+  /**
+   * 모듈 자기 테이블(`<moduleId>_*`, `@desk/db/<moduleId>`)용 DB 핸들. 코어 테이블은 만지지 않는다
+   * (modules/**에서 `@desk/db`, `@desk/db/schema` import는 lint가 막는다).
+   */
+  db: ModuleDatabase;
 }
 
 export interface SearchResult {

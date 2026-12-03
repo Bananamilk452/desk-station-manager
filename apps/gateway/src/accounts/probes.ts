@@ -237,23 +237,16 @@ export async function probeDav(
   }
 }
 
-export function mailgunApiBase(region: "us" | "eu"): string {
-  return region === "eu" ? "https://api.eu.mailgun.net" : "https://api.mailgun.net";
-}
-
-export function mailgunSmtpHost(region: "us" | "eu"): string {
-  return region === "eu" ? "smtp.eu.mailgun.org" : "smtp.mailgun.org";
-}
-
+/** apiBase: 지역별 Mailgun API 주소 (`https://api.mailgun.net`, 테스트에서는 목 서버) */
 export async function probeMailgunApi(
   fetchFn: FetchFn,
-  region: "us" | "eu",
+  apiBase: string,
   domain: string,
   apiKey: string,
 ): Promise<ProbeResult> {
   try {
     const res = await fetchFn(
-      `${mailgunApiBase(region)}/v3/domains/${encodeURIComponent(domain)}`,
+      `${apiBase.replace(/\/$/, "")}/v3/domains/${encodeURIComponent(domain)}`,
       {
         headers: { authorization: basicAuth("api", apiKey), accept: "application/json" },
         signal: AbortSignal.timeout(TIMEOUT_MS),

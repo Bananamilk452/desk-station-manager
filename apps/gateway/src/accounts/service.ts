@@ -37,14 +37,7 @@ import {
   type OAuthEndpoints,
   type OAuthService,
 } from "./oauth.ts";
-import {
-  mailgunSmtpHost,
-  probeDav,
-  probeImap,
-  probeMailgunApi,
-  probeSmtp,
-  type ProbeResult,
-} from "./probes.ts";
+import { probeDav, probeImap, probeMailgunApi, probeSmtp, type ProbeResult } from "./probes.ts";
 
 // 연결된 계정 서비스 (SPEC 7.3, T3.1~T3.9, ADR 017/018).
 // 토큰 저장(암호화)/갱신/재동의 감지를 여기 한 곳에서 한다. 모듈은 ctx.accounts(moduleApi)만 쓴다.
@@ -369,18 +362,20 @@ export function createAccountService(deps: AccountServiceDeps) {
     } else if (input.config.method === "api") {
       push(
         "Mailgun API",
-        await probeMailgunApi(fetchFn, input.config.region, input.config.domain, input.secret),
+        await probeMailgunApi(
+          fetchFn,
+          deps.endpoints.mail.mailgunApi[input.config.region],
+          input.config.domain,
+          input.secret,
+        ),
       );
     } else {
       push(
         "Mailgun SMTP",
-        await probeSmtp(
-          { host: mailgunSmtpHost(input.config.region), port: 587, security: "starttls" },
-          {
-            username: input.config.smtpUsername ?? `postmaster@${input.config.domain}`,
-            password: input.secret,
-          },
-        ),
+        await probeSmtp(deps.endpoints.mail.mailgunSmtp[input.config.region], {
+          username: input.config.smtpUsername ?? `postmaster@${input.config.domain}`,
+          password: input.secret,
+        }),
       );
     }
     return { ok: checks.every((c) => c.ok), checks };
@@ -772,6 +767,7 @@ export function createAccountService(deps: AccountServiceDeps) {
         googleApi: deps.endpoints.googleApi,
         googlePeopleApi: deps.endpoints.googlePeopleApi,
         microsoftGraph: deps.endpoints.microsoftGraph,
+        mail: deps.endpoints.mail,
       }),
     }),
   };

@@ -18,6 +18,14 @@ const files: Record<string, string> = {
     'import { createOllama } from "ollama-ai-provider";\nexport const o = createOllama;\n',
   "apps/web/src/ok-react.ts":
     'import { useChat } from "@ai-sdk/react";\nexport const u = useChat;\n',
+  // 모듈 SDK v4 (ADR 023): 모듈은 자기 테이블만
+  "modules/mail/server/bad-db.ts": 'import { schema } from "@desk/db";\nexport const s = schema;\n',
+  "modules/mail/server/bad-schema.ts":
+    'import { owner } from "@desk/db/schema";\nexport const o = owner;\n',
+  "modules/mail/server/ok-own.ts":
+    'import { mailMessages } from "@desk/db/mail";\nexport const m = mailMessages;\n',
+  "apps/gateway/src/ok-core-db.ts":
+    'import { schema } from "@desk/db";\nexport const s = schema;\n',
 };
 
 interface Diagnostic {
@@ -107,5 +115,21 @@ describe("LLM import 제한", () => {
 
   it("UI 훅(@ai-sdk/react)은 허용한다", () => {
     expect(flagged("apps/web/src/ok-react.ts")).toBe(false);
+  });
+});
+
+describe("모듈 DB 접근 제한 (ADR 023)", () => {
+  it("모듈에서 @desk/db 루트와 코어 스키마를 막는다", () => {
+    expect(flagged("modules/mail/server/bad-db.ts")).toBe(true);
+    expect(flagged("modules/mail/server/bad-schema.ts")).toBe(true);
+  });
+
+  it("모듈 자기 테이블과 gateway의 코어 접근은 허용한다", () => {
+    expect(flagged("modules/mail/server/ok-own.ts")).toBe(false);
+    expect(flagged("apps/gateway/src/ok-core-db.ts")).toBe(false);
+  });
+
+  it("모듈에서도 LLM SDK 제한은 그대로다", () => {
+    expect(flagged("modules/agent/server/bad-community.ts")).toBe(true);
   });
 });

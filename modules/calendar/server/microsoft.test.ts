@@ -1,4 +1,5 @@
 import { createFakeCtx, type FakeCtx } from "@desk/module-files/test-ctx";
+import { DEFAULT_MAIL_ENDPOINTS } from "@desk/module-sdk/server";
 import type { AccountInfo } from "@desk/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -218,7 +219,12 @@ describe("Microsoft Graph 캘린더 (T3.20)", () => {
         },
         getCredentials: () => Promise.resolve(null),
         reportAuthFailure: () => Promise.resolve(),
-        endpoints: () => ({ googleApi: GRAPH, googlePeopleApi: GRAPH, microsoftGraph: GRAPH }),
+        endpoints: () => ({
+          googleApi: GRAPH,
+          googlePeopleApi: GRAPH,
+          microsoftGraph: GRAPH,
+          mail: DEFAULT_MAIL_ENDPOINTS,
+        }),
       },
     });
     const svc = new CalendarService(ctx, {

@@ -1,6 +1,16 @@
 import { randomBytes } from "node:crypto";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import type { ModuleDatabase } from "./module-db.ts";
 import { createDb, runMigrations, type DbHandle } from "./index.ts";
+
+/** 모듈 테스트용 `ctx.db` (모듈 SDK v4) */
+export { moduleDb } from "./index.ts";
+
+/** DB가 없는 모듈 테스트용 `ctx.db`. 쿼리를 실행하면 실패한다. */
+export function unusableModuleDb(): ModuleDatabase {
+  return drizzle.mock();
+}
 
 /** DB 통합 테스트용 URL. 없으면 해당 테스트는 건너뛴다. */
 export const TEST_DATABASE_URL = process.env["TEST_DATABASE_URL"];

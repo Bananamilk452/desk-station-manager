@@ -17,6 +17,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@desk/db": "workspace:*",
     "@desk/markdown": "workspace:*",
     "@desk/module-sdk": "workspace:*",
     "@desk/shared": "workspace:*",

@@ -1,5 +1,6 @@
 import { createFakeCtx, type FakeCtx } from "@desk/module-files/test-ctx";
 import { DavClient } from "@desk/dav";
+import { DEFAULT_MAIL_ENDPOINTS } from "@desk/module-sdk/server";
 import type { AccountInfo } from "@desk/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -144,7 +145,12 @@ function googleCtx(notified: unknown[] = []) {
       getAccessToken: () => Promise.resolve("google-token"),
       getCredentials: () => Promise.resolve(null),
       reportAuthFailure: () => Promise.resolve(),
-      endpoints: () => ({ googleApi: GOOGLE, googlePeopleApi: GOOGLE, microsoftGraph: GOOGLE }),
+      endpoints: () => ({
+        googleApi: GOOGLE,
+        googlePeopleApi: GOOGLE,
+        microsoftGraph: GOOGLE,
+        mail: DEFAULT_MAIL_ENDPOINTS,
+      }),
     },
   });
 }

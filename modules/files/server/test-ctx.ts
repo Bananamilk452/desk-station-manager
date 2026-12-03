@@ -1,9 +1,16 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { AccountAuthError, REAUTH_HEADER, type ModuleContext } from "@desk/module-sdk/server";
+import { unusableModuleDb } from "@desk/db/testing";
+import {
+  AccountAuthError,
+  DEFAULT_MAIL_ENDPOINTS,
+  REAUTH_HEADER,
+  type ModuleContext,
+} from "@desk/module-sdk/server";
 
 // 테스트 전용 ModuleContext: DB 없이 메모리 kv, 이벤트 기록, 임시 데이터 디렉터리.
+// ctx.db는 쿼리하면 실패하는 핸들이다 (DB 테스트는 overrides로 실제 핸들을 넘긴다).
 
 export interface FakeCtx extends ModuleContext {
   events: Array<{ type: string; data: unknown }>;
@@ -78,11 +85,13 @@ export async function createFakeCtx(
         googleApi: "https://www.googleapis.com",
         googlePeopleApi: "https://people.googleapis.com",
         microsoftGraph: "https://graph.microsoft.com",
+        mail: DEFAULT_MAIL_ENDPOINTS,
       }),
     },
     localDav: null,
     publicOrigin: () => Promise.resolve(null),
     timezone: () => Promise.resolve("Asia/Seoul"),
+    db: unusableModuleDb(),
     cleanup: () => rm(base, { recursive: true, force: true, maxRetries: 3 }),
     ...overrides,
   };
