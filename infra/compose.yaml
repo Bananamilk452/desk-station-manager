@@ -30,6 +30,11 @@ services:
       SMB_UID: ${PUID:-1000}
       # 3단계: 내부 Radicale (캘린더/연락처 원본, /dav 프록시 대상)
       RADICALE_URL: http://radicale:5232
+      # 5단계: 검색 엔진 (ADR 027). 마스터 키는 gateway가 처음 기동할 때 만들어 암호화 저장하고,
+      # meilisearch 컨테이너에는 두 컨테이너만 마운트하는 search-key 볼륨의 파일로 넘긴다.
+      MEILI_URL: http://meilisearch:7700
+      MEILI_KEY_FILE: /run/desk-search/master.key
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-}
     volumes:
       # config 볼륨에 마스터 키(master.key, 0600)가 생긴다. 반드시 백업한다 (SPEC 5.3).
       - config:/config
@@ -40,6 +45,8 @@ services:
       - mail-data:/data/mail
       # 썸네일 캐시 (지워도 된다)
       - cache:/cache
+      # 5단계: Meilisearch 마스터 키 전달용 (meilisearch만 읽기 전용으로 같이 마운트)
+      - search-key:/run/desk-search
       # gateway 자체 TLS를 쓸 때: 인증서 디렉터리를 마운트하고 TLS_CERT/TLS_KEY에 컨테이너 경로를 적는다.
       # - ./certs:/certs:ro
     networks:
@@ -61,6 +68,34 @@ services:
       - dav-data:/data
     networks:
       - internal
+
+  # 검색 인덱스 (T5.1, ADR 002/026/027). 내부 전용. 원본이 아닌 파생 인덱스라 백업하지 않는다
+  # (어긋나면 `docker compose exec gateway pnpm cli reindex`로 다시 만든다).
+  meilisearch:
+    image: getmeili/meilisearch:v1.59.0
+    restart: unless-stopped
+    # gateway가 키 파일을 쓸 때까지 기다렸다가 그 키로 시작한다
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        while [ ! -s /run/desk-search/master.key ]; do sleep 1; done;
+        MEILI_MASTER_KEY="$$(cat /run/desk-search/master.key)" exec /bin/meilisearch
+    environment:
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_DB_PATH: /meili_data/data.ms
+    volumes:
+      - meili-data:/meili_data
+      - search-key:/run/desk-search:ro
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7700/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
 
   postgres:
     # 공식 이미지 그대로 사용 (ADR 002). 포트는 공개하지 않는다.
@@ -142,6 +177,10 @@ volumes:
   dav-data:
   # 메일 원문 복제본 (메타는 Postgres). 백업 대상
   mail-data:
+  # 검색 인덱스 (파생 데이터, 백업 대상 아님)
+  meili-data:
+  # Meilisearch 마스터 키 파일 (gateway가 쓴다)
+  search-key:
   cache:
   caddy-data:
   caddy-config:
