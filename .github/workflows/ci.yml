@@ -32,8 +32,15 @@ jobs:
           --health-retries 20
     env:
       TEST_DATABASE_URL: postgres://desk:desk@localhost:5432/desk
+      # 3단계: 캘린더/연락처 왕복 테스트용 Radicale (services/radicale 이미지)
+      TEST_RADICALE_URL: http://localhost:5232
     steps:
       - uses: actions/checkout@v7
+      - name: Start radicale
+        run: |
+          docker build -t desk-station-radicale:local services/radicale
+          docker run -d --name radicale -p 5232:5232 desk-station-radicale:local
+          for i in $(seq 1 30); do nc -z localhost 5232 && break; sleep 1; done
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
