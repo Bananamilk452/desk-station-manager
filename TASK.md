@@ -13,10 +13,10 @@
 
 구현 전에 답을 받아야 하는 항목입니다. 답변은 `docs/decisions.md`에 기록합니다.
 
-- [ ] Q1. 공개 주소/도메인 계획 (HTTPS, OAuth, 패스키가 이것에 의존) → 3, 4단계 전까지
-- [ ] Q2. 사용할 외부 서비스 목록 (Gmail, Outlook, Google Calendar, 회사 계정 여부) → 3단계 전까지
-- [ ] Q3. Mailgun 사용 방식: Gmail 별칭 경유 유지 vs 직접 발송 전환 → 4단계 전까지
-- [ ] Q4. 메일 변경(읽음/삭제)을 원본 서버에 반드시 반영해야 하는지 → 4단계 전까지
+- [x] Q1. 공개 주소/도메인 계획 (HTTPS, OAuth, 패스키가 이것에 의존) → 3, 4단계 전까지
+- [x] Q2. 사용할 외부 서비스 목록 (Gmail, Outlook, Google Calendar, 회사 계정 여부) → 3단계 전까지
+- [x] Q3. Mailgun 사용 방식: Gmail 별칭 경유 유지 vs 직접 발송 전환 → 4단계 전까지
+- [x] Q4. 메일 변경(읽음/삭제)을 원본 서버에 반드시 반영해야 하는지 → 4단계 전까지
 
 ## 사전 조사 (SPEC 11절)
 
@@ -243,7 +243,7 @@
 - [x] T3.17 Google Calendar provider: syncToken 증분 동기화, 쓰기 반영
 - [x] T3.18 일반 CalDAV provider (`tsdav`)
 - [x] T3.19 ICS 구독 provider (URL 폴링, 읽기 전용)
-- [ ] T3.20 (선택) Microsoft Graph provider (계정/토큰만 준비, 동기화는 미구현, ADR 019)
+- [ ] T3.20 (선택) Microsoft Graph provider (계정/토큰만 준비, 동기화는 미구현, ADR 019). Q2 답변으로 필요해짐
 - [x] T3.21 동기화 작업 스케줄 (작업 큐)
 - [x] T3.22 UI: FullCalendar 또는 Schedule-X (ADR로 선택), 일정 생성/수정/삭제
 - [x] T3.23 캘린더별 표시/색상, 새 일정 기본 저장 캘린더 설정
