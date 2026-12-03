@@ -39,6 +39,11 @@ docker compose logs gateway | grep "설정 토큰"   # 설치 마법사 토큰
 
 파일 소유자는 UID/GID 1000(gateway의 `node` 사용자)이다. samba는 모든 파일을 같은 사용자로 만든다(`PUID`, `PGID`).
 
+## 연결된 계정, 캘린더, 연락처
+
+- 외부 계정(Google, Microsoft, IMAP/SMTP, CalDAV/CardDAV, Mailgun) 연결: [accounts.md](accounts.md). Google/Microsoft는 HTTPS 공개 주소가 필요하다.
+- 폰(DAVx⁵ 등)과 캘린더·연락처 동기화: [dav.md](dav.md). 내장 Radicale은 포트를 공개하지 않고, gateway의 `/dav`가 앱 비밀번호로만 받는다.
+
 ## 백업
 
-`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`를 백업한다. `cache`, `samba-auth`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).
+`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본)를 백업한다. `cache`, `samba-auth`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).
