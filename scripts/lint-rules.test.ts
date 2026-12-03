@@ -16,6 +16,13 @@ const files: Record<string, string> = {
   "apps/gateway/src/bad-vendor.ts": 'import OpenAI from "openai";\nexport const c = OpenAI;\n',
   "modules/agent/server/bad-community.ts":
     'import { createOllama } from "ollama-ai-provider";\nexport const o = createOllama;\n',
+  // ADR 034: v2 이름의 커뮤니티 provider와 AI SDK 본체도 packages/llm(@desk/llm 재노출)으로만
+  "modules/agent/server/bad-community-v2.ts":
+    'import { createOllama } from "ollama-ai-provider-v2";\nexport const o = createOllama;\n',
+  "apps/gateway/src/bad-ai-core.ts":
+    'import { streamText } from "ai";\nexport const s = streamText;\n',
+  "packages/llm/src/ok-ai-core.ts":
+    'import { streamText } from "ai";\nexport const s = streamText;\n',
   "apps/web/src/ok-react.ts":
     'import { useChat } from "@ai-sdk/react";\nexport const u = useChat;\n',
   // 모듈 SDK v4 (ADR 023): 모듈은 자기 테이블만
@@ -111,6 +118,12 @@ describe("LLM import 제한", () => {
 
   it("밖에서 커뮤니티 provider를 막는다", () => {
     expect(flagged("modules/agent/server/bad-community.ts")).toBe(true);
+  });
+
+  it("v2 커뮤니티 provider와 ai 본체도 밖에서 막는다 (ADR 034)", () => {
+    expect(flagged("modules/agent/server/bad-community-v2.ts")).toBe(true);
+    expect(flagged("apps/gateway/src/bad-ai-core.ts")).toBe(true);
+    expect(flagged("packages/llm/src/ok-ai-core.ts")).toBe(false);
   });
 
   it("UI 훅(@ai-sdk/react)은 허용한다", () => {

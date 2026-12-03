@@ -35,6 +35,15 @@ services:
       MEILI_URL: http://meilisearch:7700
       MEILI_KEY_FILE: /run/desk-search/master.key
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:-}
+      # 6단계: 에이전트 장기 메모리 (ADR 032, 036). `COMPOSE_PROFILES=memory`일 때만 hindsight가 뜬다.
+      # 꺼져 있으면 gateway는 메모리 기능을 비활성으로 표시한다. 토큰은 gateway가 만들어 memory-keys 볼륨에 쓴다.
+      HINDSIGHT_URL: http://hindsight:8888
+      MEMORY_KEYS_DIR: /run/desk-memory
+      LLM_PROXY_ALLOWED_HOST: hindsight
+      # 6단계: 문서 실행기 (ADR 033, 037). 내부 토큰 파일은 docrunner와 공유한다
+      DOCRUNNER_URL: http://docrunner:8080
+      DOCRUNNER_TOKEN_FILE: /run/desk-docs/token
+      DOCRUNNER_SCRATCH_DIR: /scratch
     volumes:
       # config 볼륨에 마스터 키(master.key, 0600)가 생긴다. 반드시 백업한다 (SPEC 5.3).
       - config:/config
@@ -47,16 +56,71 @@ services:
       - cache:/cache
       # 5단계: Meilisearch 마스터 키 전달용 (meilisearch만 읽기 전용으로 같이 마운트)
       - search-key:/run/desk-search
+      # 6단계: Hindsight 토큰(llm.token, api.key)과 docrunner 토큰, 문서 결과 scratch
+      - memory-keys:/run/desk-memory
+      - docrunner-token:/run/desk-docs
+      - docrunner-scratch:/scratch
       # gateway 자체 TLS를 쓸 때: 인증서 디렉터리를 마운트하고 TLS_CERT/TLS_KEY에 컨테이너 경로를 적는다.
       # - ./certs:/certs:ro
     networks:
       - internal
       - public
+      # memory: gateway + hindsight만 (내부 LLM 프록시 :8090도 여기서만 닿는다), docs: gateway + docrunner만
+      - memory
+      - docs
+    # docrunner(uid 10001)와 scratch/토큰 볼륨을 그룹 권한으로 나눠 쓴다 (ADR 037)
+    group_add:
+      - "10001"
     depends_on:
       postgres:
         condition: service_healthy
       radicale:
         condition: service_healthy
+      # 볼륨 소유자/권한(10001, 2770)을 docrunner 이미지에서 가져오도록 먼저 마운트한다
+      docrunner:
+        condition: service_started
+
+  # 문서 실행기 (T6.57~T6.59, ADR 033, 037): Hermes Office/PDF 스크립트 + LibreOffice.
+  # 외부 통신 없는 docs 네트워크, 파일 볼륨 읽기 전용, 출력은 scratch에만. 결과를 파일 볼륨에 반영하는 것은 gateway다.
+  docrunner:
+    image: ${DOCRUNNER_IMAGE:-desk-station-docrunner:local}
+    build:
+      context: ../services/docrunner
+      target: runtime
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 256
+    environment:
+      FILES_ROOT: /data/files
+      SCRATCH_ROOT: /scratch
+      DOCRUNNER_TOKEN_FILE: /run/desk-docrunner/token
+      DOCRUNNER_MAX_CONCURRENCY: "2"
+    volumes:
+      - files-data:/data/files:ro
+      - docrunner-scratch:/scratch
+      - docrunner-token:/run/desk-docrunner:ro
+    networks:
+      - docs
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4).status == 200 else 1)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # gateway가 토큰을 쓸 때까지 최대 120초 기다린다
+      start_period: 150s
 
   # CalDAV/CardDAV (T3.10, ADR 020). 내부 전용: 포트를 공개하지 않고 gateway가 /dav로 프록시한다.
   radicale:
@@ -96,6 +160,101 @@ services:
       timeout: 3s
       retries: 30
       start_period: 30s
+
+  # ── 에이전트 장기 메모리 (T6.47, ADR 032, 036). 프로필 memory (RAM 약 2.2GB) ──
+  # 일회성: 인터넷이 되는 public 네트워크에서 다국어 임베딩/리랭커 모델을 볼륨에 받는다 (약 250MB, 처음 한 번)
+  hindsight-models:
+    profiles: ["memory"]
+    image: ghcr.io/vectorize-io/hindsight-api:1.3.1
+    restart: "no"
+    entrypoint: ["python3", "-c"]
+    command:
+      - "from sentence_transformers import SentenceTransformer, CrossEncoder; SentenceTransformer('hindsight-ai/hs-embed-1'); CrossEncoder('hindsight-ai/hs-rerank-1')"
+    volumes:
+      - hindsight-models:/home/hindsight/.cache/huggingface
+    networks:
+      - public
+
+  # API만 쓴다 (웹 UI 없는 이미지, 포트 비공개). 인터넷이 없는 memory 네트워크에서 돈다
+  hindsight:
+    profiles: ["memory"]
+    image: ghcr.io/vectorize-io/hindsight-api:1.3.1
+    restart: unless-stopped
+    stop_grace_period: 75s
+    command:
+      - /bin/bash
+      - -c
+      - >-
+        while [ ! -s /run/desk-memory/llm.token ] || [ ! -s /run/desk-memory/api.key ]; do sleep 1; done;
+        export HINDSIGHT_API_LLM_API_KEY="$$(cat /run/desk-memory/llm.token)"
+        HINDSIGHT_API_TENANT_API_KEY="$$(cat /run/desk-memory/api.key)";
+        exec /app/start-all.sh
+    environment:
+      HINDSIGHT_API_DATABASE_URL: postgresql://hindsight:${HINDSIGHT_DB_PASSWORD:-hindsight}@hindsight-postgres:5432/hindsight
+      HINDSIGHT_API_TENANT_EXTENSION: hindsight_api.extensions.builtin.tenant:ApiKeyTenantExtension
+      HINDSIGHT_API_WORKER_ID: hindsight
+      HINDSIGHT_API_LLM_PROVIDER: openai
+      # gateway 내부 LLM 프록시 → packages/llm getModel("memory") (비용/예산 적용)
+      HINDSIGHT_API_LLM_BASE_URL: http://gateway:8090/internal/llm/v1
+      HINDSIGHT_API_LLM_MODEL: desk-memory
+      HINDSIGHT_API_LLM_MAX_CONCURRENT: "4"
+      HINDSIGHT_API_LLM_TIMEOUT: "180"
+      HINDSIGHT_API_LLM_VISION: "false"
+      HINDSIGHT_API_LLM_CACHE_AFFINITY: none
+      HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS: "16384"
+      HINDSIGHT_API_SKIP_LLM_VERIFICATION: "true"
+      HINDSIGHT_API_EMBEDDINGS_PROVIDER: local
+      HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL: hindsight-ai/hs-embed-1
+      HINDSIGHT_API_RERANKER_PROVIDER: local
+      HINDSIGHT_API_RERANKER_LOCAL_MODEL: hindsight-ai/hs-rerank-1
+      HF_HUB_OFFLINE: "1"
+      HINDSIGHT_API_MCP_ENABLED: "false"
+      HINDSIGHT_API_ENABLE_KB: "false"
+      HINDSIGHT_API_ENABLE_FILE_UPLOAD_API: "false"
+      HINDSIGHT_API_LLM_TRACE_ENABLED: "false"
+    volumes:
+      - hindsight-models:/home/hindsight/.cache/huggingface
+      - memory-keys:/run/desk-memory:ro
+    networks:
+      - memory
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-m",
+          "hindsight_api.http_probe",
+          "http://127.0.0.1:8888/health/ready",
+          "5",
+        ]
+      interval: 10s
+      timeout: 6s
+      retries: 30
+      start_period: 300s
+    depends_on:
+      hindsight-postgres:
+        condition: service_healthy
+      hindsight-models:
+        condition: service_completed_successfully
+
+  # 메모리 전용 DB (pgvector). 메인 postgres와 분리. 원본 데이터라 백업 대상이다 (T9.3)
+  hindsight-postgres:
+    profiles: ["memory"]
+    image: pgvector/pgvector:0.8.7-pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hindsight
+      POSTGRES_PASSWORD: ${HINDSIGHT_DB_PASSWORD:-hindsight}
+      POSTGRES_DB: hindsight
+    volumes:
+      - hindsight-pg:/var/lib/postgresql
+    networks:
+      - memory
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hindsight -d hindsight"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   postgres:
     # 공식 이미지 그대로 사용 (ADR 002). 포트는 공개하지 않는다.
@@ -167,6 +326,12 @@ networks:
     internal: true
   # gateway의 공개 포트와 외부 통신(OAuth, 메일 등)용
   public: {}
+  # 6단계: gateway + hindsight + hindsight-postgres만 (ADR 032). terminal 등 다른 서비스는 닿지 않는다
+  memory:
+    internal: true
+  # 6단계: gateway + docrunner만, 외부 통신 없음 (ADR 033)
+  docs:
+    internal: true
 
 volumes:
   pg-data:
@@ -181,6 +346,13 @@ volumes:
   meili-data:
   # Meilisearch 마스터 키 파일 (gateway가 쓴다)
   search-key:
+  # 6단계: Hindsight 메모리 DB (원본 데이터, 백업 대상), 로컬 모델 캐시 (다시 받을 수 있음), 토큰 파일
+  hindsight-pg:
+  hindsight-models:
+  memory-keys:
+  # 6단계: docrunner 토큰 파일과 결과 파일 (임시)
+  docrunner-token:
+  docrunner-scratch:
   cache:
   caddy-data:
   caddy-config:

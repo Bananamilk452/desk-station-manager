@@ -6,6 +6,8 @@ import { AppError, ErrorCode } from "@desk/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
+import { exportMarkdown } from "@desk/module-files/docs-tools";
+import { notesAgentTools } from "./agent-tools.ts";
 import { notesConnector } from "./search.ts";
 import { MAX_NOTE_BYTES, Vault, VaultError, vaultVirtual } from "./vault.ts";
 
@@ -92,6 +94,32 @@ export function createNotesApp(ctx: ModuleContext, vault: Vault) {
         return c.json(res);
       },
     )
+    // T6.35: 메모를 DOCX/PDF로 내보낸다 (docrunner, 같은 폴더에 새 파일)
+    .post(
+      "/export",
+      validate("json", z.object({ path: relPath, format: z.enum(["docx", "pdf"]) })),
+      async (c) => {
+        const s = await readNotesSettings(ctx);
+        const b = c.req.valid("json");
+        const note = await guard(() => vault.read(s.vaultPath, b.path));
+        const src = vaultVirtual(s.vaultPath, b.path);
+        const dest = src.replace(/\.(md|markdown)$/i, `.${b.format}`);
+        const saved = await guard(() =>
+          exportMarkdown(
+            ctx,
+            { root: path.join(ctx.paths.data, "files") },
+            {
+              markdown: note.content,
+              dest,
+              format: b.format,
+              title: path.posix.basename(src).replace(/\.(md|markdown)$/i, ""),
+            },
+          ),
+        );
+        await ctx.audit({ action: "export", target: saved, meta: { format: b.format } });
+        return c.json({ path: saved });
+      },
+    )
     .post(
       "/attachments",
       validate("query", z.object({ name: z.string().max(200).optional() })),
@@ -149,6 +177,7 @@ export const serverModule = defineServerModule({
       connector: notesConnector(vaultOf(ctx), () => readNotesSettings(ctx)),
     },
   ],
+  agentTools: (ctx) => notesAgentTools(ctx, vaultOf(ctx), () => readNotesSettings(ctx)),
   // 볼트 위치가 바뀌면 메모 인덱스를 다시 맞춘다
   onSettingsChange: async (_value, ctx) => {
     await ctx.search.resync("note");

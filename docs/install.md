@@ -44,6 +44,14 @@ docker compose logs gateway | grep "설정 토큰"   # 설치 마법사 토큰
 - 외부 계정(Google, Microsoft, IMAP/SMTP, CalDAV/CardDAV, Mailgun) 연결: [accounts.md](accounts.md). Google/Microsoft는 HTTPS 공개 주소가 필요하다.
 - 폰(DAVx⁵ 등)과 캘린더·연락처 동기화: [dav.md](dav.md). 내장 Radicale은 포트를 공개하지 않고, gateway의 `/dav`가 앱 비밀번호로만 받는다.
 
+## 에이전트 (6단계)
+
+- LLM: 설치 후 "LLM 설정" 앱에서 provider를 연결하고 용도별 기본 모델(에이전트, 빠른 작업, 요약, 메모리)을 고른다. 키는 암호화해 저장한다. 월 예산과 자동 차단을 설정할 수 있다.
+- 문서 실행기(docrunner): 기본으로 뜬다(이미지 약 1.1GB, 외부 통신 없는 `docs` 네트워크, 파일 볼륨 읽기 전용). Office/PDF 도구와 메모 내보내기가 이것을 쓴다.
+- 장기 메모리(Hindsight): RAM을 약 2.2GB 더 쓰므로 선택이다. `.env`에 `COMPOSE_PROFILES=memory`를 넣고 띄운다.
+  처음 한 번 `hindsight-models`가 인터넷에서 다국어 임베딩/리랭커 모델(약 250MB)을 받는다. Hindsight 본체는 인터넷이 없는 `memory` 네트워크에서 돈다.
+  메모리의 LLM 호출은 gateway 내부 프록시를 거쳐 "메모리" 용도 모델로 실행되고 비용에 잡힌다.
+
 ## 백업
 
-`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본), `mail-data`(메일 원문 복제본, 메타는 `pg-data`)를 백업한다. `cache`, `samba-auth`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).
+`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본), `mail-data`(메일 원문 복제본, 메타는 `pg-data`)를 백업한다. 메모리를 켰다면 `hindsight-pg`(에이전트 기억, 원본 데이터)도 백업한다(`docker compose exec hindsight-postgres pg_dump -U hindsight -Fc hindsight`). `cache`, `samba-auth`, `hindsight-models`, `docrunner-scratch`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).

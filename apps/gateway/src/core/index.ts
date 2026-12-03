@@ -40,6 +40,64 @@ import type { SearchEngine } from "@desk/search";
 import { MeiliEngine } from "@desk/search/meili";
 import { ensureMeiliKey, MEILI_KEY_NAME } from "../search/key.ts";
 import { createSearchService, type SearchService } from "../search/service.ts";
+import { chmod, chown, stat } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { generateText } from "@desk/llm";
+import { HindsightClient } from "@desk/memory";
+import { BUNDLED_SKILLS_DIR } from "@desk/module-agent/server";
+import type { ModuleDocRunner, ModuleLlm } from "@desk/module-sdk/server";
+import { LLM_PURPOSE_IDS, type LlmPurposeId } from "@desk/shared";
+import { searchTool, skillTools } from "../agent/core-tools.ts";
+import { createMcpManager, type McpManager } from "../agent/mcp.ts";
+import { createMemoryService, type MemoryService } from "../agent/memory.ts";
+import {
+  AGENT_MODULE_ID,
+  AGENT_RUN_JOB,
+  agentSettingsSchema,
+  createAgentService,
+  type AgentService,
+  type AgentSettings,
+} from "../agent/service.ts";
+import {
+  extractSkillDirectives,
+  loadSkillCatalog,
+  type Skill,
+  type SkillCatalog,
+  type SkillSource,
+} from "../agent/skills.ts";
+import { fromModuleTool, type AgentToolEntry } from "../agent/tools.ts";
+import { createDocRunnerClient } from "../docs/client.ts";
+import { createLlmService, type LlmService } from "../llm/service.ts";
+import { ensureInternalToken } from "./internal-token.ts";
+
+/** docrunner 컨테이너 사용자/그룹 (ADR 037). gateway는 compose group_add로 이 그룹에 들어 있다 */
+const DOCRUNNER_GID = 10001;
+
+/** 내가 소유한 파일/폴더의 그룹과 권한을 바꾼다. 안 되면(권한 없음, Windows 개발 환경) 경고만 남긴다 */
+async function shareWithGroup(p: string, gid: number, mode: number, logger: Logger): Promise<void> {
+  try {
+    const s = await stat(p);
+    if (typeof process.getuid === "function" && s.uid === process.getuid()) {
+      if (s.gid !== gid) await chown(p, s.uid, gid);
+      if ((s.mode & 0o7777) !== mode) await chmod(p, mode);
+    }
+  } catch (err) {
+    logger.warn(
+      { path: p, err: err instanceof Error ? err.message : String(err) },
+      "cannot share path with docrunner group",
+    );
+  }
+}
+
+/** 번들/모듈 스킬은 기본 켜짐, 사용자 스킬은 기본 꺼짐 (ADR 030) */
+export function skillEnabled(s: Skill, st: AgentSettings): boolean {
+  return s.source.kind === "user" ? st.skillsOn.includes(s.name) : !st.skillsOff.includes(s.name);
+}
+
+function toPurpose(p: string | undefined): LlmPurposeId {
+  return LLM_PURPOSE_IDS.find((x) => x === p) ?? "fast";
+}
 
 export const ACCOUNTS_CHECK_JOB = "accounts.check";
 
@@ -73,6 +131,12 @@ export interface CoreConfig {
     /** 인덱스 이름 접두사 (테스트 격리) */
     indexPrefix?: string;
   };
+  /** 장기 메모리 (6단계, ADR 036). url이 없으면 메모리 기능이 꺼진다 */
+  memory?: { hindsightUrl: string | null; keysDir: string | null };
+  /** 문서 실행기 (6단계, ADR 033) */
+  docrunner?: { url: string | null; tokenFile: string | null; scratchDir: string };
+  /** E2E 전용: 허용할 내부 호스트명 (목 LLM/MCP 서버) */
+  allowInternalHosts?: string[];
 }
 
 export interface Core {
@@ -96,6 +160,15 @@ export interface Core {
   accounts: AccountService;
   davPasswords: DavPasswordService;
   search: SearchService;
+  llm: LlmService;
+  agent: AgentService;
+  mcp: McpManager;
+  memory: MemoryService;
+  skills: () => Promise<SkillCatalog>;
+  /** 내부 LLM 프록시 토큰 (메모리를 쓸 때만) */
+  llmProxyToken: string | null;
+  /** 문서 실행기 (compose에 docrunner가 없으면 null) */
+  docs: ModuleDocRunner | null;
   /** 현재 적용 중인 IP allowlist */
   allowlist: () => IpAllowlist;
   /** 실효 공개 주소 (owner 설정 → 환경변수) */
@@ -116,6 +189,8 @@ export interface CreateCoreOptions {
   fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
   /** 테스트: 검색 엔진을 바꿔 끼운다 (config.search보다 우선) */
   searchEngine?: SearchEngine;
+  /** 테스트: Hindsight 클라이언트 fetch */
+  memoryFetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
 export async function createCore(opts: CreateCoreOptions): Promise<Core> {
@@ -191,7 +266,82 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     sources: () => registry?.searchSources() ?? [],
   });
 
+  // 6단계: llm 코어 (ADR 034)
+  const llm = createLlmService({
+    db,
+    secrets,
+    settings,
+    notifications,
+    logger: logger.child({ svc: "llm" }),
+    ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+    allowInternalHosts: config.allowInternalHosts ?? [],
+  });
+  const moduleLlm: ModuleLlm = {
+    available: (purpose) => llm.available(toPurpose(purpose)),
+    generateText: async (req) => {
+      const { model } = await llm.getModel(toPurpose(req.purpose));
+      const r = await generateText({
+        model,
+        ...(req.system === undefined ? {} : { instructions: req.system }),
+        prompt: req.prompt,
+        maxOutputTokens: Math.min(req.maxOutputTokens ?? 2048, 16_384),
+        maxRetries: 1,
+        ...(req.signal === undefined ? {} : { abortSignal: req.signal }),
+      });
+      return { text: r.text };
+    },
+  };
+
+  // 문서 실행기 (ADR 033): 토큰은 gateway가 만들어 docrunner와 공유하는 파일로 넘긴다
+  let docs: ModuleDocRunner | null = null;
+  const dr = config.docrunner;
+  if (dr !== undefined && dr.url !== null) {
+    // docrunner(uid 10001)가 그룹 권한으로 읽는다 (gateway는 group_add 10001, ADR 037)
+    const { token } = await ensureInternalToken(secrets, "docs.runner_token", dr.tokenFile, 0o640);
+    // 볼륨을 gateway가 먼저 만들었으면 소유자가 node라 docrunner가 못 읽는다. 그룹을 docrunner(10001)로 맞춘다
+    if (dr.tokenFile !== null) {
+      await shareWithGroup(path.dirname(dr.tokenFile), DOCRUNNER_GID, 0o2750, logger);
+      await shareWithGroup(dr.tokenFile, DOCRUNNER_GID, 0o640, logger);
+    }
+    await shareWithGroup(dr.scratchDir, DOCRUNNER_GID, 0o2770, logger);
+    docs = createDocRunnerClient({
+      url: dr.url,
+      token: () => token,
+      scratchDir: dr.scratchDir,
+      ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+    });
+  }
+
+  // 장기 메모리 토큰 (ADR 036): LLM 프록시 토큰과 Hindsight API 키
+  let llmProxyToken: string | null = null;
+  let hindsight: HindsightClient | null = null;
+  const mem = config.memory;
+  if (mem !== undefined && mem.hindsightUrl !== null) {
+    const dir = mem.keysDir;
+    llmProxyToken = (
+      await ensureInternalToken(
+        secrets,
+        "agent.memory.llm_token",
+        dir === null ? null : path.join(dir, "llm.token"),
+      )
+    ).token;
+    const apiKey = (
+      await ensureInternalToken(
+        secrets,
+        "agent.memory.api_key",
+        dir === null ? null : path.join(dir, "api.key"),
+      )
+    ).token;
+    hindsight = new HindsightClient({
+      baseUrl: mem.hindsightUrl,
+      apiKey: () => Promise.resolve(apiKey),
+      ...(opts.memoryFetch === undefined ? {} : { fetchFn: opts.memoryFetch }),
+    });
+  }
+
   const modules = loadModules({
+    llm: moduleLlm,
+    docs,
     builtin: CORE_MODULES,
     modules: opts.modules,
     settings,
@@ -215,6 +365,79 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     search: search.moduleApi(),
   });
   registry = modules;
+  await llm.seedPrices().catch((err: unknown) => logger.warn({ err }, "price seed failed"));
+
+  // 6단계: 에이전트 (ADR 035)
+  const mcp = createMcpManager({
+    db,
+    secrets,
+    audit,
+    notifications,
+    logger: logger.child({ svc: "mcp" }),
+    allowInternalHosts: config.allowInternalHosts ?? [],
+    ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+  });
+  const memory = createMemoryService({
+    db,
+    client: hindsight,
+    jobs: opts.jobs,
+    audit,
+    logger: logger.child({ svc: "memory" }),
+    settings: () => settings.getValues(AGENT_MODULE_ID),
+    toolModule: (name) => modules.agentTools().find((t) => t.name === name)?.moduleId ?? null,
+  });
+  const skillSources = (): SkillSource[] => [
+    { kind: "user", id: "user", dir: path.join(config.dataDir, "files", ".agent", "skills") },
+    ...modules.skillDirs().map((m) => ({ kind: "module" as const, id: m.moduleId, dir: m.dir })),
+    { kind: "bundled", id: "bundled", dir: fileURLToPath(BUNDLED_SKILLS_DIR) },
+  ];
+  let catalogCache: { at: number; value: Promise<SkillCatalog> } | null = null;
+  const skills = () => {
+    // 변경 감지: 짧게 캐시하고 다시 읽는다 (사용자가 SMB/notes로 고친 스킬은 다음 run부터)
+    if (catalogCache === null || Date.now() - catalogCache.at > 5000)
+      catalogCache = { at: Date.now(), value: loadSkillCatalog(skillSources()) };
+    return catalogCache.value;
+  };
+  const agentSettings = () =>
+    settings.getValues(AGENT_MODULE_ID).then((v) => agentSettingsSchema.parse(v));
+  const agent = createAgentService({
+    db,
+    llm,
+    jobs: opts.jobs,
+    bus,
+    notifications,
+    audit,
+    settings,
+    logger: logger.child({ svc: "agent" }),
+    timezone: async () => (await owner.get())?.timezone ?? "UTC",
+    memory: memory.configured ? memory.hooks(agentSettings) : null,
+    skills: async (st) =>
+      (await skills()).skills
+        .filter((s) => skillEnabled(s, st))
+        .map((s) => ({ name: s.name, description: s.description })),
+    preloadSkills: async (text, runSkills) => {
+      const { names, rest } = extractSkillDirectives(text, new Set(runSkills.map((s) => s.name)));
+      const cat = await skills();
+      const loaded = names.flatMap((n) => {
+        const s = cat.skills.find((x) => x.name === n);
+        return s === undefined ? [] : [{ name: s.name, body: s.body }];
+      });
+      return { rest: rest === "" ? text : rest, loaded };
+    },
+    tools: async (ctx) => {
+      const entries: AgentToolEntry[] = modules.agentTools().map(fromModuleTool);
+      entries.push(searchTool(search));
+      entries.push(...skillTools(skills, ctx));
+      entries.push(...memory.tools(ctx.runId, ctx.settings));
+      const remote = await mcp.tools().catch(() => ({ entries: [], errors: [] }));
+      for (const e of remote.entries) if (!entries.some((x) => x.name === e.name)) entries.push(e);
+      return entries;
+    },
+  });
+  await opts.jobs.register(AGENT_RUN_JOB, async (data) => {
+    const { runId } = z.object({ runId: z.uuid() }).parse(data);
+    await agent.execute(runId);
+  });
 
   // IP allowlist: 환경변수 > 설정 값 > 기본(사설망)
   let allowlist = createAllowlist(config.ipAllowlistOverride ?? DEFAULT_ALLOWLIST);
@@ -262,10 +485,18 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     accounts,
     davPasswords: createDavPasswordService(db, keys.sessionKey),
     search,
+    llm,
+    agent,
+    mcp,
+    memory,
+    skills,
+    llmProxyToken,
+    docs,
     allowlist: () => allowlist,
     publicOrigin,
   };
   await modules.init();
   await search.start();
+  await agent.recover().catch((err: unknown) => logger.warn({ err }, "agent recover failed"));
   return core;
 }

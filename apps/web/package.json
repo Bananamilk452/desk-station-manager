@@ -12,11 +12,13 @@
   "dependencies": {
     "@desk/markdown": "workspace:*",
     "@desk/module-accounts": "workspace:*",
+    "@desk/module-agent": "workspace:*",
     "@desk/module-calendar": "workspace:*",
     "@desk/module-contacts": "workspace:*",
     "@desk/module-demo-clock": "workspace:*",
     "@desk/module-demo-notepad": "workspace:*",
     "@desk/module-files": "workspace:*",
+    "@desk/module-llm-settings": "workspace:*",
     "@desk/module-mail": "workspace:*",
     "@desk/module-notes": "workspace:*",
     "@desk/module-sdk": "workspace:*",

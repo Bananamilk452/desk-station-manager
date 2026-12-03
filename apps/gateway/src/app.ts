@@ -8,6 +8,8 @@ import { ipAllowlist, originCheck, requestContext, setupAndAuth } from "./http/m
 import type { Logger } from "./logger.ts";
 import { davRoutes } from "./dav/proxy.ts";
 import { accountRoutes, davApiRoutes } from "./routes/accounts.ts";
+import { agentRoutes } from "./routes/agent.ts";
+import { llmRoutes } from "./routes/llm.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
 import { searchRoutes } from "./routes/search.ts";
@@ -59,7 +61,9 @@ function apiRoutes(deps: AppDeps, core: Core) {
       .route("/audit", auditRoutes(core))
       .route("/accounts", accountRoutes(core))
       .route("/dav", davApiRoutes(core))
-      .route("/search", searchRoutes(core)),
+      .route("/search", searchRoutes(core))
+      .route("/llm", llmRoutes(core))
+      .route("/agent", agentRoutes(core)),
   );
 }
 

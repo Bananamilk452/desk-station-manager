@@ -9,6 +9,12 @@ import {
 } from "@desk/module-sdk/web";
 import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@desk/ui/components/dropdown-menu";
 import { Input } from "@desk/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@desk/ui/components/toggle-group";
 import { cn } from "@desk/ui/lib/utils";
@@ -18,6 +24,7 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CircleDotIcon,
+  DownloadIcon,
   EyeIcon,
   FilePlusIcon,
   FileTextIcon,
@@ -317,6 +324,42 @@ function Notes({ windowId, params }: AppProps) {
                 <EyeIcon />
               </ToggleGroupItem>
             </ToggleGroup>
+          )}
+          {!showGraph && current !== null && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label="내보내기">
+                  <DownloadIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {(["docx", "pdf"] as const).map((format) => (
+                  <DropdownMenuItem
+                    key={format}
+                    onSelect={() => {
+                      void notesApi
+                        .exportNote(current, format)
+                        .then((r) =>
+                          host.toast({
+                            title: `${format.toUpperCase()}로 내보냈습니다`,
+                            body: r.path,
+                            severity: "success",
+                          }),
+                        )
+                        .catch((err: unknown) =>
+                          host.toast({
+                            title: "내보내지 못했습니다",
+                            body: err instanceof Error ? err.message : String(err),
+                            severity: "error",
+                          }),
+                        );
+                    }}
+                  >
+                    {format === "docx" ? "Word(DOCX)로 내보내기" : "PDF로 내보내기"}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <Button
             variant="ghost"

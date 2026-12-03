@@ -54,7 +54,11 @@ export class Vault {
     this.#root = root;
   }
 
-  async resolve(vault: string, rel: string, opts: { mustExist?: boolean } = {}) {
+  async resolve(
+    vault: string,
+    rel: string,
+    opts: { mustExist?: boolean; agentWrite?: boolean } = {},
+  ) {
     return resolveSafePath(this.#root, vaultVirtual(vault, rel), opts);
   }
 
@@ -81,12 +85,18 @@ export class Vault {
    * baseEtag=null은 새 파일 만들기이며, 이미 있으면 conflict.
    * 같은 볼륨의 임시 파일에 쓴 뒤 rename으로 바꿔 끼운다 (중간 상태가 SMB에 보이지 않는다).
    */
-  async write(vault: string, rel: string, content: string, baseEtag: string | null) {
+  async write(
+    vault: string,
+    rel: string,
+    content: string,
+    baseEtag: string | null,
+    opts: { agentWrite?: boolean } = {},
+  ) {
     if (!NOTE_EXT.test(rel))
       throw new VaultError("not-note", "마크다운 파일(.md)만 저장할 수 있습니다");
     if (Buffer.byteLength(content) > MAX_NOTE_BYTES)
       throw new VaultError("too-large", "메모가 너무 큽니다 (5MB 초과)");
-    const r = await this.resolve(vault, rel);
+    const r = await this.resolve(vault, rel, opts);
     const current = r.exists ? etagOf(await readFile(r.real)) : null;
     if (current !== baseEtag) {
       throw new VaultError(

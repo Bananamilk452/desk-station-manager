@@ -14,12 +14,16 @@
   },
   "dependencies": {
     "@desk/db": "workspace:*",
+    "@desk/llm": "workspace:*",
+    "@desk/memory": "workspace:*",
     "@desk/module-accounts": "workspace:*",
+    "@desk/module-agent": "workspace:*",
     "@desk/module-calendar": "workspace:*",
     "@desk/module-contacts": "workspace:*",
     "@desk/module-demo-clock": "workspace:*",
     "@desk/module-demo-notepad": "workspace:*",
     "@desk/module-files": "workspace:*",
+    "@desk/module-llm-settings": "workspace:*",
     "@desk/module-mail": "workspace:*",
     "@desk/module-notes": "workspace:*",
     "@desk/module-sdk": "workspace:*",
@@ -35,6 +39,7 @@
     "pg-boss": "12.40.1",
     "pino": "10.4.0",
     "web-push": "3.6.7",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

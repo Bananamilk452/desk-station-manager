@@ -101,6 +101,29 @@ jobs:
           load: true
           cache-from: type=gha,scope=radicale
           cache-to: type=gha,mode=max,scope=radicale
+      # 6단계: 문서 실행기 (ADR 033, 037). Hermes 테스트 + 자체 테스트(한글 PDF 왕복, 경로 탈출, 허용 목록, 매크로 미실행)를
+      # 운영과 같은 격리 옵션(읽기 전용 루트, 네트워크 없음)으로 돌린 뒤 runtime 이미지를 만든다
+      - name: Build docrunner test image
+        uses: docker/build-push-action@v7
+        with:
+          context: services/docrunner
+          target: test
+          tags: desk-station-docrunner:test
+          load: true
+          cache-from: type=gha,scope=docrunner
+          cache-to: type=gha,mode=max,scope=docrunner
+      - name: Docrunner tests
+        run: >-
+          docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid,size=1g --cap-drop ALL
+          --security-opt no-new-privileges --network none desk-station-docrunner:test
+      - name: Build docrunner image
+        uses: docker/build-push-action@v7
+        with:
+          context: services/docrunner
+          target: runtime
+          tags: desk-station-docrunner:local
+          load: true
+          cache-from: type=gha,scope=docrunner
       - name: Start stack
         working-directory: infra
         env:

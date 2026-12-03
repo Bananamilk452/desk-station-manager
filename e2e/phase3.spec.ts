@@ -162,7 +162,8 @@ test("캘린더: Google 일정 표시, 웹 → Google 쓰기, Google → 웹 증
   await expect(c.getByTestId("calendar-item").filter({ hasText: "내 캘린더" })).toBeVisible();
   await expect(c.getByTestId("calendar-item").filter({ hasText: "대한민국의 휴일" })).toBeVisible();
   await expect(c.getByText("팀 주간 회의").first()).toBeVisible();
-  await expect(c.getByText("기념일 (휴일)")).toBeVisible();
+  // 휴일 캘린더는 계정 캘린더보다 늦게 동기화될 수 있다
+  await expect(c.getByText("기념일 (휴일)")).toBeVisible({ timeout: 30_000 });
   await shot(page, "06-calendar-month");
 
   // 웹에서 Google 캘린더에 일정 만들기

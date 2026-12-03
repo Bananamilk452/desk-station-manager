@@ -630,6 +630,8 @@ function ConfirmStep({ state, onDone }: { state: SetupState; onDone: () => void 
 function OptionalStep() {
   const navigate = useNavigate();
   const [pushMsg, setPushMsg] = useState<string | null>(null);
+  // 딥링크(/app/llm-settings)로 가면 셸이 로그인 뒤 그 앱 창을 연다 (router.tsx)
+  const [openLlm, setOpenLlm] = useState(false);
   const { busy, run } = useAction();
   return (
     <>
@@ -673,15 +675,25 @@ function OptionalStep() {
             허용
           </Button>
         </div>
-        <div className="flex items-center justify-between gap-3 rounded-md border p-3 opacity-70">
+        <div className="flex items-start justify-between gap-3 rounded-md border p-3">
           <div className="flex items-start gap-2">
-            <BotIcon className="mt-0.5 size-4" />
+            <BotIcon className="mt-0.5 size-4 text-primary" />
             <div>
               <p className="text-sm font-medium">LLM provider 연결</p>
-              <p className="text-xs text-muted-foreground">6단계(에이전트)에서 제공됩니다.</p>
+              <p className="text-xs text-muted-foreground">
+                에이전트와 요약 기능에 쓸 OpenAI, Anthropic, Ollama 같은 provider는 바탕화면의 “LLM
+                설정” 앱에서 연결합니다. 키 저장에는 로그인이 필요해 설치 뒤에 진행합니다.
+              </p>
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={openLlm}
+                  onCheckedChange={(v) => setOpenLlm(v === true)}
+                  data-testid="setup-open-llm"
+                />
+                바탕화면에서 LLM 설정 열기
+              </label>
             </div>
           </div>
-          <Badge variant="outline">준비 중</Badge>
         </div>
         <div className="flex items-center justify-between gap-3 rounded-md border p-3 opacity-70">
           <div className="flex items-start gap-2">
@@ -695,7 +707,15 @@ function OptionalStep() {
         </div>
       </CardContent>
       <CardFooter className="justify-end">
-        <Button onClick={() => void navigate({ to: "/" })}>바탕화면으로</Button>
+        <Button
+          onClick={() =>
+            void (openLlm
+              ? navigate({ to: "/app/$appId", params: { appId: "llm-settings" } })
+              : navigate({ to: "/" }))
+          }
+        >
+          바탕화면으로
+        </Button>
       </CardFooter>
     </>
   );

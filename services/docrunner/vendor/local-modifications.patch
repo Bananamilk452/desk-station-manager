@@ -1,0 +1,197 @@
+--- a/pdf/scripts/_fonts.py
++++ b/pdf/scripts/_fonts.py
+@@ -0,0 +1,59 @@
++# LOCAL ADDITION (desk-station-manager, not in Hermes upstream; see
++# vendor/hermes/UPSTREAM.md). Registers Pretendard TTF with reportlab so
++# Korean text renders instead of empty boxes. Falls back to the built-in
++# Helvetica names when the font files are absent (e.g. on a dev machine).
++"""Shared reportlab font registration (Pretendard Regular/Bold). Not a CLI."""
++from __future__ import annotations
++
++import os
++
++FONT_DIR = os.environ.get("DOCRUNNER_FONT_DIR", "/usr/share/fonts/truetype/pretendard")
++
++REGULAR = "Helvetica"
++BOLD = "Helvetica-Bold"
++_registered = False
++
++
++def register() -> tuple[str, str]:
++    """Register Pretendard once; return (regular, bold) font names to use."""
++    global REGULAR, BOLD, _registered
++    if _registered:
++        return REGULAR, BOLD
++    _registered = True
++    regular_path = os.path.join(FONT_DIR, "Pretendard-Regular.ttf")
++    bold_path = os.path.join(FONT_DIR, "Pretendard-Bold.ttf")
++    if not (os.path.isfile(regular_path) and os.path.isfile(bold_path)):
++        return REGULAR, BOLD
++    from reportlab.lib.fonts import addMapping
++    from reportlab.pdfbase import pdfmetrics
++    from reportlab.pdfbase.ttfonts import TTFont
++
++    pdfmetrics.registerFont(TTFont("Pretendard", regular_path))
++    pdfmetrics.registerFont(TTFont("Pretendard-Bold", bold_path))
++    # Paragraph markup (<b>, <i>) resolves through the family mapping.
++    # Pretendard has no italic, so italic maps to the upright faces.
++    addMapping("Pretendard", 0, 0, "Pretendard")
++    addMapping("Pretendard", 1, 0, "Pretendard-Bold")
++    addMapping("Pretendard", 0, 1, "Pretendard")
++    addMapping("Pretendard", 1, 1, "Pretendard-Bold")
++    # Initial font of every new canvas (otherwise each page references Helvetica).
++    from reportlab import rl_config
++    rl_config.canvas_basefontname = "Pretendard"
++    REGULAR, BOLD = "Pretendard", "Pretendard-Bold"
++    return REGULAR, BOLD
++
++
++_BOLD_FACES = {"Helvetica-Bold", "Helvetica-BoldOblique", "Times-Bold",
++               "Times-BoldItalic", "Courier-Bold", "Courier-BoldOblique"}
++
++
++def apply_to_stylesheet(styles) -> None:
++    """Point every style of a getSampleStyleSheet() at the registered fonts."""
++    regular, bold = register()
++    if regular == "Helvetica":
++        return
++    for style in styles.byName.values():
++        name = getattr(style, "fontName", None)
++        if name is None:
++            continue
++        style.fontName = bold if name in _BOLD_FACES else regular
+--- a/pdf/scripts/pdf_create.py
++++ b/pdf/scripts/pdf_create.py
+@@ -1,4 +1,7 @@
+ #!/usr/bin/env python3
++# LOCAL MODIFICATION (desk-station-manager, see vendor/hermes/UPSTREAM.md):
++# registers Pretendard TTF via _fonts.py and uses it for every paragraph
++# style, table cell, and the page-number footer so Korean text renders.
+ """Create a PDF from a JSON spec using reportlab platypus.
+ 
+ Spec format (UTF-8 JSON):
+@@ -50,8 +53,14 @@
+         print("Missing dependency: 'reportlab' is not importable here; rerun with the documents interpreter $PY from the pdf skill's Prerequisites setup block", file=sys.stderr)
+         return 2
+ 
++    import os
++    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++    import _fonts
++    font_regular, font_bold = _fonts.register()
++
+     page_size = letter if str(spec.get("page_size", "A4")).lower() == "letter" else A4
+     styles = getSampleStyleSheet()
++    _fonts.apply_to_stylesheet(styles)
+     story = []
+     for el in spec.get("elements", []):
+         etype = el.get("type")
+@@ -69,11 +78,12 @@
+             style = [
+                 ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
++                ("FONTNAME", (0, 0), (-1, -1), font_regular),
+             ]
+             if el.get("header", True):
+                 style += [
+                     ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
++                    ("FONTNAME", (0, 0), (-1, 0), font_bold),
+                 ]
+             table.setStyle(TableStyle(style))
+             story.append(table)
+@@ -100,7 +110,7 @@
+     def draw_page_number(canvas, doc):
+         if spec.get("page_numbers", True):
+             canvas.saveState()
+-            canvas.setFont("Helvetica", 9)
++            canvas.setFont(font_regular, 9)
+             canvas.drawCentredString(page_size[0] / 2.0, 0.5 * inch, f"Page {doc.page}")
+             canvas.restoreState()
+ 
+--- a/pdf/scripts/pdf_make_form.py
++++ b/pdf/scripts/pdf_make_form.py
+@@ -1,4 +1,8 @@
+ #!/usr/bin/env python3
++# LOCAL MODIFICATION (desk-station-manager, see vendor/hermes/UPSTREAM.md):
++# static labels and radio captions use Pretendard TTF (via _fonts.py) so
++# Korean labels render. AcroForm widget values still use reportlab's
++# standard Helvetica (acroForm only supports the standard 14 fonts).
+ """Create a fillable AcroForm PDF from a JSON spec (reportlab canvas.acroForm).
+ 
+ Spec format (UTF-8 JSON; coordinates in PDF points, origin bottom-left):
+@@ -57,6 +61,11 @@
+         print("Missing dependency: 'reportlab' is not importable here; rerun with the documents interpreter $PY from the pdf skill's Prerequisites setup block", file=sys.stderr)
+         return 2
+ 
++    import os
++    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++    import _fonts
++    font_regular, _font_bold = _fonts.register()
++
+     width, height = _page_size(spec)
+     page_count = int(spec.get("page_count", 1))
+     fields = spec.get("fields", [])
+@@ -82,7 +91,7 @@
+             if f.get("label"):
+                 lx, ly = (float(f["label_box"][0]), float(f["label_box"][1])) \
+                     if f.get("label_box") else (ex0 - 90, ey0 + 4)
+-                c.setFont("Helvetica", float(f.get("label_size", 10)))
++                c.setFont(font_regular, float(f.get("label_size", 10)))
+                 c.setFillColor(colors.black)
+                 c.drawString(lx, ly + 2, str(f["label"]))
+             tooltip = f.get("tooltip", "")
+@@ -104,7 +113,7 @@
+                 size = min(eh, ew / max(len(options), 1) * 0.5, 16)
+                 slot = ew / len(options)
+                 sel = f.get("value")
+-                c.setFont("Helvetica", 8)
++                c.setFont(font_regular, 8)
+                 for i, opt in enumerate(options):
+                     ox = ex0 + i * slot
+                     form.radio(name=name, value=str(opt), x=ox, y=ey0, size=size,
+--- a/pdf/scripts/pdf_read.py
++++ b/pdf/scripts/pdf_read.py
+@@ -1,4 +1,6 @@
+ #!/usr/bin/env python3
++# LOCAL MODIFICATION (desk-station-manager, see vendor/hermes/UPSTREAM.md):
++# the --meta scanned-page note no longer points at the excluded OCR reference.
+ """Read a PDF: per-page text, tables, metadata, or form fields. JSON to stdout."""
+ from __future__ import annotations
+ 
+@@ -95,8 +97,10 @@
+         "likely_scanned_pages": likely_scanned,
+     }
+     if likely_scanned:
++        # LOCAL MODIFICATION (desk-station-manager): OCR scripts and
++        # references/ocr-extraction.md are not vendored (AGPL/GPL).
+         out["note"] = ("Image-only pages detected: no text layer to extract. "
+-                       "Use the references/ocr-extraction.md in this skill for OCR.")
++                       "OCR is not available; tell the user the text could not be read.")
+     return out
+ 
+ 
+--- a/pdf/scripts/pdf_stamp.py
++++ b/pdf/scripts/pdf_stamp.py
+@@ -1,4 +1,8 @@
+ #!/usr/bin/env python3
++# LOCAL MODIFICATION (desk-station-manager, see vendor/hermes/UPSTREAM.md):
++# registers Pretendard TTF (via _fonts.py) and makes it the default --font
++# so Korean stamp text renders; "Pretendard"/"Pretendard-Bold" are valid
++# --font values in addition to reportlab's standard fonts.
+ """Stamp text or an image at coordinates onto selected PDF pages.
+ 
+ Builds an in-memory single-page overlay with reportlab, then merges it
+@@ -88,7 +92,12 @@
+     parser.add_argument("--x", type=float, required=True, help="X in points (origin bottom-left)")
+     parser.add_argument("--y", type=float, required=True, help="Y in points")
+     parser.add_argument("--pages", default="1-", help="1-based ranges, e.g. '1-3,5' (default: all)")
+-    parser.add_argument("--font", default="Helvetica", help="Font name (default Helvetica)")
++    import os
++    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++    import _fonts
++    default_font, _bold = _fonts.register()
++    parser.add_argument("--font", default=default_font,
++                        help=f"Font name (default {default_font})")
+     parser.add_argument("--font-size", type=float, default=24, help="Font size in points")
+     parser.add_argument("--color", default="#000000", help="Text color as #RRGGBB")
+     parser.add_argument("--rotation", type=float, default=0, help="Degrees counterclockwise")

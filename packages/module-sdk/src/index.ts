@@ -3,7 +3,7 @@ import { z } from "zod";
 // 모듈 매니페스트 (SPEC 5.2, ADR 006). 매니페스트는 안정 계약이다. 필드를 바꿀 때는 ADR을 남긴다.
 // 이 파일은 서버와 웹이 함께 import하는 공통 부분이다. 서버 전용 필드는 ./server, 웹 전용 필드는 ./web에 있다.
 
-export const MODULE_SDK_API_VERSION = 5;
+export const MODULE_SDK_API_VERSION = 6;
 
 export const MODULE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 /** 알림 카테고리, 액션 ID: `<moduleId>.<name>` */
@@ -80,6 +80,20 @@ export interface NotifyInput {
   severity?: NotificationSeverity;
   /** 같은 tag의 읽지 않은 알림은 하나로 묶는다 */
   tag?: string;
+}
+
+/**
+ * 에이전트 도구 승인 카드 내용 (API v6, ADR 029). 직렬화할 수 있는 값만 둔다.
+ * gateway가 이 값의 해시를 승인 시점에 고정하고 실행 직전에 다시 비교한다.
+ */
+export interface ToolPreview {
+  title: string;
+  summary?: string;
+  /** 통합 diff 형식 (`--- a` / `+++ b` / `@@`) 또는 바뀔 내용 */
+  diff?: string;
+  fields?: Array<{ label: string; value: string }>;
+  /** 앱 딥링크 (`/app/<appId>?...`) */
+  links?: Array<{ label: string; uri: string }>;
 }
 
 export interface HealthStatus {

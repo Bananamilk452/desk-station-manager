@@ -113,6 +113,30 @@ export const envSchema = z
     MEILI_KEY_FILE: optionalString,
     /** 직접 운영하는 Meilisearch의 마스터 키. 비우면 최초 기동 때 만들어 암호화 저장한다 */
     MEILI_MASTER_KEY: optionalString.pipe(z.string().min(16, "16자 이상이어야 합니다").optional()),
+    // 6단계: 에이전트 장기 메모리 (ADR 036). 비우면 메모리 기능이 꺼진다
+    HINDSIGHT_URL: optionalUrl,
+    /** hindsight 컨테이너와 공유하는 토큰 디렉터리 (llm.token, api.key) */
+    MEMORY_KEYS_DIR: optionalString,
+    /** 내부 LLM 프록시 포트 (memory 네트워크 전용, 공개하지 않는다) */
+    LLM_PROXY_PORT: z.coerce.number().int().min(1).max(65535).default(8090),
+    /** 내부 LLM 프록시를 부를 수 있는 컨테이너 호스트명 (비우면 토큰만 확인) */
+    LLM_PROXY_ALLOWED_HOST: optionalString,
+    // 6단계: 문서 실행기 (ADR 033). 비우면 Office/PDF 도구가 꺼진다
+    DOCRUNNER_URL: optionalUrl,
+    DOCRUNNER_TOKEN_FILE: optionalString,
+    DOCRUNNER_SCRATCH_DIR: z.string().default("/scratch"),
+    /** E2E 전용: 목 LLM/MCP 서버처럼 내부 호스트명을 허용한다 (쉼표 구분). 운영에서는 비워 둔다 */
+    LLM_ALLOW_INTERNAL_HOSTS: optionalString.pipe(
+      z
+        .string()
+        .transform((v) =>
+          v
+            .split(",")
+            .map((s) => s.trim().toLowerCase())
+            .filter(Boolean),
+        )
+        .optional(),
+    ),
   })
   .refine((e) => (e.TLS_CERT === undefined) === (e.TLS_KEY === undefined), {
     message: "TLS_CERT와 TLS_KEY는 함께 설정해야 합니다",

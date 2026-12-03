@@ -1,0 +1,89 @@
+import { defineModule } from "@desk/module-sdk";
+import { z } from "zod";
+
+// agent (SPEC 7.10, ADR 029~033, 035). 실행 루프/승인/스킬/MCP/메모리는 gateway 코어(`/api/agent`)가 하고,
+// 이 모듈은 화면과 설정, 알림 카테고리를 맡는다 (accounts와 같은 구성, ADR 017).
+export const manifest = defineModule({
+  id: "agent",
+  name: "에이전트",
+  version: "0.1.0",
+  icon: "🤖",
+  description: "메일·메모·일정·문서를 다루는 AI 에이전트. 쓰기/발송은 승인 후 실행",
+  app: { defaultSize: { w: 1100, h: 760 }, minSize: { w: 640, h: 480 }, singleton: true },
+  settings: {
+    scope: "system",
+    schema: z.object({
+      maxSteps: z.number().int().min(1).max(100).default(20).meta({
+        title: "최대 스텝 수",
+        description: "한 번의 요청에서 모델이 도구를 부르며 반복할 수 있는 횟수",
+      }),
+      maxDurationSec: z.number().int().min(30).max(3600).default(600).meta({
+        title: "최대 실행 시간 (초)",
+        description: "승인 대기 시간은 빼고 잰다",
+      }),
+      maxTokensPerRun: z.number().int().min(1000).max(5_000_000).default(300_000).meta({
+        title: "대화당 토큰 예산",
+        description: "입력 + 출력 토큰 합계가 이를 넘으면 멈춘다",
+      }),
+      maxMcpCallsPerRun: z.number().int().min(1).max(500).default(30).meta({
+        title: "대화당 MCP 도구 호출 수",
+      }),
+      skillsOff: z.array(z.string().max(64)).max(500).default([]),
+      skillsOn: z.array(z.string().max(64)).max(500).default([]),
+      memoryEnabled: z.boolean().default(true).meta({ title: "장기 메모리" }),
+      memoryAutoRetain: z.boolean().default(true).meta({
+        title: "자동 저장",
+        description: "대화가 끝나면 사용자 발화/답변/도구 호출 요약을 메모리에 저장한다",
+      }),
+      memoryRetainToolResults: z.boolean().default(false).meta({
+        title: "도구 결과 원문 저장",
+        description: "메일 본문/파일 내용 같은 도구 결과도 저장한다 (기본 끔)",
+      }),
+      memoryExcludeModules: z.array(z.string().max(32)).max(50).default([]).meta({
+        title: "저장 제외 모듈",
+        description: "이 모듈의 도구를 쓴 대화는 저장하지 않는다 (예: mail)",
+      }),
+      memoryRecallTokens: z.number().int().min(200).max(8000).default(2000).meta({
+        title: "recall 토큰 예산",
+      }),
+    }),
+    uiSchema: {
+      skillsOff: { "ui:widget": "hidden" },
+      skillsOn: { "ui:widget": "hidden" },
+    },
+  },
+  actions: [
+    {
+      id: "agent.open",
+      title: "에이전트 열기",
+      keywords: ["agent", "ai", "assistant", "에이전트", "비서"],
+      run: { type: "open-app", appId: "agent" },
+    },
+  ],
+  notifications: [
+    {
+      id: "agent.completed",
+      name: "에이전트 작업 완료",
+      description: "에이전트가 요청을 끝냈거나 실패했을 때",
+      defaultChannel: "auto",
+      defaultEnabled: true,
+      rateLimitPerMinute: 20,
+    },
+    {
+      id: "agent.approval",
+      name: "에이전트 승인 요청",
+      description: "에이전트가 쓰기/발송/삭제를 하려고 승인을 기다릴 때",
+      defaultChannel: "both",
+      defaultEnabled: true,
+      rateLimitPerMinute: 30,
+    },
+    {
+      id: "agent.mcp_changed",
+      name: "MCP 도구 변경",
+      description: "MCP 서버의 도구 목록이 바뀌어 다시 승인해야 할 때",
+      defaultChannel: "both",
+      defaultEnabled: true,
+      rateLimitPerMinute: 10,
+    },
+  ],
+});

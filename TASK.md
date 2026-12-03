@@ -35,15 +35,15 @@
 | R9 ✅ | Gmail API/SMTP로 별칭(Mailgun SMTP 연결) 발송 시 실제 라우팅과 보낸편지함 저장 여부, `sendAs.list` scope (ADR 025: 문서 + 목 E2E 확인, 실계정 최종 확인 절차는 `docs/mail.md`) | 7.6 | 4단계 |
 | R10 ✅ | Meilisearch 한국어 토크나이저 지원 범위, 공식 이미지 포함 여부 (ADR 026: 공식 이미지에 lindera + ko-dic 포함, 부분 일치/초성 보완) | 7.7 | 5단계 |
 | R11 ✅ | `chrono-node` 한국어 지원 범위와 자체 파서 보완 방안 (ADR 028: 2.10.3에 ko 없음 → 자체 한국어 파서 + chrono en) | 7.8 | 5단계 |
-| R12 🔍 | AI SDK 현재 provider 목록, 커뮤니티 provider 패키지명, usage/미들웨어 API | 7.9 | 6단계 |
-| R13 🔍 | LLM 모델 가격 데이터 출처와 라이선스 | 7.9 | 6단계 |
+| R12 ✅ | AI SDK 현재 provider 목록, 커뮤니티 provider 패키지명, usage/미들웨어 API (ADR 034: `ai` 7.0.188, 공식 21개 + openai-compatible + openrouter/ollama, V4 usage/미들웨어) | 7.9 | 6단계 |
+| R13 ✅ | LLM 모델 가격 데이터 출처와 라이선스 (ADR 034: models.dev MIT, 48개 모델 스냅샷) | 7.9 | 6단계 |
 | R14 🔍 | 호스트 지표 수집 방법 (`systeminformation` 등, 컨테이너 내부에서의 정확도) | 7.14 | 7단계 |
 | R15 🔍 | KDE Connect 헤드리스 구동, D-Bus 인터페이스 | 7.13 | 8단계 |
 | R16 ✅ | agentskills.io 사양, Hermes Agent 스킬 구조/라이선스/이식 후보 (ADR 030) | 7.10.2 | 6단계 |
-| R17 🔍 | `@ai-sdk/mcp` 클라이언트 API (ADR 031: 확인됨), stdio를 terminal 컨테이너로 잇는 사용자 정의 transport 동작 (7단계 구현 전 확인) | 7.10.3 | 6단계(원격), 7단계(stdio) |
-| R18 🔍 | 문서 생성 한국어 글꼴: reportlab TTF(Pretendard) 등록, LibreOffice 렌더링 글꼴 (ADR 033: 방식 확정, 실제 렌더링은 구현 시 테스트). TS `docx`/`pdfmake` 안은 폐기 | 7.10.4 | 6단계 |
-| R20 🔍 | Hermes `microsoft-office`/`pdf` 스크립트 구조, 의존성/라이선스 (ADR 033: 확인됨), 스크립트별 CLI/JSON 스펙 → zod 매핑 (구현 시) | 7.10.4 | 6단계 |
-| R19 🔍 | Hindsight: OSS API 인증, LLM 프록시에 필요한 OpenAI API 범위, RAM/이미지 크기, 오프라인 모델, pgvector 이미지/백업, 한국어 품질 (ADR 032) | 7.10.5 | 6단계 |
+| R17 🔍 | (원격 6단계 완료: ADR 031/035, stdio는 7단계) `@ai-sdk/mcp` 클라이언트 API (ADR 031: 확인됨), stdio를 terminal 컨테이너로 잇는 사용자 정의 transport 동작 (7단계 구현 전 확인) | 7.10.3 | 6단계(원격), 7단계(stdio) |
+| R18 ✅ | 문서 생성 한국어 글꼴: reportlab TTF(Pretendard) 등록, LibreOffice 렌더링 글꼴 (ADR 033: 방식 확정, 실제 렌더링은 구현 시 테스트). TS `docx`/`pdfmake` 안은 폐기 (ADR 037: reportlab Pretendard TTF, LibreOffice Noto CJK 렌더링/추출 확인. PDF 양식 필드 한글은 불가) | 7.10.4 | 6단계 |
+| R20 ✅ | Hermes `microsoft-office`/`pdf` 스크립트 구조, 의존성/라이선스 (ADR 033: 확인됨), 스크립트별 CLI/JSON 스펙 → zod 매핑 (구현 시) (ADR 037: Hermes 2ce45c3, 30개 도구 계약 `tools.json`) | 7.10.4 | 6단계 |
+| R19 ✅ | Hindsight: OSS API 인증, LLM 프록시에 필요한 OpenAI API 범위, RAM/이미지 크기, 오프라인 모델, pgvector 이미지/백업, 한국어 품질 (ADR 032) (ADR 036: API 키 인증, chat/completions json_object/json_schema만, 이미지 1.84GB/RAM 2.2GB, hs-embed-1 첫 기동 다운로드, pgvector 0.8.7-pg18) | 7.10.5 | 6단계 |
 
 ---
 
@@ -343,81 +343,81 @@
 **선행**: R12, R13, R16(완료), R17(원격 부분), R18, R19, R20
 
 ### packages/llm (7.9)
-- [ ] T6.1 🔍 provider 레지스트리 구조: `providerId → { package, factory, 설정 스키마, 모델 목록 방식 }` (R12)
-- [ ] T6.2 공식/커뮤니티 provider 등록 (추가는 의존성 + 레지스트리 항목만으로 끝나게)
-- [ ] T6.3 OpenAI 호환 provider (`@ai-sdk/openai-compatible`): baseURL, API 키, 커스텀 헤더, 모델 ID
-- [ ] T6.4 `getModel(purpose)` 팩토리, `wrapLanguageModel` 사용량 미들웨어 항상 적용
-- [ ] T6.5 `llm_providers`, `llm_models`, `model_prices`, `llm_usage` 테이블
-- [ ] T6.6 usage 기록: 입력/출력/캐시/추론 토큰, 비용, 단가 스냅샷, 용도, run ID. 스트리밍 중단/실패 부분 사용량 포함
-- [ ] T6.7 단가 없는 모델은 비용 null ("단가 미설정"), 0으로 가정하지 않음
-- [ ] T6.8 🔍 알려진 모델 단가 초기값 (R13)
-- [ ] T6.9 예산: 월 한도, 80%/100% `llm.budget` 알림, 100% 자동 차단 옵션
+- [x] T6.1 🔍 provider 레지스트리 구조: `providerId → { package, factory, 설정 스키마, 모델 목록 방식 }` (R12)
+- [x] T6.2 공식/커뮤니티 provider 등록 (추가는 의존성 + 레지스트리 항목만으로 끝나게)
+- [x] T6.3 OpenAI 호환 provider (`@ai-sdk/openai-compatible`): baseURL, API 키, 커스텀 헤더, 모델 ID
+- [x] T6.4 `getModel(purpose)` 팩토리, `wrapLanguageModel` 사용량 미들웨어 항상 적용
+- [x] T6.5 `llm_providers`, `llm_models`, `model_prices`, `llm_usage` 테이블
+- [x] T6.6 usage 기록: 입력/출력/캐시/추론 토큰, 비용, 단가 스냅샷, 용도, run ID. 스트리밍 중단/실패 부분 사용량 포함
+- [x] T6.7 단가 없는 모델은 비용 null ("단가 미설정"), 0으로 가정하지 않음
+- [x] T6.8 🔍 알려진 모델 단가 초기값 (R13)
+- [x] T6.9 예산: 월 한도, 80%/100% `llm.budget` 알림, 100% 자동 차단 옵션
 
 ### modules/llm-settings
-- [ ] T6.10 provider 추가/삭제, 키 입력(암호화), 연결 테스트
-- [ ] T6.11 모델 등록 (수동 / 목록 조회), 단가 편집
-- [ ] T6.12 용도별 기본 모델 지정 (에이전트, 빠른 작업, 요약 등)
-- [ ] T6.13 비용 대시보드: 일/주/월, 모델별, 용도별, run별 합계와 추이
-- [ ] T6.14 설치 마법사 선택 단계에 LLM provider 연결 연결
+- [x] T6.10 provider 추가/삭제, 키 입력(암호화), 연결 테스트
+- [x] T6.11 모델 등록 (수동 / 목록 조회), 단가 편집
+- [x] T6.12 용도별 기본 모델 지정 (에이전트, 빠른 작업, 요약 등)
+- [x] T6.13 비용 대시보드: 일/주/월, 모델별, 용도별, run별 합계와 추이
+- [x] T6.14 설치 마법사 선택 단계에 LLM provider 연결 연결
 
 ### agent (7.10)
-- [ ] T6.15 `agent_runs`, `agent_approvals` 테이블
-- [ ] T6.16 AI SDK tool-calling 루프를 워커 작업으로 실행 (브라우저를 닫아도 지속)
-- [ ] T6.17 SSE 스트리밍, 중지/재개
-- [ ] T6.18 매니페스트 `agentTools` → AI SDK `tool()` 자동 등록 (zod 입력)
-- [ ] T6.19 모듈별 도구: `search`, `read_mail`, `list_events`, `create_note`, 연락처 조회 등
-- [ ] T6.20 🔒 위험도 등급 집행: `read` 즉시 / `write` 미리보기 + 승인 / `destructive`·`external` 승인 + 패스키 재인증
-- [ ] T6.21 🔒 승인 시 실행 일시정지, `agent.approval` 알림(토스트 + Push, 승인/거부 액션). `external`은 앱에서 재인증 후 처리
-- [ ] T6.22 🔒 프롬프트 인젝션 방어: 도구 결과 `<untrusted_content>` 래핑, 시스템 프롬프트 지시, 외부 콘텐츠를 읽은 뒤의 `external` 호출은 항상 승인
-- [ ] T6.23 최대 스텝 수, 실행 시간, 토큰 예산 제한
-- [ ] T6.24 모든 도구 호출 감사 로그
-- [ ] T6.25 키워드 RAG: 검색 도구 반복 호출, 답변에 출처 딥링크 표시
-- [ ] T6.26 `agent.completed` 알림
-- [ ] T6.27 에이전트 UI: 대화, 실행 기록, 도구 호출 표시, 승인 카드
-- [ ] T6.28 스포트라이트 `?` 연결, 기존 LLM 기능(요약, 일정 파싱) `getModel` 경유
+- [x] T6.15 `agent_runs`, `agent_approvals` 테이블
+- [x] T6.16 AI SDK tool-calling 루프를 워커 작업으로 실행 (브라우저를 닫아도 지속)
+- [x] T6.17 SSE 스트리밍, 중지/재개
+- [x] T6.18 매니페스트 `agentTools` → AI SDK `tool()` 자동 등록 (zod 입력)
+- [x] T6.19 모듈별 도구: `search`, `read_mail`, `list_events`, `create_note`, 연락처 조회 등
+- [x] T6.20 🔒 위험도 등급 집행: `read` 즉시 / `write` 미리보기 + 승인 / `destructive`·`external` 승인 + 패스키 재인증
+- [x] T6.21 🔒 승인 시 실행 일시정지, `agent.approval` 알림(토스트 + Push, 승인/거부 액션). `external`은 앱에서 재인증 후 처리
+- [x] T6.22 🔒 프롬프트 인젝션 방어: 도구 결과 `<untrusted_content>` 래핑, 시스템 프롬프트 지시, 외부 콘텐츠를 읽은 뒤의 `external` 호출은 항상 승인
+- [x] T6.23 최대 스텝 수, 실행 시간, 토큰 예산 제한
+- [x] T6.24 모든 도구 호출 감사 로그
+- [x] T6.25 키워드 RAG: 검색 도구 반복 호출, 답변에 출처 딥링크 표시
+- [x] T6.26 `agent.completed` 알림
+- [x] T6.27 에이전트 UI: 대화, 실행 기록, 도구 호출 표시, 승인 카드
+- [x] T6.28 스포트라이트 `?` 연결, 기존 LLM 기능(요약, 일정 파싱) `getModel` 경유
 
 ### agent 쓰기 도구, 문서 생성 (ADR 029, 033)
-- [ ] T6.29 모듈 SDK v6: `AgentToolDef.preview`/`untrusted`, `ServerModule.agentSkills` (ADR 029, 매니페스트 변경)
-- [ ] T6.30 🔒 mail 도구: `get_mail`(read, untrusted), `draft_mail`(write: 새 메일/답장/전달, 첨부는 files 경로 검증), `send_mail`(external: `draftId`만, 승인 + 재인증, 승인 시점 초안 해시 비교)
-- [ ] T6.31 notes 도구: `read_note`(read, untrusted), `create_note`, `update_note`(write, diff 미리보기, etag 충돌 시 실패)
-- [ ] T6.32 🔒 files 도구: `list_files`, `read_file`(read, 텍스트, 크기 제한, untrusted). 경로 검증에 에이전트 쓰기 금지 접두사(`/.agent/` 등) 추가와 테스트
-- [ ] T6.33 calendar 도구: `create_event`, `update_event`(write), `delete_event`(destructive)
-- [ ] T6.34 ~~`packages/docgen`(TS docx/pdfmake)~~ → ADR 033으로 대체. mdast → `docx_create`/`pdf_create` JSON 스펙 변환기(gateway), 원격 이미지/raw HTML 거부, 크기 제한
-- [ ] T6.35 `create_document` 도구(write, 덮어쓰기는 destructive, 작업 큐, docrunner 경유), notes 앱 "내보내기(DOCX/PDF)" 메뉴
+- [x] T6.29 모듈 SDK v6: `AgentToolDef.preview`/`untrusted`, `ServerModule.agentSkills` (ADR 029, 매니페스트 변경)
+- [x] T6.30 🔒 mail 도구: `get_mail`(read, untrusted), `draft_mail`(write: 새 메일/답장/전달, 첨부는 files 경로 검증), `send_mail`(external: `draftId`만, 승인 + 재인증, 승인 시점 초안 해시 비교)
+- [x] T6.31 notes 도구: `read_note`(read, untrusted), `create_note`, `update_note`(write, diff 미리보기, etag 충돌 시 실패)
+- [x] T6.32 🔒 files 도구: `list_files`, `read_file`(read, 텍스트, 크기 제한, untrusted). 경로 검증에 에이전트 쓰기 금지 접두사(`/.agent/` 등) 추가와 테스트
+- [x] T6.33 calendar 도구: `create_event`, `update_event`(write), `delete_event`(destructive)
+- [x] T6.34 ~~`packages/docgen`(TS docx/pdfmake)~~ → ADR 033으로 대체. mdast → `docx_create`/`pdf_create` JSON 스펙 변환기(gateway), 원격 이미지/raw HTML 거부, 크기 제한
+- [x] T6.35 `create_document` 도구(write, 덮어쓰기는 destructive, 작업 큐, docrunner 경유), notes 앱 "내보내기(DOCX/PDF)" 메뉴
 
 ### docrunner: Hermes Office/PDF 스크립트 (ADR 033)
-- [ ] T6.56 🔍 Hermes `microsoft-office`/`pdf` 벤더링: 특정 커밋 복사, `LICENSE`, `UPSTREAM.md`(커밋/로컬 수정 목록), 갱신 스크립트. OCR 스크립트 제외 (R20)
-- [ ] T6.57 🔍 `services/docrunner` 이미지: Python 3.12 slim(고정), Hermes 고정 의존성(해시 포함), LibreOffice headless, Pretendard TTF + Noto CJK, 비root/읽기 전용 루트/`cap_drop`. reportlab 한글 글꼴 패치 (R18)
-- [ ] T6.58 🔒 실행기 API: 내부 토큰, 허용 목록 도구만, `shell=False`, 경로 재검증(`/data/files` 하위, 심볼릭 링크 거부), 호출별 임시 디렉터리, 시간/출력 제한, LibreOffice 매크로 비활성 + 호출별 프로필
-- [ ] T6.59 compose `docrunner`: `docs` 네트워크(`internal: true`, gateway만), files 볼륨 읽기 전용, `docrunner-scratch` 공유 볼륨, 메모리/CPU/pids 제한, health
-- [ ] T6.60 🔒 gateway 문서 도구 등록(ADR 033 표): zod 입력, read 결과 untrusted, 새 파일은 write, 원본 교체는 destructive(원본 휴지통), scratch → files 반영(이름 충돌, 인덱싱, 감사 로그), `pdf_secure` 비밀번호는 승인 카드에서 입력
-- [ ] T6.61 번들 스킬 `microsoft-office`, `pdf`: 원문 절차/references 유지, 실행 부분을 타입 도구 사용법으로 교체, OCR 절 제거. CI에서 Hermes 테스트 + 자체 테스트(한글 PDF 왕복, 경로 탈출, 허용 목록 밖 거부, 매크로 미실행)
+- [x] T6.56 🔍 Hermes `microsoft-office`/`pdf` 벤더링: 특정 커밋 복사, `LICENSE`, `UPSTREAM.md`(커밋/로컬 수정 목록), 갱신 스크립트. OCR 스크립트 제외 (R20)
+- [x] T6.57 🔍 `services/docrunner` 이미지: Python 3.12 slim(고정), Hermes 고정 의존성(해시 포함), LibreOffice headless, Pretendard TTF + Noto CJK, 비root/읽기 전용 루트/`cap_drop`. reportlab 한글 글꼴 패치 (R18)
+- [x] T6.58 🔒 실행기 API: 내부 토큰, 허용 목록 도구만, `shell=False`, 경로 재검증(`/data/files` 하위, 심볼릭 링크 거부), 호출별 임시 디렉터리, 시간/출력 제한, LibreOffice 매크로 비활성 + 호출별 프로필
+- [x] T6.59 compose `docrunner`: `docs` 네트워크(`internal: true`, gateway만), files 볼륨 읽기 전용, `docrunner-scratch` 공유 볼륨, 메모리/CPU/pids 제한, health
+- [x] T6.60 🔒 gateway 문서 도구 등록(ADR 033 표): zod 입력, read 결과 untrusted, 새 파일은 write, 원본 교체는 destructive(원본 휴지통), scratch → files 반영(이름 충돌, 인덱싱, 감사 로그), `pdf_secure` 비밀번호는 승인 카드에서 입력
+- [x] T6.61 번들 스킬 `microsoft-office`, `pdf`: 원문 절차/references 유지, 실행 부분을 타입 도구 사용법으로 교체, OCR 절 제거. CI에서 Hermes 테스트 + 자체 테스트(한글 PDF 왕복, 경로 탈출, 허용 목록 밖 거부, 매크로 미실행)
 
 ### 스킬 (ADR 030)
-- [ ] T6.36 SKILL.md 로더: zod 프론트매터(사양 밖 필드는 `extra`), 이름/디렉터리 일치, 크기 제한, 소스 우선순위(사용자 > 모듈 > 번들), 변경 감지
-- [ ] T6.37 🔒 시스템 프롬프트 스킬 목록, `load_skill`/`read_skill_file`(read, 스킬 디렉터리 밖·심볼릭 링크 거부), `/<skill-name>` 지정, `allowed-tools` 무시
-- [ ] T6.38 🔒 스킬 관리 UI: 목록/켜기·끄기/보기/가려진 스킬 표시, zip·폴더 가져오기(zip slip 방지, 기본 off), 감사 로그
-- [ ] T6.39 번들 스킬: Hermes 이식 5개(도구 이름 맞춤, `license`/`author` 유지, `metadata.source`, `THIRD_PARTY.md`) + 자체 `mail-writing`, `document-writing`
-- [ ] T6.40 🔒 에이전트 쓰기 도구로 스킬 디렉터리를 만들거나 고칠 수 없음을 테스트 (지속형 인젝션 방지)
+- [x] T6.36 SKILL.md 로더: zod 프론트매터(사양 밖 필드는 `extra`), 이름/디렉터리 일치, 크기 제한, 소스 우선순위(사용자 > 모듈 > 번들), 변경 감지
+- [x] T6.37 🔒 시스템 프롬프트 스킬 목록, `load_skill`/`read_skill_file`(read, 스킬 디렉터리 밖·심볼릭 링크 거부), `/<skill-name>` 지정, `allowed-tools` 무시
+- [x] T6.38 🔒 스킬 관리 UI: 목록/켜기·끄기/보기/가려진 스킬 표시, zip·폴더 가져오기(zip slip 방지, 기본 off), 감사 로그
+- [x] T6.39 번들 스킬: Hermes 이식 5개(도구 이름 맞춤, `license`/`author` 유지, `metadata.source`, `THIRD_PARTY.md`) + 자체 `mail-writing`, `document-writing`
+- [x] T6.40 🔒 에이전트 쓰기 도구로 스킬 디렉터리를 만들거나 고칠 수 없음을 테스트 (지속형 인젝션 방지)
 
 ### MCP 클라이언트 (ADR 031)
-- [ ] T6.41 `mcp_servers` 테이블, `@desk/llm/mcp`(`@ai-sdk/mcp`) 래퍼, 서버별 연결 풀/유휴 종료, `health()` 반영
-- [ ] T6.42 🔒 원격 서버(Streamable HTTP/SSE) 등록 UI: URL zod 검증(https, 사설망 http 예외, 내부 호스트명 거부), 헤더 시크릿 암호화, 리디렉트 거부, 재인증, 오류에서 URL 쿼리/응답 본문 제거
-- [ ] T6.43 🔒 MCP 도구 등록: `mcp__<slug>__<tool>`, 기본 `external`, 결과 untrusted, 도구 목록 해시 고정 → 바뀌면 비활성 + `agent.mcp_changed` 알림 + 재승인
-- [ ] T6.44 도구별 켜기/끄기, 위험도 조정(재인증, 감사 로그), 호출 시간/결과 크기/run당 호출 수 제한
+- [x] T6.41 `mcp_servers` 테이블, `@desk/llm/mcp`(`@ai-sdk/mcp`) 래퍼, 서버별 연결 풀/유휴 종료, `health()` 반영
+- [x] T6.42 🔒 원격 서버(Streamable HTTP/SSE) 등록 UI: URL zod 검증(https, 사설망 http 예외, 내부 호스트명 거부), 헤더 시크릿 암호화, 리디렉트 거부, 재인증, 오류에서 URL 쿼리/응답 본문 제거
+- [x] T6.43 🔒 MCP 도구 등록: `mcp__<slug>__<tool>`, 기본 `external`, 결과 untrusted, 도구 목록 해시 고정 → 바뀌면 비활성 + `agent.mcp_changed` 알림 + 재승인
+- [x] T6.44 도구별 켜기/끄기, 위험도 조정(재인증, 감사 로그), 호출 시간/결과 크기/run당 호출 수 제한
 - [ ] T6.45 (선택) 🔍 원격 MCP OAuth (`authProvider`, 인가 서버 허용 목록, HTTPS에서만)
 
 ### 장기 메모리: Hindsight (ADR 032)
-- [ ] T6.46 🔍 R19 조사 마무리 → ADR 032 확정(필요 시 대체 ADR). 막히면 멈추고 사용자에게 묻는다
-- [ ] T6.47 compose `hindsight`(버전 고정, UI 포트 미공개), `hindsight-postgres`(pgvector), `memory` 네트워크(gateway만), `hindsight-pg`/`hindsight-models` 볼륨, 끄기용 프로필
-- [ ] T6.48 🔒 gateway 내부 LLM 프록시 `/internal/llm/v1/chat/completions`: memory 네트워크 전용 리스너, 내부 토큰(자동 생성, 암호화, 상수 시간 비교), zod 검증, `getModel("memory")`, usage `memory` 기록, 예산 차단 시 429
-- [ ] T6.49 `packages/memory`: REST 클라이언트(응답 zod 검증), bank `owner` 초기화, Memory Defense `redact` 강제
-- [ ] T6.50 🔒 run 시작 recall: 토큰 예산 내 `<memory>` 블록(참고 데이터, 지시 아님), 오염된 기억이 있으면 run을 "외부 콘텐츠를 읽음"으로 표시
-- [ ] T6.51 run 끝 자동 retain(작업 큐): 사용자 발화/최종 답변/도구 호출 요약, 도구 결과 원문 기본 제외, `run_id`/`source`/`tainted` 메타데이터, 실패 시 재시도
-- [ ] T6.52 메모리 도구: `recall_memory`, `reflect_memory`(read), `remember`(즉시, 감사 로그). 🔒 에이전트의 삭제/수정 경로 없음 테스트
-- [ ] T6.53 메모리 UI(agent 앱 "메모리" 탭): 목록/검색/출처 run 링크/`tainted` 표시/삭제/일괄·전체 삭제(재인증)/내보내기
-- [ ] T6.54 메모리 설정: 켜기/끄기, 자동 저장 일시정지, 도구 결과 저장 여부, 저장 제외 모듈, recall 토큰 예산. llm-settings에 `memory` 용도 모델
-- [ ] T6.55 한국어 retain/recall 품질 확인 → ADR 기록 (ADR 026 방식), Hindsight/모델 준비 상태 `health()`
+- [x] T6.46 🔍 R19 조사 마무리 → ADR 032 확정(필요 시 대체 ADR). 막히면 멈추고 사용자에게 묻는다
+- [x] T6.47 compose `hindsight`(버전 고정, UI 포트 미공개), `hindsight-postgres`(pgvector), `memory` 네트워크(gateway만), `hindsight-pg`/`hindsight-models` 볼륨, 끄기용 프로필
+- [x] T6.48 🔒 gateway 내부 LLM 프록시 `/internal/llm/v1/chat/completions`: memory 네트워크 전용 리스너, 내부 토큰(자동 생성, 암호화, 상수 시간 비교), zod 검증, `getModel("memory")`, usage `memory` 기록, 예산 차단 시 429
+- [x] T6.49 `packages/memory`: REST 클라이언트(응답 zod 검증), bank `owner` 초기화, Memory Defense `redact` 강제
+- [x] T6.50 🔒 run 시작 recall: 토큰 예산 내 `<memory>` 블록(참고 데이터, 지시 아님), 오염된 기억이 있으면 run을 "외부 콘텐츠를 읽음"으로 표시
+- [x] T6.51 run 끝 자동 retain(작업 큐): 사용자 발화/최종 답변/도구 호출 요약, 도구 결과 원문 기본 제외, `run_id`/`source`/`tainted` 메타데이터, 실패 시 재시도
+- [x] T6.52 메모리 도구: `recall_memory`, `reflect_memory`(read), `remember`(즉시, 감사 로그). 🔒 에이전트의 삭제/수정 경로 없음 테스트
+- [x] T6.53 메모리 UI(agent 앱 "메모리" 탭): 목록/검색/출처 run 링크/`tainted` 표시/삭제/일괄·전체 삭제(재인증)/내보내기
+- [x] T6.54 메모리 설정: 켜기/끄기, 자동 저장 일시정지, 도구 결과 저장 여부, 저장 제외 모듈, recall 토큰 예산. llm-settings에 `memory` 용도 모델
+- [x] T6.55 한국어 retain/recall 품질 확인 → ADR 기록 (ADR 026 방식), Hindsight/모델 준비 상태 `health()`
 
 ---
 

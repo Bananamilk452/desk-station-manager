@@ -47,8 +47,28 @@ services:
       timeout: 2s
       retries: 60
 
+  # 6단계: 가짜 LLM(OpenAI 호환) + 가짜 원격 MCP 서버. Hindsight의 메모리 추출 요청에도 답한다 (e2e/mock-llm)
+  mock-llm:
+    image: node:24-alpine
+    command: ["node", "/app/server.ts"]
+    working_dir: /app
+    volumes:
+      - ../e2e/mock-llm:/app:ro
+    ports:
+      # 테스트가 MCP 도구 목록을 바꾸는 제어 API (/control/mcp-tools)
+      - "${MOCK_LLM_PORT:-9100}:9100"
+    networks:
+      - public
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9100/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   gateway:
     environment:
+      # 목 LLM/MCP 서버(compose 내부 호스트명)를 provider/MCP 주소로 허용한다 (E2E 전용)
+      LLM_ALLOW_INTERNAL_HOSTS: mock-llm
       # OAuth는 HTTPS 또는 localhost에서만 켜진다 (T3.7)
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:8080}
       OAUTH_GOOGLE_AUTH_URL: http://localhost:${MOCK_GOOGLE_PORT:-9090}/o/oauth2/v2/auth
@@ -71,4 +91,6 @@ services:
       mock-google:
         condition: service_healthy
       greenmail:
+        condition: service_healthy
+      mock-llm:
         condition: service_healthy

@@ -335,10 +335,11 @@ export function Spotlight({ onLogout }: { onLogout: () => void }) {
               type: "info",
               title: "? 에이전트 질문",
               body: has
-                ? "에이전트 앱에서 이 질문으로 대화를 시작합니다."
-                : "에이전트는 6단계(T6.28)에서 연결됩니다. 지금은 질문을 보낼 수 없습니다.",
+                ? "에이전트 앱에서 이 질문으로 대화를 바로 시작합니다. /스킬이름 으로 스킬을 지정할 수 있습니다."
+                : "에이전트 모듈이 설치되어 있지 않습니다.",
             },
-            activate: () => openApp("agent", { q: t }),
+            // qid: 같은 질문을 다시 보내도 새 대화로, 창 배치 복원 때는 다시 시작하지 않게
+            activate: () => openApp("agent", { q: t, qid: String(Date.now()) }),
           },
         ];
       }

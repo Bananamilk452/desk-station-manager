@@ -130,6 +130,8 @@ export async function createHarness(
     fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
     publicOrigin?: string;
     searchEngine?: SearchEngine;
+    /** 가짜 Hindsight (6단계 메모리) */
+    memoryFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   } = {},
 ): Promise<Harness> {
   const url = process.env["TEST_DATABASE_URL"];
@@ -155,7 +157,11 @@ export async function createHarness(
       fallbackIp: opts.fallbackIp ?? "127.0.0.1",
       oauthEndpoints: opts.oauthEndpoints ?? DEFAULT_OAUTH_ENDPOINTS,
       radicaleUrl: opts.radicaleUrl ?? null,
+      ...(opts.memoryFetch === undefined
+        ? {}
+        : { memory: { hindsightUrl: "http://hindsight:8888", keysDir: null } }),
     },
+    ...(opts.memoryFetch === undefined ? {} : { memoryFetch: opts.memoryFetch }),
     db: tdb.db,
     box: await createSecretBox(new Uint8Array(randomBytes(32))),
     logger,

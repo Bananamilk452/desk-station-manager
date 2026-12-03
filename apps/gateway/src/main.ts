@@ -10,6 +10,7 @@ import { registerSecretValue } from "./core/redact.ts";
 import { EnvError, loadEnv, oauthEndpointsFromEnv } from "./env.ts";
 import { startJobQueue } from "./jobs/queue.ts";
 import { createLogger } from "./logger.ts";
+import { allowHost, createLlmProxy } from "./llm/proxy.ts";
 import { installedModules } from "./modules/installed.ts";
 import { tlsServerOptions } from "./server-options.ts";
 import { webStatic } from "./static.ts";
@@ -58,6 +59,13 @@ async function main(): Promise<void> {
         masterKey: env.MEILI_MASTER_KEY ?? null,
         keyFile: env.MEILI_KEY_FILE ?? null,
       },
+      memory: { hindsightUrl: env.HINDSIGHT_URL ?? null, keysDir: env.MEMORY_KEYS_DIR ?? null },
+      docrunner: {
+        url: env.DOCRUNNER_URL ?? null,
+        tokenFile: env.DOCRUNNER_TOKEN_FILE ?? null,
+        scratchDir: env.DOCRUNNER_SCRATCH_DIR,
+      },
+      allowInternalHosts: env.LLM_ALLOW_INTERNAL_HOSTS ?? [],
     },
     db: dbHandle.db,
     box: await createSecretBox(masterKey.key),
@@ -116,9 +124,32 @@ async function main(): Promise<void> {
     );
   });
 
+  // T6.48: Hindsight 전용 내부 LLM 프록시. compose에서 이 포트는 공개하지 않고 memory 네트워크에서만 닿는다.
+  const proxyToken = core.llmProxyToken;
+  const proxyServer =
+    proxyToken === null
+      ? null
+      : serve(
+          {
+            fetch: createLlmProxy({
+              llm: core.llm,
+              token: () => proxyToken,
+              logger: logger.child({ svc: "llm-proxy" }),
+              ...(env.LLM_PROXY_ALLOWED_HOST === undefined
+                ? {}
+                : { allowRemote: allowHost(env.LLM_PROXY_ALLOWED_HOST) }),
+            }).fetch,
+            hostname: env.HOST,
+            port: env.LLM_PROXY_PORT,
+          },
+          (info) => logger.info({ port: info.port }, "internal llm proxy listening"),
+        );
+
   const shutdown = async (signal: string) => {
     logger.info({ signal }, "shutting down");
     server.close();
+    proxyServer?.close();
+    await core.mcp.closeAll().catch(() => undefined);
     core.search.stop();
     await core.modules.stop();
     await queue.stop().catch((err: unknown) => logger.error({ err }, "queue stop failed"));

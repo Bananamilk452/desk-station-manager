@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./parse": "./src/parse.ts",
+    "./mdast": "./src/mdast.ts",
     "./render": "./src/render.tsx",
     "./codemirror": "./src/codemirror.ts",
     "./markdown.css": "./src/markdown.css"

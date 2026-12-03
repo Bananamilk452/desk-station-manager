@@ -14,6 +14,10 @@ export const ErrorCode = {
   SetupLocked: "SETUP_LOCKED",
   Internal: "INTERNAL",
   Unavailable: "UNAVAILABLE",
+  /** LLM 월 예산을 넘어 호출을 막았다 (T6.9) */
+  BudgetExceeded: "BUDGET_EXCEEDED",
+  /** 이 용도의 LLM 모델이 설정되지 않았다 */
+  LlmNotConfigured: "LLM_NOT_CONFIGURED",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -35,6 +39,8 @@ export const ERROR_STATUS: Record<ErrorCode, ErrorStatus> = {
   SETUP_LOCKED: 410,
   INTERNAL: 500,
   UNAVAILABLE: 503,
+  BUDGET_EXCEEDED: 429,
+  LLM_NOT_CONFIGURED: 409,
 };
 
 /** 모든 API 에러 응답의 형식: `{ error: { code, message } }` */

@@ -173,6 +173,15 @@ export const moduleKv = pgTable(
 export { connectedAccounts } from "./accounts.ts";
 export * from "./mail.ts";
 export { searchDocs } from "./search.ts";
+export { llmModels, llmProviders, llmUsage, modelPrices, type PriceSnapshot } from "./llm.ts";
+export {
+  agentApprovals,
+  agentRuns,
+  mcpServers,
+  type McpToolPolicy,
+  type McpToolSnapshot,
+  type ToolPreviewValue,
+} from "./agent.ts";
 
 /** DAV 전용 앱 비밀번호 (T3.12). 원문은 저장하지 않고 HMAC만 둔다. */
 export const davAppPasswords = pgTable("dav_app_passwords", {

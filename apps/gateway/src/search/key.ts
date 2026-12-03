@@ -36,12 +36,12 @@ export async function ensureMeiliKey(
 }
 
 /** 내용이 같으면 그대로 두고, 다르면 임시 파일에 쓴 뒤 바꿔 넣는다 (Meilisearch가 반쯤 쓴 파일을 읽지 않게) */
-export async function writeKeyFile(file: string, key: string): Promise<void> {
+export async function writeKeyFile(file: string, key: string, mode = 0o600): Promise<void> {
   const current = await readFile(file, "utf8").catch(() => null);
   if (current?.trim() === key) return;
   await mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, `${key}\n`, { mode: 0o600 });
-  await chmod(tmp, 0o600);
+  await writeFile(tmp, `${key}\n`, { mode });
+  await chmod(tmp, mode);
   await rename(tmp, file);
 }

@@ -1,6 +1,7 @@
 import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
+import { mailAgentTools } from "./agent-tools.ts";
 import { errorText } from "./connect.ts";
 import { DraftService } from "./drafts.ts";
 import { IdentityService } from "./identities.ts";
@@ -75,12 +76,15 @@ export const serverModule = defineServerModule({
       },
     },
   ],
-  // 에이전트 도구 (6단계에서 등록). 메일 본문은 외부 콘텐츠라 6단계에서 <untrusted_content>로 감싼다.
+  // 에이전트 도구 (T6.19, T6.30). 메일 본문은 외부 콘텐츠라 untrusted로 표시한다.
   agentTools: (ctx) => [
+    ...mailAgentTools(ctx, servicesOf(ctx)),
     {
       name: "read_mail",
       description: "받은편지함에서 메일을 찾아 제목/보낸 사람/미리보기를 돌려준다",
       risk: "read",
+      // 제목/보낸 사람/미리보기도 외부에서 온 글이다
+      untrusted: true,
       input: z.object({
         query: z.string().max(200).default(""),
         limit: z.number().int().min(1).max(20).default(10),
