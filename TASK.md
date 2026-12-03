@@ -1,6 +1,6 @@
 # Personal Web Desktop: 작업 목록 (TASK)
 
-> `SPEC.md`(v5)를 기준으로 만든 구현 작업 목록입니다.
+> `SPEC.md`(v6)를 기준으로 만든 구현 작업 목록입니다.
 > - 작업 ID 형식: `T<단계>.<번호>` (예: `T2.14`). 커밋/PR에 ID를 적습니다.
 > - `🔍` 표시는 SPEC의 `[확인 필요]` 항목입니다. 구현 전에 조사하고 `docs/adr/NNN-title.md`에 기록합니다. 해결이 안 되면 멈추고 사용자에게 질문합니다.
 > - `🔒` 표시는 보안 민감 작업입니다. 단위 테스트 없이 머지하지 않습니다 (SPEC 10절 4항).
@@ -39,6 +39,11 @@
 | R13 🔍 | LLM 모델 가격 데이터 출처와 라이선스 | 7.9 | 6단계 |
 | R14 🔍 | 호스트 지표 수집 방법 (`systeminformation` 등, 컨테이너 내부에서의 정확도) | 7.14 | 7단계 |
 | R15 🔍 | KDE Connect 헤드리스 구동, D-Bus 인터페이스 | 7.13 | 8단계 |
+| R16 ✅ | agentskills.io 사양, Hermes Agent 스킬 구조/라이선스/이식 후보 (ADR 030) | 7.10.2 | 6단계 |
+| R17 🔍 | `@ai-sdk/mcp` 클라이언트 API (ADR 031: 확인됨), stdio를 terminal 컨테이너로 잇는 사용자 정의 transport 동작 (7단계 구현 전 확인) | 7.10.3 | 6단계(원격), 7단계(stdio) |
+| R18 🔍 | 문서 생성 한국어 글꼴: reportlab TTF(Pretendard) 등록, LibreOffice 렌더링 글꼴 (ADR 033: 방식 확정, 실제 렌더링은 구현 시 테스트). TS `docx`/`pdfmake` 안은 폐기 | 7.10.4 | 6단계 |
+| R20 🔍 | Hermes `microsoft-office`/`pdf` 스크립트 구조, 의존성/라이선스 (ADR 033: 확인됨), 스크립트별 CLI/JSON 스펙 → zod 매핑 (구현 시) | 7.10.4 | 6단계 |
+| R19 🔍 | Hindsight: OSS API 인증, LLM 프록시에 필요한 OpenAI API 범위, RAM/이미지 크기, 오프라인 모델, pgvector 이미지/백업, 한국어 품질 (ADR 032) | 7.10.5 | 6단계 |
 
 ---
 
@@ -334,6 +339,8 @@
 ## 6단계: llm 코어 + agent + 승인 흐름
 
 **완료 기준**: provider 연결/비용 대시보드, 완료/승인 알림 수신, 승인 없이 쓰기/외부 도구 실행 불가.
+메일 초안 → 승인 + 재인증 발송, Office/PDF 읽기·생성·수정(docrunner), 스킬 로드, 원격 MCP 도구 호출(승인), 메모리 recall/자동 저장이 동작한다.
+**선행**: R12, R13, R16(완료), R17(원격 부분), R18, R19, R20
 
 ### packages/llm (7.9)
 - [ ] T6.1 🔍 provider 레지스트리 구조: `providerId → { package, factory, 설정 스키마, 모델 목록 방식 }` (R12)
@@ -369,6 +376,49 @@
 - [ ] T6.27 에이전트 UI: 대화, 실행 기록, 도구 호출 표시, 승인 카드
 - [ ] T6.28 스포트라이트 `?` 연결, 기존 LLM 기능(요약, 일정 파싱) `getModel` 경유
 
+### agent 쓰기 도구, 문서 생성 (ADR 029, 033)
+- [ ] T6.29 모듈 SDK v6: `AgentToolDef.preview`/`untrusted`, `ServerModule.agentSkills` (ADR 029, 매니페스트 변경)
+- [ ] T6.30 🔒 mail 도구: `get_mail`(read, untrusted), `draft_mail`(write: 새 메일/답장/전달, 첨부는 files 경로 검증), `send_mail`(external: `draftId`만, 승인 + 재인증, 승인 시점 초안 해시 비교)
+- [ ] T6.31 notes 도구: `read_note`(read, untrusted), `create_note`, `update_note`(write, diff 미리보기, etag 충돌 시 실패)
+- [ ] T6.32 🔒 files 도구: `list_files`, `read_file`(read, 텍스트, 크기 제한, untrusted). 경로 검증에 에이전트 쓰기 금지 접두사(`/.agent/` 등) 추가와 테스트
+- [ ] T6.33 calendar 도구: `create_event`, `update_event`(write), `delete_event`(destructive)
+- [ ] T6.34 ~~`packages/docgen`(TS docx/pdfmake)~~ → ADR 033으로 대체. mdast → `docx_create`/`pdf_create` JSON 스펙 변환기(gateway), 원격 이미지/raw HTML 거부, 크기 제한
+- [ ] T6.35 `create_document` 도구(write, 덮어쓰기는 destructive, 작업 큐, docrunner 경유), notes 앱 "내보내기(DOCX/PDF)" 메뉴
+
+### docrunner: Hermes Office/PDF 스크립트 (ADR 033)
+- [ ] T6.56 🔍 Hermes `microsoft-office`/`pdf` 벤더링: 특정 커밋 복사, `LICENSE`, `UPSTREAM.md`(커밋/로컬 수정 목록), 갱신 스크립트. OCR 스크립트 제외 (R20)
+- [ ] T6.57 🔍 `services/docrunner` 이미지: Python 3.12 slim(고정), Hermes 고정 의존성(해시 포함), LibreOffice headless, Pretendard TTF + Noto CJK, 비root/읽기 전용 루트/`cap_drop`. reportlab 한글 글꼴 패치 (R18)
+- [ ] T6.58 🔒 실행기 API: 내부 토큰, 허용 목록 도구만, `shell=False`, 경로 재검증(`/data/files` 하위, 심볼릭 링크 거부), 호출별 임시 디렉터리, 시간/출력 제한, LibreOffice 매크로 비활성 + 호출별 프로필
+- [ ] T6.59 compose `docrunner`: `docs` 네트워크(`internal: true`, gateway만), files 볼륨 읽기 전용, `docrunner-scratch` 공유 볼륨, 메모리/CPU/pids 제한, health
+- [ ] T6.60 🔒 gateway 문서 도구 등록(ADR 033 표): zod 입력, read 결과 untrusted, 새 파일은 write, 원본 교체는 destructive(원본 휴지통), scratch → files 반영(이름 충돌, 인덱싱, 감사 로그), `pdf_secure` 비밀번호는 승인 카드에서 입력
+- [ ] T6.61 번들 스킬 `microsoft-office`, `pdf`: 원문 절차/references 유지, 실행 부분을 타입 도구 사용법으로 교체, OCR 절 제거. CI에서 Hermes 테스트 + 자체 테스트(한글 PDF 왕복, 경로 탈출, 허용 목록 밖 거부, 매크로 미실행)
+
+### 스킬 (ADR 030)
+- [ ] T6.36 SKILL.md 로더: zod 프론트매터(사양 밖 필드는 `extra`), 이름/디렉터리 일치, 크기 제한, 소스 우선순위(사용자 > 모듈 > 번들), 변경 감지
+- [ ] T6.37 🔒 시스템 프롬프트 스킬 목록, `load_skill`/`read_skill_file`(read, 스킬 디렉터리 밖·심볼릭 링크 거부), `/<skill-name>` 지정, `allowed-tools` 무시
+- [ ] T6.38 🔒 스킬 관리 UI: 목록/켜기·끄기/보기/가려진 스킬 표시, zip·폴더 가져오기(zip slip 방지, 기본 off), 감사 로그
+- [ ] T6.39 번들 스킬: Hermes 이식 5개(도구 이름 맞춤, `license`/`author` 유지, `metadata.source`, `THIRD_PARTY.md`) + 자체 `mail-writing`, `document-writing`
+- [ ] T6.40 🔒 에이전트 쓰기 도구로 스킬 디렉터리를 만들거나 고칠 수 없음을 테스트 (지속형 인젝션 방지)
+
+### MCP 클라이언트 (ADR 031)
+- [ ] T6.41 `mcp_servers` 테이블, `@desk/llm/mcp`(`@ai-sdk/mcp`) 래퍼, 서버별 연결 풀/유휴 종료, `health()` 반영
+- [ ] T6.42 🔒 원격 서버(Streamable HTTP/SSE) 등록 UI: URL zod 검증(https, 사설망 http 예외, 내부 호스트명 거부), 헤더 시크릿 암호화, 리디렉트 거부, 재인증, 오류에서 URL 쿼리/응답 본문 제거
+- [ ] T6.43 🔒 MCP 도구 등록: `mcp__<slug>__<tool>`, 기본 `external`, 결과 untrusted, 도구 목록 해시 고정 → 바뀌면 비활성 + `agent.mcp_changed` 알림 + 재승인
+- [ ] T6.44 도구별 켜기/끄기, 위험도 조정(재인증, 감사 로그), 호출 시간/결과 크기/run당 호출 수 제한
+- [ ] T6.45 (선택) 🔍 원격 MCP OAuth (`authProvider`, 인가 서버 허용 목록, HTTPS에서만)
+
+### 장기 메모리: Hindsight (ADR 032)
+- [ ] T6.46 🔍 R19 조사 마무리 → ADR 032 확정(필요 시 대체 ADR). 막히면 멈추고 사용자에게 묻는다
+- [ ] T6.47 compose `hindsight`(버전 고정, UI 포트 미공개), `hindsight-postgres`(pgvector), `memory` 네트워크(gateway만), `hindsight-pg`/`hindsight-models` 볼륨, 끄기용 프로필
+- [ ] T6.48 🔒 gateway 내부 LLM 프록시 `/internal/llm/v1/chat/completions`: memory 네트워크 전용 리스너, 내부 토큰(자동 생성, 암호화, 상수 시간 비교), zod 검증, `getModel("memory")`, usage `memory` 기록, 예산 차단 시 429
+- [ ] T6.49 `packages/memory`: REST 클라이언트(응답 zod 검증), bank `owner` 초기화, Memory Defense `redact` 강제
+- [ ] T6.50 🔒 run 시작 recall: 토큰 예산 내 `<memory>` 블록(참고 데이터, 지시 아님), 오염된 기억이 있으면 run을 "외부 콘텐츠를 읽음"으로 표시
+- [ ] T6.51 run 끝 자동 retain(작업 큐): 사용자 발화/최종 답변/도구 호출 요약, 도구 결과 원문 기본 제외, `run_id`/`source`/`tainted` 메타데이터, 실패 시 재시도
+- [ ] T6.52 메모리 도구: `recall_memory`, `reflect_memory`(read), `remember`(즉시, 감사 로그). 🔒 에이전트의 삭제/수정 경로 없음 테스트
+- [ ] T6.53 메모리 UI(agent 앱 "메모리" 탭): 목록/검색/출처 run 링크/`tainted` 표시/삭제/일괄·전체 삭제(재인증)/내보내기
+- [ ] T6.54 메모리 설정: 켜기/끄기, 자동 저장 일시정지, 도구 결과 저장 여부, 저장 제외 모듈, recall 토큰 예산. llm-settings에 `memory` 용도 모델
+- [ ] T6.55 한국어 retain/recall 품질 확인 → ADR 기록 (ADR 026 방식), Hindsight/모델 준비 상태 `health()`
+
 ---
 
 ## 7단계: terminal + monitor
@@ -390,6 +440,10 @@
 - [ ] T7.10 🔍 호스트 지표 (R14), 디스크 사용량
 - [ ] T7.11 LLM 비용 요약 위젯, 백업 상태 위젯
 - [ ] T7.12 매니페스트 `health()` 결과 표시
+
+### stdio MCP, 스킬 스크립트 (ADR 030, 031)
+- [ ] T7.13 🔒🔍 MCP stdio 브리지: terminal 컨테이너 내부 WS, 내부 토큰, 등록된 서버 ID의 명령만 실행, 환경변수 시크릿 실행 시 주입, 프로세스 수/메모리/유휴 제한. gateway 사용자 정의 `MCPTransport` (R17)
+- [ ] T7.14 🔒 스킬 `scripts/` 실행: 에이전트 터미널 도구(destructive, 승인 + 재인증) 경유만
 
 ---
 
@@ -419,7 +473,7 @@
 
 - [ ] T9.1 PWA: manifest, Service Worker 앱 셸 캐시, 설치 안내
 - [ ] T9.2 성능: 번들 분석, 코드 분할 점검, 목록 가상화 점검, 쿼리 인덱스 점검
-- [ ] T9.3 compose `backup` 서비스 (restic): `pg_dump`, files, mail, dav, config(마스터 키 포함), terminal-home
+- [ ] T9.3 compose `backup` 서비스 (restic): `pg_dump`, files, mail, dav, config(마스터 키 포함), terminal-home, hindsight-pg(에이전트 메모리)
 - [ ] T9.4 복구 테스트 절차 문서 (`docs/`)와 실제 복구 테스트
 - [ ] T9.5 백업 상태를 monitor 위젯에 연결
 - [ ] T9.6 Playwright 핵심 흐름: 마법사, 로그인, 창 열기, 파일 업로드, 에이전트 승인

@@ -49,3 +49,10 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 | 2026-12-03 | Meilisearch 공식 이미지의 한국어 분석(ko-dic)을 쓰고 부분 일치/초성으로 보완한다.   | ADR 026 |
 | 2026-12-03 | 검색 인덱서는 커넥터 `load` + 해시 비교로 멱등 처리한다. 모듈 SDK v5(`ctx.search`). | ADR 027 |
 | 2026-12-03 | 자연어 일정은 자체 한국어 파서 + chrono-node(en). chrono-node ko는 미릴리스.        | ADR 028 |
+| 2026-12-03 | 에이전트에 메일/문서/일정 쓰기 도구를 넣는다. 문서 형식은 md, DOCX, PDF 모두.       | ADR 029 |
+| 2026-12-03 | 에이전트 스킬은 agentskills.io 형식, Hermes 지시문형 스킬 몇 개만 이식한다.         | ADR 030 |
+| 2026-12-03 | MCP 클라이언트는 원격 + stdio를 지원한다 (stdio는 terminal 컨테이너에서 실행).      | ADR 031 |
+| 2026-12-03 | 장기 메모리는 Hindsight를 기본 내장하고 자동 저장한다. 비목표의 임베딩 제외를 좁힘. | ADR 032 |
+| 2026-12-03 | Hermes `microsoft-office`/`pdf` 스크립트를 docrunner 컨테이너에서 타입 도구로 쓴다. | ADR 033 |
+| 2026-12-03 | 문서 범위는 Word, PDF 기본, Excel·PowerPoint. PDF OCR(AGPL/GPL)은 넣지 않는다.      | ADR 033 |
+| 2026-12-03 | 위 건들은 우선 문서화만 하고 구현은 6단계(일부 7단계)에서 한다.                     | 사용자  |

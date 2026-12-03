@@ -1,4 +1,7 @@
-# Personal Web Desktop: 사양서 (v5)
+# Personal Web Desktop: 사양서 (v6)
+
+> v6 변경 (2026-12-03): 에이전트 쓰기 도구(메일/노트/일정), Office·PDF 문서 도구(Hermes 스크립트, docrunner), 스킬(agentskills.io), MCP 클라이언트, 장기 메모리(Hindsight) 추가.
+> 비목표의 임베딩 제외를 "범용" 임베딩으로 좁힘 (ADR 029~033).
 
 > 이 문서는 코딩 에이전트가 읽고 구현하기 위한 사양서입니다.
 > 불확실한 항목은 `[확인 필요]`로 표시했습니다. 추측해서 구현하지 말고 먼저 조사하거나 질문하세요.
@@ -11,7 +14,7 @@
 ### 비목표
 - 다중 사용자, 계정 분리, 권한 모델 (단일 사용자 전용)
 - 자체 메일 서버 운영 (외부 Gmail/Outlook 등에 붙는 클라이언트)
-- 임베딩/벡터 검색 (자원 소모 때문에 제외)
+- 범용 임베딩/벡터 검색 (자원 소모 때문에 제외. 통합 검색과 RAG는 키워드 방식). 예외는 에이전트 장기 메모리(Hindsight 서비스 내부)뿐이다 (7.10.5, ADR 032)
 - 코딩 에이전트(OpenCode 등) 내장. 사용자가 터미널에서 직접 설치해서 쓴다.
 - 모바일 네이티브 앱 (PWA까지만)
 
@@ -19,7 +22,7 @@
 1. **헤드리스 우선**: 기능은 API가 있는 검증된 오픈소스 백엔드를 쓰고, UI는 직접 만든다. iframe 임베드는 쓰지 않는다 (예외: HTML 메일 렌더링용 sandboxed iframe).
 2. **Gateway가 웹의 유일한 입구**: 브라우저는 Gateway만 호출한다. 그 외 백엔드(Postgres, Radicale 등)는 포트를 공개하지 않는다. 예외는 SMB와 KDE Connect(5절, 8절).
 3. **모듈 매니페스트**: 모든 기능은 모듈이고, 자기 앱/설정/액션/검색 소스/알림 종류/에이전트 도구를 매니페스트로 선언한다.
-4. **LLM은 AI SDK로만**: 모든 LLM 호출은 `packages/llm`을 통해 Vercel AI SDK로만 한다 (6.9절).
+4. **LLM은 AI SDK로만**: 모든 LLM 호출은 `packages/llm`을 통해 Vercel AI SDK로만 한다 (7.9절). 메모리 서비스(Hindsight)처럼 스스로 LLM을 부르는 내부 서비스도 gateway 내부 프록시를 거쳐 `packages/llm`으로 실행한다 (ADR 032).
 5. **단순하게 시작**: 합칠 수 있는 서비스는 합치고 필요해질 때 분리한다.
 6. **에이전트는 신뢰하지 않는다**: 메일 본문 등 외부 콘텐츠를 읽으므로 승인 흐름과 인젝션 방어를 처음부터 넣는다.
 
@@ -37,6 +40,8 @@
 | 알림 | UI 토스트 + 실제 Web Push (VAPID) |
 | 린트/포맷 | oxlint, oxfmt |
 | 외부 계정 | "연결된 계정" 모듈 하나가 OAuth/자격증명을 관리하고 메일/캘린더/연락처가 공유 |
+| 에이전트 확장 | 메일/노트/일정 쓰기 도구, Word·Excel·PowerPoint·PDF 읽기/생성/수정(Hermes 스크립트, docrunner 컨테이너), agentskills.io 스킬, MCP 클라이언트(원격은 gateway, stdio는 terminal 컨테이너). 모든 쓰기/외부 동작은 위험도 등급대로 승인 (ADR 029~031, 033) |
+| 에이전트 메모리 | Hindsight 기본 내장(전용 pgvector DB, 격리 네트워크), 자동 저장. LLM은 gateway 내부 프록시 경유 (ADR 032) |
 
 ## 3. 기술 스택
 
@@ -73,14 +78,16 @@ oxlint 설정에 `no-restricted-imports`로 `@ai-sdk/*` provider 패키지와 �
 │  ├─ module-sdk/          # ModuleManifest, defineModule(), 검색 소스/액션/도구 인터페이스
 │  ├─ llm/                 # AI SDK 래퍼: provider 레지스트리, 모델 팩토리, 사용량 미들웨어
 │  ├─ db/                  # Drizzle 스키마, 마이그레이션
-│  └─ ui/                  # 공용 React 컴포넌트
+│  ├─ ui/                  # 공용 React 컴포넌트
+│  └─ memory/              # Hindsight REST 클라이언트 (zod 검증, ADR 032)
 ├─ modules/                # 각 모듈: manifest.ts + server/ + web/
 │  ├─ files/  notes/  accounts/  calendar/  contacts/  mail/
 │  ├─ search/  agent/  llm-settings/  notifications/  terminal/
 │  ├─ kdeconnect/  monitor/  settings/
 ├─ services/
 │  ├─ terminal/            # pty 서버 + 도구가 설치된 컨테이너 이미지
-│  └─ kdeconnect/          # kdeconnectd + D-Bus 브리지
+│  ├─ kdeconnect/          # kdeconnectd + D-Bus 브리지
+│  └─ docrunner/           # Hermes microsoft-office/pdf 스크립트 + LibreOffice, 네트워크 없음 (ADR 033)
 ├─ infra/
 │  ├─ compose.yaml
 │  ├─ compose.dev.yaml
@@ -100,6 +107,9 @@ oxlint 설정에 `no-restricted-imports`로 `@ai-sdk/*` provider 패키지와 �
                                    ├─ modules/*/server (in-process Hono 서브앱)
                                    ├─ postgres         (내부 네트워크)
                                    ├─ meilisearch      (내부 네트워크, 검색 인덱스)
+                                   ├─ hindsight        (memory 네트워크, 에이전트 메모리. LLM은 gateway 내부 프록시로)
+                                   ├─ 원격 MCP 서버    (에이전트 도구, 아웃바운드 HTTP)
+                                   ├─ docrunner        (docs 네트워크, 외부 통신 없음. 문서 읽기/생성/수정)
                                    ├─ radicale         (내부, /dav 로 프록시)
                                    ├─ terminal         (내부, WS 프록시)
                                    ├─ kdeconnect 브리지 (tailscale 컨테이너 네트워크 경유)
@@ -131,7 +141,8 @@ export interface ModuleManifest {
   actions?: ActionDef[];             // 스포트라이트 ">" 액션
   searchSources?: SearchSourceDef[]; // 통합 검색 소스
   notifications?: NotificationCategoryDef[]; // 알림 종류 (id, 이름, 기본 채널, 기본 on/off)
-  agentTools?: AgentToolDef[];       // AI SDK tool 정의 + 위험도 등급
+  agentTools?: AgentToolDef[];       // AI SDK tool 정의 + 위험도 등급 (+ 승인 미리보기, untrusted 표시: SDK v6)
+  agentSkills?: { dir: string };     // 모듈이 함께 배포하는 에이전트 스킬 (7.10.2, SDK v6)
   health?: () => Promise<HealthStatus>;
 }
 ```
@@ -148,7 +159,7 @@ export interface ModuleManifest {
 - UI 폼은 JSON Schema에서 자동 생성한다 (`@rjsf/core` 또는 JSON Forms).
 
 ### 5.4 주요 테이블 (Postgres)
-`owner`(단일 행), `credentials`(패스워드 해시, 패스키), `sessions`, `recovery_codes`, `settings`, `secrets`, `connected_accounts`, `audit_log`, `notifications`, `push_subscriptions`, `notification_prefs`, `llm_providers`, `llm_models`, `model_prices`, `llm_usage`, `search_docs`(인덱싱 상태 추적용. 검색 인덱스 자체는 Meilisearch), `mail_*`(계정/폴더/메시지 메타), `agent_runs`, `agent_approvals`, pg-boss 내부 테이블.
+`owner`(단일 행), `credentials`(패스워드 해시, 패스키), `sessions`, `recovery_codes`, `settings`, `secrets`, `connected_accounts`, `audit_log`, `notifications`, `push_subscriptions`, `notification_prefs`, `llm_providers`, `llm_models`, `model_prices`, `llm_usage`, `search_docs`(인덱싱 상태 추적용. 검색 인덱스 자체는 Meilisearch), `mail_*`(계정/폴더/메시지 메타), `agent_runs`, `agent_approvals`, `mcp_servers`(MCP 서버 등록, 도구 고정 해시), pg-boss 내부 테이블. 에이전트 메모리는 Hindsight 전용 DB(`hindsight-postgres`)에 있다.
 
 ## 6. 설치, 최초 실행, 인증, 보안
 
@@ -364,6 +375,50 @@ data: {"source":"mail","tookMs":143}
 - 최대 스텝 수, 실행 시간, 토큰 예산 제한을 둔다. 모든 도구 호출을 감사 로그에 남긴다.
 - (선택, 후순위) Gateway가 **MCP 서버 엔드포인트**를 제공해, 사용자가 터미널에 직접 설치한 OpenCode 등 외부 에이전트가 이 서비스의 도구(검색, 메일, 일정 등)를 쓸 수 있게 한다. 토큰 인증과 동일한 위험도 승인 정책을 적용한다.
 
+#### 7.10.1 도구 카탈로그와 쓰기 도구 (ADR 029)
+- 모듈 SDK v6: `AgentToolDef.preview`(승인 카드 내용), `AgentToolDef.untrusted`(결과를 `<untrusted_content>`로 감싸고 run을 "외부 콘텐츠를 읽음"으로 표시).
+- **메일**: `read_mail`, `get_mail`(read) / `draft_mail`(write: 새 메일·답장·전달 초안, 첨부는 files 경로만) / `send_mail`(external: **`draftId`만 입력**, 승인 + 패스키 재인증, 승인 시점 초안 해시 고정).
+  에이전트가 본문을 바로 보내는 도구는 두지 않는다.
+- **노트/파일**: `read_note`, `list_files`, `read_file`(read) / `create_note`, `update_note`(write, diff 미리보기, etag 충돌 시 실패) / `create_document`(write, 덮어쓰기는 destructive).
+  Office/PDF 문서 도구는 7.10.4.
+- **일정**: `list_events`(read) / `create_event`, `update_event`(write) / `delete_event`(destructive).
+- 에이전트 쓰기 도구는 보호 경로(`/.agent/` 등)에 쓰지 못한다. files 경로 검증 함수에서 한 번에 막는다.
+
+#### 7.10.2 스킬 (ADR 030)
+- 형식은 agentskills.io(`<name>/SKILL.md` + `references/`, `assets/`, `scripts/`). 소스 우선순위: 사용자(files 볼륨 `/.agent/skills/`) > 모듈(`agentSkills`) > 번들.
+- 점진적 로드: 켜진 스킬의 이름/설명만 시스템 프롬프트에, 본문은 `load_skill`, 부속 파일은 `read_skill_file`(read, 스킬 디렉터리 밖 거부). 대화에서 `/<skill-name>`으로 지정.
+- 스킬은 권한을 바꾸지 못한다(`allowed-tools` 무시). `scripts/`는 7단계 이후 터미널 도구(destructive)로만 실행. 에이전트는 스킬을 만들거나 고치지 못한다.
+- 번들: Hermes Agent(MIT)의 지시문형 스킬 5개(`email-inbox-triage`, `humanizer`, `document-to-action-items`, `meeting-action-items`, `weekly-review-planning`)를 도구 이름에 맞게 고쳐 이식하고 출처를 표기한다.
+  스크립트형 `microsoft-office`, `pdf`는 스크립트까지 docrunner로 이식하고 스킬 문서는 타입 도구 사용법으로 고친다 (7.10.4).
+  자체 `mail-writing`, `document-writing`을 더한다.
+
+#### 7.10.3 MCP 클라이언트 (ADR 031)
+- `@ai-sdk/mcp`를 `packages/llm`(`@desk/llm/mcp`)에서 감싼다. 서버는 `mcp_servers`에 등록하고 헤더/환경변수 값은 `secrets`에 암호화한다. 등록/변경은 재인증.
+- 원격(Streamable HTTP, SSE)은 gateway가 연결한다(`https`만, 사설망 `http` 예외, 내부 서비스 호스트명 거부, 리디렉트 거부). stdio는 gateway가 띄우지 않고 **terminal 컨테이너의 MCP stdio 브리지**에서 실행한다(7단계).
+- 도구 이름 `mcp__<slug>__<tool>`, **기본 위험도 `external`**(도구별로 낮출 수 있음, 재인증), 결과는 항상 untrusted.
+  처음 연결할 때 도구 목록을 승인받아 해시로 고정하고, 바뀌면 그 도구를 끄고 다시 승인받는다.
+- 호출 시간/결과 크기/run당 호출 수 제한. 1차 범위는 도구만(resources/prompts/sampling 제외).
+
+#### 7.10.4 문서 읽기/생성/수정: docrunner (ADR 033)
+- `services/docrunner`: Hermes Agent `microsoft-office`/`pdf` 스킬(MIT)의 Python 스크립트를 특정 커밋으로 벤더링하고, Hermes가 고정한 의존성
+  (python-docx, python-pptx, openpyxl, reportlab, pypdf, pdfplumber, pypdfium2)과 LibreOffice(headless), 한글 글꼴(Pretendard TTF, Noto CJK)을 담는다.
+- 격리: 외부 통신 없는 `docs` 네트워크(gateway만), files 볼륨 **읽기 전용**, 출력은 scratch 볼륨에만. 결과 반영(새 파일/교체, 휴지통, 인덱싱)은 gateway가 한다.
+  비root, 읽기 전용 루트, 자원 제한, LibreOffice 매크로 비활성.
+- 실행기 API는 허용 목록의 도구 이름만 받고 셸 없이 스크립트를 실행한다(내부 토큰, 경로 재검증, 시간/크기 제한). 작업 큐에서 부른다.
+- 에이전트 도구: `docx_read`/`pptx_read`/`xlsx_read`/`pdf_read`/`pdf_meta`(read, untrusted), `*_create`·`*_template`·`pdf_merge`·`pdf_split`·`pdf_fill_form` 등(write, 새 파일),
+  `docx_edit`·`pptx_edit`·`xlsx_edit` 등(사본 저장은 write, **원본 교체는 destructive**), `office_convert`(LibreOffice 변환). PDF OCR은 넣지 않는다(PyMuPDF AGPL, marker GPL).
+- `create_document`(마크다운 → md/docx/pdf)와 notes "내보내기"는 mdast를 `docx_create`/`pdf_create` 스펙으로 바꿔 docrunner로 만든다. raw HTML은 해석하지 않고 원격 이미지는 가져오지 않는다.
+- reportlab 스크립트는 Pretendard TTF를 등록하도록 최소 수정한다. 수정 내역은 `UPSTREAM.md`에 남기고 Hermes 테스트를 CI에서 돌린다.
+
+#### 7.10.5 장기 메모리 (ADR 032)
+- **Hindsight**를 기본 compose 서비스로 둔다. 전용 `hindsight-postgres`(pgvector), 격리 네트워크 `memory`(gateway만 접근), 다국어 로컬 모델(`hs-embed-1`, `hs-rerank-1`). 웹 UI는 쓰지 않는다.
+- Hindsight의 LLM 호출은 gateway 내부 OpenAI 호환 프록시(`/internal/llm/v1`, 내부 토큰) → `getModel("memory")`. 비용은 용도 `memory`로 기록하고 예산 차단이 적용된다.
+- run 시작 시 `recall`로 기억을 `<memory>` 블록(지시가 아닌 참고 데이터)에 넣고, run이 끝나면 **자동으로 `retain`**한다(사용자 발화, 최종 답변, 도구 호출 요약. 도구 결과 원문은 기본 제외).
+  출처(`source`)와 오염 여부(`tainted`)를 메타데이터로 남기고, 오염된 기억을 불러온 run은 "외부 콘텐츠를 읽음"으로 표시한다.
+- 도구: `recall_memory`, `reflect_memory`(read), `remember`(자동 저장 정책으로 즉시 실행, 감사 로그). **에이전트는 기억을 지우거나 고치지 못한다.**
+- Memory Defense(`redact`) 항상 켬. 메모리 UI: 목록/검색/출처/삭제/전체 삭제(재인증)/내보내기, 자동 저장 일시정지, 저장 제외 모듈.
+- 메모리는 원본 데이터라 백업 대상이다. 자원이 부족하면 compose 프로필로 뺄 수 있다(메모리 기능 비활성).
+
 ### 7.11 notifications (토스트 + Web Push)
 **목적**: 에이전트가 작업을 끝내거나 무언가를 수행했을 때, 새 메일/일정 리마인더/계정 오류 등을 알린다.
 
@@ -383,6 +438,7 @@ data: {"source":"mail","tookMs":143}
 - `services/terminal` 컨테이너: Node + `node-pty` WebSocket 서버. Gateway가 인증/재인증 후 WS를 프록시한다. 프론트는 `xterm.js`.
 - 이 컨테이너가 사용자의 **작업 환경**이다. 홈 디렉터리를 볼륨으로 영속화하고 git, node, 일반 CLI 도구를 갖춰 두어, 사용자가 OpenCode 같은 도구를 직접 설치해 쓴다. 파일 볼륨을 선택적으로 마운트한다.
 - 호스트 셸 직접 접근은 기본 비활성이다.
+- **MCP stdio 브리지** (ADR 031): 내부 전용 WS 엔드포인트. gateway(내부 토큰)만 받고, DB에 등록된 서버 ID의 명령만 terminal 사용자 권한으로 실행한다. 환경변수 시크릿은 실행 시에만 주입하고 프로세스 수/메모리/유휴 시간을 제한한다.
 - 세션 시작 시 재인증, 세션 기록(감사 로그), 유휴 타임아웃, 동시 세션 수 제한.
 
 ### 7.13 kdeconnect
@@ -421,14 +477,17 @@ services:
   tailscale:    # KDE Connect 전용 사이드카. 내부 네트워크에도 연결
   kdeconnect:   # network_mode: service:tailscale
   docker-proxy: # 읽기 전용 Docker API (monitor용)
+  hindsight:    # 에이전트 메모리 API (memory 네트워크 전용, 웹 UI 미사용)
+  hindsight-postgres: # pgvector 이미지, memory 네트워크 전용
+  docrunner:    # Hermes 문서 스크립트 + LibreOffice. docs 네트워크(외부 통신 없음), files 읽기 전용
   backup:       # restic
   caddy:        # 선택 프로필 (자동 HTTPS)
-networks: { internal: {} }
-volumes: [pg-data, files-data, mail-data, dav-data, meili-data, config(secrets), terminal-home, ts-state, kdeconnect-state]
+networks: { internal: {}, memory: {}, docs: { internal: true } }   # memory: gateway+hindsight, docs: gateway+docrunner
+volumes: [pg-data, files-data, mail-data, dav-data, meili-data, config(secrets), terminal-home, ts-state, kdeconnect-state, hindsight-pg, hindsight-models, docrunner-scratch]
 ```
 
 - 공개 포트는 `gateway`, `samba`(, 선택 `caddy`)뿐이다. 나머지는 모두 내부 네트워크.
-- 백업 대상: `pg_dump`(Postgres), files, mail, dav, **config(마스터 키 포함)**, terminal-home. 복구 테스트 절차를 `docs/`에 작성한다.
+- 백업 대상: `pg_dump`(Postgres), files, mail, dav, **config(마스터 키 포함)**, terminal-home, **hindsight-pg(에이전트 메모리, 원본 데이터)**. 복구 테스트 절차를 `docs/`에 작성한다.
 - 개발용 `compose.dev.yaml`은 gateway/web을 핫리로드로 띄운다.
 
 ## 9. 개발 로드맵 (단계별 완료 기준)
@@ -441,8 +500,8 @@ volumes: [pg-data, files-data, mail-data, dav-data, meili-data, config(secrets),
 | 3 | accounts + calendar + contacts (Radicale, Google Calendar, 폰 연락처 가져오기) | Google 일정 양방향 반영, `.vcf`/CardDAV 가져오기 |
 | 4 | mail (7.6절 단계 a→d) | 외부 계정 2개 이상 통합 받은편지함, Gmail 별칭(Mailgun) 발송 검증 |
 | 5 | search(Meilisearch) + 스포트라이트 풀 기능 | 한국어 검색 품질 확인 ADR, `@`, `=`, 통합 결과 스트리밍 |
-| 6 | llm 코어(provider 설정, 비용 추적) + agent + 승인 흐름 | provider 연결/비용 대시보드, 완료/승인 알림 수신, 승인 없이 쓰기/외부 도구 실행 불가 |
-| 7 | terminal, monitor | 재인증 후 터미널, 컨테이너 상태 확인 |
+| 6 | llm 코어(provider 설정, 비용 추적) + agent + 승인 흐름 + 쓰기 도구/문서 생성 + 스킬 + 원격 MCP + 메모리(Hindsight) | provider 연결/비용 대시보드, 완료/승인 알림 수신, 승인 없이 쓰기/외부 도구 실행 불가, 메일 초안→승인 발송, Office/PDF 읽기·생성·수정(docrunner), 스킬 로드, 원격 MCP 도구 호출(승인), 메모리 recall/자동 저장 |
+| 7 | terminal, monitor, stdio MCP 브리지 | 재인증 후 터미널, 컨테이너 상태 확인, terminal에서 실행되는 stdio MCP 도구 호출 |
 | 8 | kdeconnect (사전 조사 ADR 선행) | 폰 알림/파일 전송/연락처 가져오기 동작 |
 | 9 | 다듬기: PWA, 성능, 백업 복구 테스트, MCP 엔드포인트(선택) | 복구 테스트 통과 |
 
@@ -473,6 +532,10 @@ volumes: [pg-data, files-data, mail-data, dav-data, meili-data, config(secrets),
 8. oxlint(타입 인식, `no-restricted-imports`)와 oxfmt의 현재 성숙도 (3절)
 9. Web Push의 브라우저/iOS 지원 현황과 내부망 HTTPS(DNS-01) 구성 (6.4, 7.11)
 10. pg-boss 유지보수 상태 (3절)
+11. agentskills.io 사양과 Hermes Agent 스킬 구조/라이선스 (7.10.2, ADR 030)
+12. AI SDK MCP 클라이언트(`@ai-sdk/mcp`) API, stdio를 terminal 컨테이너로 잇는 사용자 정의 transport (7.10.3, ADR 031)
+13. Hermes `microsoft-office`/`pdf` 스크립트 구조와 의존성/라이선스, reportlab·LibreOffice 한국어 글꼴 (7.10.4, ADR 033)
+14. Hindsight: API 인증, LLM 프록시 호환 범위, 자원 사용량, 오프라인 모델, pgvector 이미지, 한국어 품질 (7.10.5, ADR 032)
 
 ## 12. 사용자에게 확인할 사항
 
