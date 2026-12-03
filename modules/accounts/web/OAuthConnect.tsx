@@ -34,7 +34,7 @@ const SERVICES: Array<{ id: Service; label: string; hint: Record<OAuthProvider, 
   },
   {
     id: "mail",
-    label: "메일 (4단계)",
+    label: "메일",
     hint: {
       google: "Gmail 전체 권한(IMAP/SMTP). Google 검증 없는 앱에는 경고가 나옵니다",
       microsoft: "Outlook IMAP/SMTP",

@@ -212,7 +212,7 @@ export function CredentialDialog({
             {kind === "dav" &&
               "iCloud는 https://caldav.icloud.com/ 과 앱 암호, Nextcloud는 …/remote.php/dav/ 를 씁니다."}
             {kind === "mailgun" &&
-              "Mailgun 도메인과 API 키(또는 SMTP 자격증명). 발송은 4단계에서 연결됩니다."}
+              "Mailgun 도메인과 API 키(또는 SMTP 자격증명). 메일 앱의 보내는 주소에서 이 계정으로 보내도록 고릅니다."}
           </DialogDescription>
         </DialogHeader>
         <form
