@@ -54,6 +54,52 @@
   },
   "overrides": [
     {
+      "files": ["modules/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@desk/db",
+                "message": "모듈은 코어 테이블에 직접 접근하지 않습니다. 자기 테이블은 @desk/db/<moduleId>, 핸들은 ctx.db (ADR 023)."
+              },
+              {
+                "name": "@desk/db/schema",
+                "message": "모듈은 코어 테이블에 직접 접근하지 않습니다. 자기 테이블은 @desk/db/<moduleId>, 핸들은 ctx.db (ADR 023)."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@ai-sdk/*",
+                  "!@ai-sdk/react",
+                  "!@ai-sdk/provider",
+                  "!@ai-sdk/provider-utils",
+                  "openai",
+                  "openai/*",
+                  "@anthropic-ai/*",
+                  "@google/genai",
+                  "@google/generative-ai",
+                  "@google-cloud/vertexai",
+                  "@mistralai/*",
+                  "groq-sdk",
+                  "cohere-ai",
+                  "ollama",
+                  "ollama/*",
+                  "@aws-sdk/client-bedrock*",
+                  "@openrouter/*",
+                  "*-ai-provider",
+                  "*-ai-provider/*"
+                ],
+                "message": "LLM provider/vendor SDK는 packages/llm 안에서만 import합니다 (SPEC 10절 6항)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["packages/llm/**"],
       "rules": {
         "no-restricted-imports": "off"

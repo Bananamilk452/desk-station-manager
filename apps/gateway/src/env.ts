@@ -1,3 +1,5 @@
+import { DEFAULT_MAIL_ENDPOINTS, type MailEndpoints } from "@desk/module-sdk/server";
+import type { ServerEndpoint } from "@desk/shared";
 import { z } from "zod";
 import { DEFAULT_OAUTH_ENDPOINTS, type OAuthEndpoints } from "./accounts/oauth.ts";
 import { parseCidr } from "./security/ip.ts";
@@ -9,6 +11,26 @@ const optionalString = z
   .optional();
 
 const optionalUrl = optionalString.pipe(z.url({ protocol: /^https?$/ }).optional());
+
+/** `tls://imap.example.com:993` → `{ host, port, security }` (E2E 목 메일 서버용) */
+export function parseMailEndpoint(v: string): ServerEndpoint | null {
+  const m = /^(tls|starttls|plain):\/\/([A-Za-z0-9.-]{1,253}):(\d{1,5})$/.exec(v);
+  if (m === null) return null;
+  const port = Number(m[3]);
+  if (port < 1 || port > 65535) return null;
+  const security = m[1] === "plain" ? "none" : m[1] === "tls" ? "tls" : "starttls";
+  return { host: m[2] ?? "", port, security };
+}
+
+const optionalMailEndpoint = optionalString.pipe(
+  z
+    .string()
+    .refine(
+      (v) => parseMailEndpoint(v) !== null,
+      "tls|starttls|plain://host:port 형식이어야 합니다",
+    )
+    .optional(),
+);
 
 const originSchema = z
   .url({ protocol: /^https?$/ })
@@ -77,6 +99,14 @@ export const envSchema = z
     GOOGLE_API_BASE: optionalUrl,
     GOOGLE_PEOPLE_API_BASE: optionalUrl,
     MICROSOFT_GRAPH_BASE: optionalUrl,
+    // 메일 서버 주소 (4단계, ADR 023). 운영에서는 비워 둔다. 형식: `tls|starttls|plain://host:port`
+    GOOGLE_IMAP: optionalMailEndpoint,
+    GOOGLE_SMTP: optionalMailEndpoint,
+    MICROSOFT_IMAP: optionalMailEndpoint,
+    MICROSOFT_SMTP: optionalMailEndpoint,
+    /** Mailgun API 주소 (두 지역 모두 이 주소로 보낸다) */
+    MAILGUN_API_BASE: optionalUrl,
+    MAILGUN_SMTP: optionalMailEndpoint,
   })
   .refine((e) => (e.TLS_CERT === undefined) === (e.TLS_KEY === undefined), {
     message: "TLS_CERT와 TLS_KEY는 함께 설정해야 합니다",
@@ -98,6 +128,26 @@ export function oauthEndpointsFromEnv(env: Env): OAuthEndpoints {
     googleApi: env.GOOGLE_API_BASE ?? d.googleApi,
     googlePeopleApi: env.GOOGLE_PEOPLE_API_BASE ?? d.googlePeopleApi,
     microsoftGraph: env.MICROSOFT_GRAPH_BASE ?? d.microsoftGraph,
+    mail: mailEndpointsFromEnv(env),
+  };
+}
+
+function mailEndpointsFromEnv(env: Env): MailEndpoints {
+  const d = DEFAULT_MAIL_ENDPOINTS;
+  const ep = (v: string | undefined, fallback: ServerEndpoint) =>
+    (v === undefined ? null : parseMailEndpoint(v)) ?? fallback;
+  const mailgunSmtp = env.MAILGUN_SMTP === undefined ? null : parseMailEndpoint(env.MAILGUN_SMTP);
+  return {
+    google: { imap: ep(env.GOOGLE_IMAP, d.google.imap), smtp: ep(env.GOOGLE_SMTP, d.google.smtp) },
+    microsoft: {
+      imap: ep(env.MICROSOFT_IMAP, d.microsoft.imap),
+      smtp: ep(env.MICROSOFT_SMTP, d.microsoft.smtp),
+    },
+    mailgunApi:
+      env.MAILGUN_API_BASE === undefined
+        ? d.mailgunApi
+        : { us: env.MAILGUN_API_BASE, eu: env.MAILGUN_API_BASE },
+    mailgunSmtp: mailgunSmtp === null ? d.mailgunSmtp : { us: mailgunSmtp, eu: mailgunSmtp },
   };
 }
 

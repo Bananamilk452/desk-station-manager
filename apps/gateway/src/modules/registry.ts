@@ -15,7 +15,7 @@ import {
   type SearchSourceDef,
   type ServerModule,
 } from "@desk/module-sdk/server";
-import { and, eq, schema, sql, type Database } from "@desk/db";
+import { and, eq, moduleDb, schema, sql, type Database } from "@desk/db";
 import type { AuditService } from "../core/audit.ts";
 import type { SettingsService } from "../core/settings.ts";
 import type { JobRunner } from "../jobs/queue.ts";
@@ -102,6 +102,8 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
   const loaded = new Map<string, LoadedModule>();
   const sources: Array<SearchSourceDef & { moduleId: string }> = [];
   const tools: Array<AgentToolDef & { moduleId: string }> = [];
+  // 모듈 SDK v4 (ADR 023): 같은 풀을 쓰는 스키마 없는 핸들. 모듈은 자기 테이블만 쓴다.
+  const modDb = moduleDb(deps.db);
 
   const makeCtx = (manifest: ModuleManifest): ModuleContext => {
     const logger = deps.logger.child({ module: manifest.id });
@@ -121,6 +123,7 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       localDav: deps.localDav,
       publicOrigin: deps.publicOrigin,
       timezone: deps.timezone,
+      db: modDb,
       publish: (type, data) => {
         if (!MODULE_EVENT_TYPE.test(type)) throw new Error(`이벤트 이름 형식 오류: ${type}`);
         deps.bus.broadcast({ event: "module", data: { moduleId: manifest.id, type, data } });

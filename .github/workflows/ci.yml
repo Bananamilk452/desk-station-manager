@@ -30,8 +30,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # 4단계: 메일 동기화/발송 통합 테스트용 IMAP/SMTP 서버 (인증 끔, modules/mail/server/mail.integration.test.ts)
+      greenmail:
+        image: greenmail/standalone:2.1.16
+        ports:
+          - 3143:3143
+          - 3025:3025
     env:
       TEST_DATABASE_URL: postgres://desk:desk@localhost:5432/desk
+      TEST_IMAP_HOST: localhost
       # 3단계: 캘린더/연락처 왕복 테스트용 Radicale (services/radicale 이미지)
       TEST_RADICALE_URL: http://localhost:5232
     steps:
@@ -88,7 +95,7 @@ jobs:
         working-directory: infra
         env:
           DESK_SETUP_TOKEN: e2e-setup-token-0123456789abcdef
-        # 3단계: 가짜 Google(OAuth/Calendar/People)을 함께 띄운다 (실제 계정 미사용)
+        # 3~4단계: 가짜 Google(OAuth/Calendar/People/Gmail)과 테스트 메일 서버(GreenMail)를 함께 띄운다 (실제 계정 미사용)
         run: docker compose -f compose.yaml -f compose.e2e.yaml up -d --no-build --wait --wait-timeout 180
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7

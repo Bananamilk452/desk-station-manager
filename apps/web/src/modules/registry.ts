@@ -5,6 +5,7 @@ import type { WebModule } from "@desk/module-sdk/web";
 import { webModule as demoClock } from "@desk/module-demo-clock/web";
 import { webModule as demoNotepad } from "@desk/module-demo-notepad/web";
 import { webModule as files } from "@desk/module-files/web";
+import { webModule as mail } from "@desk/module-mail/web";
 import { webModule as notes } from "@desk/module-notes/web";
 import { webModule as settings } from "@desk/module-settings/web";
 
@@ -13,6 +14,7 @@ import { webModule as settings } from "@desk/module-settings/web";
 export const webModules: WebModule[] = [
   files,
   notes,
+  mail,
   calendar,
   contacts,
   accounts,

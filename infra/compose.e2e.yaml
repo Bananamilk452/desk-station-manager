@@ -1,11 +1,14 @@
-# E2E 전용 오버라이드 (3단계): 가짜 Google(OAuth/Calendar/People)을 띄우고 gateway가 그쪽을 보게 한다.
-# 개발 중 실제 계정으로 테스트하지 않기 위한 것이다 (SPEC 10절 8항). 운영에서는 쓰지 않는다.
+# E2E 전용 오버라이드 (3~4단계): 가짜 Google(OAuth/Calendar/People/Gmail API)과 테스트 메일 서버(GreenMail)를 띄우고
+# gateway가 그쪽을 보게 한다. 개발 중 실제 계정으로 테스트하지 않기 위한 것이다 (SPEC 10절 8항). 운영에서는 쓰지 않는다.
 # 사용법 (infra/): docker compose -f compose.yaml -f compose.e2e.yaml up -d --wait
 services:
   mock-google:
     image: node:24-alpine
     command: ["node", "/app/server.ts"]
     working_dir: /app
+    environment:
+      # 가짜 Gmail이 별칭 메일을 "Mailgun"으로 릴레이하고 보낸편지함에 넣을 테스트 메일 서버
+      GREENMAIL_HOST: greenmail
     volumes:
       - ../e2e/mock-google:/app:ro
     ports:
@@ -13,11 +16,36 @@ services:
       - "${MOCK_GOOGLE_PORT:-9090}:9090"
     networks:
       - public
+    depends_on:
+      greenmail:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/health"]
       interval: 2s
       timeout: 2s
       retries: 30
+
+  # 4단계: 테스트용 IMAP/SMTP 서버 (인증 끔, 처음 로그인한 주소로 메일함이 생긴다). Gmail/Outlook/IMAP 계정이 모두 여기를 본다.
+  greenmail:
+    # 기본 설정: 테스트 포트(SMTP 3025, IMAP 3143), API 8080, 인증 끔
+    image: greenmail/standalone:2.1.16
+    ports:
+      # 확인용 REST API (메일함 내용). E2E가 받은 메일을 확인한다
+      - "${GREENMAIL_API_PORT:-9091}:8080"
+    networks:
+      - public
+    healthcheck:
+      # 이미지에 wget/curl이 없어 bash /dev/tcp로 IMAP 인사말을 확인한다
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/3143 && read -t 2 l <&3 && [[ $$l == *OK* ]]",
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 60
 
   gateway:
     environment:
@@ -32,6 +60,15 @@ services:
       OAUTH_MICROSOFT_LOGIN_BASE: http://localhost:${MOCK_GOOGLE_PORT:-9090}
       OAUTH_MICROSOFT_TOKEN_BASE: http://mock-google:9090
       MICROSOFT_GRAPH_BASE: http://mock-google:9090
+      # 4단계: Gmail/Outlook IMAP·SMTP와 Mailgun을 테스트 메일 서버/목 서버로 (ADR 023)
+      GOOGLE_IMAP: plain://greenmail:3143
+      GOOGLE_SMTP: plain://greenmail:3025
+      MICROSOFT_IMAP: plain://greenmail:3143
+      MICROSOFT_SMTP: plain://greenmail:3025
+      MAILGUN_API_BASE: http://mock-google:9090/mailgun
+      MAILGUN_SMTP: plain://greenmail:3025
     depends_on:
       mock-google:
+        condition: service_healthy
+      greenmail:
         condition: service_healthy

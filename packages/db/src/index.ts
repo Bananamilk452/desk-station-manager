@@ -2,10 +2,11 @@ import { fileURLToPath } from "node:url";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
+import type { ModuleDatabase } from "./module-db.ts";
 import * as schema from "./schema/index.ts";
 
 export type Schema = typeof schema;
-export type Database = NodePgDatabase<Schema>;
+export type Database = NodePgDatabase<Schema> & { $client: Pool };
 
 export const MIGRATIONS_DIR = fileURLToPath(new URL("../drizzle", import.meta.url));
 
@@ -14,6 +15,13 @@ export interface DbHandle {
   db: Database;
   close: () => Promise<void>;
 }
+
+/** 같은 연결 풀을 쓰는 스키마 없는 핸들 (모듈 SDK v4 `ctx.db`) */
+export function moduleDb(db: Database): ModuleDatabase {
+  return drizzle(db.$client);
+}
+
+export type { ModuleDatabase };
 
 export function createDb(connectionString: string, options: { max?: number } = {}): DbHandle {
   const pool = new Pool({ connectionString, max: options.max ?? 10 });
