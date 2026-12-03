@@ -1,0 +1,48 @@
+{
+  "name": "@desk/module-mail",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./manifest": "./manifest.ts",
+    "./server": "./server/index.ts",
+    "./web": "./web/index.ts",
+    "./shared/*": "./shared/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@desk/db": "workspace:*",
+    "@desk/module-contacts": "workspace:*",
+    "@desk/module-files": "workspace:*",
+    "@desk/module-sdk": "workspace:*",
+    "@desk/shared": "workspace:*",
+    "@desk/ui": "workspace:*",
+    "@tanstack/react-query": "5.108.4",
+    "@tanstack/react-virtual": "3.14.31",
+    "@tiptap/extensions": "3.35.1",
+    "@tiptap/pm": "3.35.1",
+    "@tiptap/react": "3.35.1",
+    "@tiptap/starter-kit": "3.35.1",
+    "dompurify": "3.5.0",
+    "hono": "4.13.23",
+    "imapflow": "2.12.2",
+    "jsdom": "29.1.1",
+    "lucide-react": "1.86.0",
+    "mailparser": "3.15.1",
+    "nodemailer": "10.6.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/jsdom": "28.0.3",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}
