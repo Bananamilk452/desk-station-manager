@@ -56,3 +56,7 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 | 2026-12-03 | Hermes `microsoft-office`/`pdf` 스크립트를 docrunner 컨테이너에서 타입 도구로 쓴다. | ADR 033 |
 | 2026-12-03 | 문서 범위는 Word, PDF 기본, Excel·PowerPoint. PDF OCR(AGPL/GPL)은 넣지 않는다.      | ADR 033 |
 | 2026-12-03 | 위 건들은 우선 문서화만 하고 구현은 6단계(일부 7단계)에서 한다.                     | 사용자  |
+| 2026-12-03 | AI SDK v7, provider 레지스트리(공식 21 + 호환 + 커뮤니티 2), 단가는 models.dev.     | ADR 034 |
+| 2026-12-03 | 에이전트는 gateway 코어 + 얇은 모듈, 내장 승인 + 서버 재확인(해시 고정).            | ADR 035 |
+| 2026-12-03 | Hindsight 1.3.1 API 이미지 + API 키 + memory 네트워크, `memory` 프로필로 켠다.      | ADR 036 |
+| 2026-12-03 | docrunner는 Hermes 2ce45c3 고정, 계약 `tools.json`, LibreOffice 매크로 잠금.        | ADR 037 |
