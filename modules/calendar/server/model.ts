@@ -36,6 +36,8 @@ export const calEventSchema = z.object({
   reminders: z.array(z.number()),
   status: z.enum(["confirmed", "tentative", "cancelled"]),
   attendees: z.array(z.object({ email: z.string(), name: z.string().nullable() })),
+  /** Outlook 반복 일정의 회차면 시리즈 마스터 ID (회차마다 따로 저장한다, ADR 022) */
+  seriesId: z.string().nullable().optional(),
   /** DAV 원본 iCalendar (모르는 속성을 보존하려고 둔다) */
   raw: z.string().nullable(),
   updatedAt: z.string(),

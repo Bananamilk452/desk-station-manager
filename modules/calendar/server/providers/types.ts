@@ -21,6 +21,8 @@ export interface SyncResult {
 }
 
 export interface CalendarProvider {
+  /** true면 쓰기 뒤 서비스가 캘린더를 다시 동기화한다 (반환한 일정을 바로 저장하지 않는다) */
+  readonly resyncAfterWrite?: boolean;
   discover: () => Promise<RemoteCalendar[]>;
   /** 바뀐 것이 없으면 null */
   sync: (

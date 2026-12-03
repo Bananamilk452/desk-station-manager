@@ -73,6 +73,7 @@ export const envSchema = z
     OAUTH_GOOGLE_TOKEN_URL: optionalUrl,
     OAUTH_GOOGLE_USERINFO_URL: optionalUrl,
     OAUTH_MICROSOFT_LOGIN_BASE: optionalUrl,
+    OAUTH_MICROSOFT_TOKEN_BASE: optionalUrl,
     GOOGLE_API_BASE: optionalUrl,
     GOOGLE_PEOPLE_API_BASE: optionalUrl,
     MICROSOFT_GRAPH_BASE: optionalUrl,
@@ -91,6 +92,9 @@ export function oauthEndpointsFromEnv(env: Env): OAuthEndpoints {
     googleTokenUrl: env.OAUTH_GOOGLE_TOKEN_URL ?? d.googleTokenUrl,
     googleUserinfoUrl: env.OAUTH_GOOGLE_USERINFO_URL ?? d.googleUserinfoUrl,
     microsoftLoginBase: env.OAUTH_MICROSOFT_LOGIN_BASE ?? d.microsoftLoginBase,
+    ...(env.OAUTH_MICROSOFT_TOKEN_BASE === undefined
+      ? {}
+      : { microsoftTokenBase: env.OAUTH_MICROSOFT_TOKEN_BASE }),
     googleApi: env.GOOGLE_API_BASE ?? d.googleApi,
     googlePeopleApi: env.GOOGLE_PEOPLE_API_BASE ?? d.googlePeopleApi,
     microsoftGraph: env.MICROSOFT_GRAPH_BASE ?? d.microsoftGraph,

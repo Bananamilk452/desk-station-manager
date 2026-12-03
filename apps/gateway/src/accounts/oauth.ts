@@ -10,6 +10,8 @@ export interface OAuthEndpoints {
   googleUserinfoUrl: string;
   /** `https://login.microsoftonline.com` (테넌트는 클라이언트 설정) */
   microsoftLoginBase: string;
+  /** 토큰 엔드포인트 주소 (기본: microsoftLoginBase). E2E에서 브라우저와 gateway가 다른 주소로 목 서버에 접속할 때 쓴다 */
+  microsoftTokenBase?: string;
   googleApi: string;
   googlePeopleApi: string;
   microsoftGraph: string;
@@ -162,9 +164,9 @@ export class PendingAuthStore {
 
 // ── 엔드포인트 ────────────────────────────────────────────
 
-function msBase(ep: OAuthEndpoints, client: OAuthClient) {
+function msBase(ep: OAuthEndpoints, client: OAuthClient, base = ep.microsoftLoginBase) {
   const tenant = /^[A-Za-z0-9.-]{1,64}$/.test(client.tenant) ? client.tenant : "common";
-  return `${ep.microsoftLoginBase.replace(/\/$/, "")}/${tenant}/oauth2/v2.0`;
+  return `${base.replace(/\/$/, "")}/${tenant}/oauth2/v2.0`;
 }
 
 export function authorizeUrl(opts: {
@@ -205,7 +207,9 @@ export function authorizeUrl(opts: {
 }
 
 export function tokenUrl(provider: OAuthProvider, ep: OAuthEndpoints, client: OAuthClient) {
-  return provider === "google" ? ep.googleTokenUrl : `${msBase(ep, client)}/token`;
+  return provider === "google"
+    ? ep.googleTokenUrl
+    : `${msBase(ep, client, ep.microsoftTokenBase ?? ep.microsoftLoginBase)}/token`;
 }
 
 export const tokenResponseSchema = z.object({

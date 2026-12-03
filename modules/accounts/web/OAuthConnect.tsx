@@ -25,7 +25,7 @@ const SERVICES: Array<{ id: Service; label: string; hint: Record<OAuthProvider, 
   {
     id: "calendar",
     label: "캘린더",
-    hint: { google: "일정 읽기/쓰기 (양방향)", microsoft: "일정 읽기/쓰기 (아직 동기화 미지원)" },
+    hint: { google: "일정 읽기/쓰기 (양방향)", microsoft: "Outlook 일정 읽기/쓰기 (양방향)" },
   },
   {
     id: "contacts",

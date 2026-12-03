@@ -28,6 +28,7 @@ import {
 import { DavCalendarProvider } from "./providers/dav.ts";
 import { GoogleCalendarProvider } from "./providers/google.ts";
 import { IcsProvider } from "./providers/ics.ts";
+import { MicrosoftCalendarProvider } from "./providers/microsoft.ts";
 import { ConflictError, ProviderError, type CalendarProvider } from "./providers/types.ts";
 import { addDays, isoUtc, isValidTimeZone, parseWall, utcToWall, wallToString } from "./time.ts";
 
@@ -155,8 +156,14 @@ export class CalendarService {
     }
     for (const a of await this.#ctx.accounts.list({ service: "calendar" })) {
       const kind: ProviderKind | null =
-        a.kind === "google" ? "google" : a.kind === "dav" ? "caldav" : null;
-      if (kind === null) continue; // Microsoft는 아직 지원하지 않는다 (T3.20, 선택)
+        a.kind === "google"
+          ? "google"
+          : a.kind === "dav"
+            ? "caldav"
+            : a.kind === "microsoft"
+              ? "microsoft"
+              : null;
+      if (kind === null) continue;
       const url = a.kind === "dav" ? (davConfigSchema.safeParse(a.config).data?.url ?? null) : null;
       out.push({
         id: `acct-${a.id}`,
@@ -197,6 +204,10 @@ export class CalendarService {
     }
     if (source.kind === "google" && source.accountId !== null)
       return new GoogleCalendarProvider(this.#ctx.accounts, source.accountId, tz, fetchFn);
+    if (source.kind === "microsoft" && source.accountId !== null)
+      return new MicrosoftCalendarProvider(this.#ctx.accounts, source.accountId, tz, fetchFn, () =>
+        this.#now(),
+      );
     if (source.kind === "ics" && source.url !== null)
       return new IcsProvider(source.url, source.name, tz, fetchFn);
     return null;
@@ -381,8 +392,9 @@ export class CalendarService {
       id: `${cal.id}|${e.uid}|${i.recurrenceId ?? ""}`,
       calendarId: cal.id,
       uid: e.uid,
-      recurrenceId: i.recurrenceId,
-      recurring: e.rrule !== null,
+      // Outlook 회차는 회차마다 저장하므로 시작 시각을 회차 키로 쓴다
+      recurrenceId: i.recurrenceId ?? (e.seriesId != null ? i.start : null),
+      recurring: e.rrule !== null || e.seriesId != null,
       title: i.summary,
       description: i.description,
       location: i.location,
@@ -465,15 +477,26 @@ export class CalendarService {
   async create(input: EventInput): Promise<CalEvent> {
     const { cal, provider } = await this.#writable(input.calendarId);
     const draft = this.#draft(input);
-    return this.#lock(`cal:${cal.id}`, async () => {
-      const created = await guard(() =>
-        provider.create(cal, `${randomUUID()}@desk-station`, draft),
-      );
-      const list = await this.events(cal.id);
-      await this.#saveEvents(cal.id, [...list.filter((e) => e.uid !== created.uid), created]);
-      this.#ctx.publish("changed", { calendarId: cal.id });
-      return created;
-    });
+    try {
+      return await this.#lock(`cal:${cal.id}`, async () => {
+        const created = await guard(() =>
+          provider.create(cal, `${randomUUID()}@desk-station`, draft),
+        );
+        if (provider.resyncAfterWrite !== true) {
+          const list = await this.events(cal.id);
+          await this.#saveEvents(cal.id, [...list.filter((e) => e.uid !== created.uid), created]);
+        }
+        return created;
+      });
+    } finally {
+      await this.#afterWrite(cal, provider);
+    }
+  }
+
+  /** 쓰기 뒤 회차 목록이 바뀌는 provider(Outlook)는 다시 동기화한다 (락 밖에서) */
+  async #afterWrite(cal: StoredCalendar, provider: CalendarProvider): Promise<void> {
+    if (provider.resyncAfterWrite === true) await this.syncCalendar(cal, { force: true });
+    this.#ctx.publish("changed", { calendarId: cal.id });
   }
 
   async #existing(calId: string, uid: string): Promise<CalEvent> {
@@ -488,6 +511,8 @@ export class CalendarService {
 
     // 다른 캘린더로 옮기기: 새 캘린더에 만들고 원래 것을 지운다 (반복 예외는 옮기지 않는다)
     if (patch.calendarId !== undefined && patch.calendarId !== calId) {
+      if (existing.seriesId != null)
+        throw new CalendarError("invalid", "Outlook 반복 일정은 다른 캘린더로 옮길 수 없습니다");
       const target = patch.calendarId;
       const created = await this.create({
         calendarId: target,
@@ -505,58 +530,86 @@ export class CalendarService {
       return created;
     }
 
-    return this.#lock(`cal:${cal.id}`, async () => {
-      let next: CalEvent;
-      let saved: CalEvent;
-      if (patch.scope === "occurrence") {
-        if (existing.rrule === null || patch.recurrenceId === null)
-          throw new CalendarError("invalid", "반복 일정의 회차를 지정하세요");
-        const rid = patch.recurrenceId;
-        const prev = existing.overrides.find((o) => o.recurrenceId === rid);
-        const ov: Override = { ...(prev ?? { recurrenceId: rid, cancelled: false }) };
-        if (patch.start !== undefined)
-          ov.start = existing.allDay ? patch.start.slice(0, 10) : normalizeWall(patch.start);
-        if (patch.end !== undefined)
-          ov.end = existing.allDay ? patch.end.slice(0, 10) : normalizeWall(patch.end);
-        if (patch.title !== undefined) ov.summary = patch.title;
-        if (patch.description !== undefined) ov.description = patch.description;
-        if (patch.location !== undefined) ov.location = patch.location;
-        next = {
-          ...existing,
-          overrides: [...existing.overrides.filter((o) => o.recurrenceId !== rid), ov],
-        };
-        saved = await guard(() => provider.updateOccurrence(cal, existing, next, ov));
-      } else {
-        const tz = patch.tz ?? (existing.tz === "" ? await this.#ctx.timezone() : existing.tz);
-        const draft = this.#draft({
-          title: patch.title ?? existing.summary,
-          description: patch.description ?? existing.description,
-          location: patch.location ?? existing.location,
-          allDay: patch.allDay ?? existing.allDay,
-          start: patch.start ?? existing.start,
-          end: patch.end ?? existing.end,
-          tz,
-          rrule: patch.rrule === undefined ? existing.rrule : patch.rrule,
-          reminders: patch.reminders ?? existing.reminders,
-        });
-        // 반복 규칙이나 시작이 바뀌면 예전 회차 키가 맞지 않으므로 예외를 버린다
-        const keep =
-          draft.rrule === existing.rrule &&
-          draft.start === existing.start &&
-          draft.allDay === existing.allDay;
-        next = {
-          ...existing,
-          ...draft,
-          exdates: keep ? existing.exdates : [],
-          overrides: keep ? existing.overrides : [],
-        };
-        saved = await guard(() => provider.updateSeries(cal, existing, next));
-      }
-      const list = await this.events(cal.id);
-      await this.#saveEvents(cal.id, [...list.filter((e) => e.uid !== uid), saved]);
-      this.#ctx.publish("changed", { calendarId: cal.id });
-      return saved;
-    });
+    try {
+      return await this.#lock(`cal:${cal.id}`, async () => {
+        let next: CalEvent;
+        let saved: CalEvent;
+        if (existing.seriesId != null) {
+          // Outlook 반복 일정의 회차: 회차 자체(이 일정만) 또는 시리즈 마스터(모든 반복)를 고친다
+          const draft = this.#draft({
+            title: patch.title ?? existing.summary,
+            description: patch.description ?? existing.description,
+            location: patch.location ?? existing.location,
+            allDay: existing.allDay,
+            start: patch.start ?? existing.start,
+            end: patch.end ?? existing.end,
+            tz: existing.tz === "" ? await this.#ctx.timezone() : existing.tz,
+            rrule: patch.scope === "series" ? (patch.rrule ?? null) : null,
+            reminders: patch.reminders ?? existing.reminders,
+          });
+          next = { ...existing, ...draft };
+          saved =
+            patch.scope === "series"
+              ? await guard(() => provider.updateSeries(cal, existing, next))
+              : await guard(() =>
+                  provider.updateOccurrence(cal, existing, next, {
+                    recurrenceId: existing.start,
+                    cancelled: false,
+                  }),
+                );
+        } else if (patch.scope === "occurrence") {
+          if (existing.rrule === null || patch.recurrenceId === null)
+            throw new CalendarError("invalid", "반복 일정의 회차를 지정하세요");
+          const rid = patch.recurrenceId;
+          const prev = existing.overrides.find((o) => o.recurrenceId === rid);
+          const ov: Override = { ...(prev ?? { recurrenceId: rid, cancelled: false }) };
+          if (patch.start !== undefined)
+            ov.start = existing.allDay ? patch.start.slice(0, 10) : normalizeWall(patch.start);
+          if (patch.end !== undefined)
+            ov.end = existing.allDay ? patch.end.slice(0, 10) : normalizeWall(patch.end);
+          if (patch.title !== undefined) ov.summary = patch.title;
+          if (patch.description !== undefined) ov.description = patch.description;
+          if (patch.location !== undefined) ov.location = patch.location;
+          next = {
+            ...existing,
+            overrides: [...existing.overrides.filter((o) => o.recurrenceId !== rid), ov],
+          };
+          saved = await guard(() => provider.updateOccurrence(cal, existing, next, ov));
+        } else {
+          const tz = patch.tz ?? (existing.tz === "" ? await this.#ctx.timezone() : existing.tz);
+          const draft = this.#draft({
+            title: patch.title ?? existing.summary,
+            description: patch.description ?? existing.description,
+            location: patch.location ?? existing.location,
+            allDay: patch.allDay ?? existing.allDay,
+            start: patch.start ?? existing.start,
+            end: patch.end ?? existing.end,
+            tz,
+            rrule: patch.rrule === undefined ? existing.rrule : patch.rrule,
+            reminders: patch.reminders ?? existing.reminders,
+          });
+          // 반복 규칙이나 시작이 바뀌면 예전 회차 키가 맞지 않으므로 예외를 버린다
+          const keep =
+            draft.rrule === existing.rrule &&
+            draft.start === existing.start &&
+            draft.allDay === existing.allDay;
+          next = {
+            ...existing,
+            ...draft,
+            exdates: keep ? existing.exdates : [],
+            overrides: keep ? existing.overrides : [],
+          };
+          saved = await guard(() => provider.updateSeries(cal, existing, next));
+        }
+        if (provider.resyncAfterWrite !== true) {
+          const list = await this.events(cal.id);
+          await this.#saveEvents(cal.id, [...list.filter((e) => e.uid !== uid), saved]);
+        }
+        return saved;
+      });
+    } finally {
+      await this.#afterWrite(cal, provider);
+    }
   }
 
   async remove(
@@ -567,27 +620,39 @@ export class CalendarService {
   ): Promise<void> {
     const { cal, provider } = await this.#writable(calId);
     const existing = await this.#existing(calId, uid);
-    await this.#lock(`cal:${cal.id}`, async () => {
-      const list = await this.events(cal.id);
-      if (scope === "occurrence" && existing.rrule !== null && recurrenceId !== null) {
-        const ov: Override = { recurrenceId, cancelled: true };
-        const prev = existing.overrides.find((o) => o.recurrenceId === recurrenceId);
-        if (prev?.remoteId !== undefined) ov.remoteId = prev.remoteId;
-        const next = {
-          ...existing,
-          overrides: [...existing.overrides.filter((o) => o.recurrenceId !== recurrenceId), ov],
-        };
-        const saved = await guard(() => provider.updateOccurrence(cal, existing, next, ov));
-        await this.#saveEvents(cal.id, [...list.filter((e) => e.uid !== uid), saved]);
-      } else {
-        await guard(() => provider.remove(cal, existing));
-        await this.#saveEvents(
-          cal.id,
-          list.filter((e) => e.uid !== uid),
-        );
-      }
-      this.#ctx.publish("changed", { calendarId: cal.id });
-    });
+    try {
+      await this.#lock(`cal:${cal.id}`, async () => {
+        const list = await this.events(cal.id);
+        if (existing.seriesId != null) {
+          // Outlook 회차: 이 일정만이면 회차를, 모든 반복이면 시리즈 마스터를 지운다
+          const seriesId = existing.seriesId;
+          await guard(() =>
+            provider.remove(
+              cal,
+              scope === "series" ? { ...existing, remoteId: seriesId } : existing,
+            ),
+          );
+        } else if (scope === "occurrence" && existing.rrule !== null && recurrenceId !== null) {
+          const ov: Override = { recurrenceId, cancelled: true };
+          const prev = existing.overrides.find((o) => o.recurrenceId === recurrenceId);
+          if (prev?.remoteId !== undefined) ov.remoteId = prev.remoteId;
+          const next = {
+            ...existing,
+            overrides: [...existing.overrides.filter((o) => o.recurrenceId !== recurrenceId), ov],
+          };
+          const saved = await guard(() => provider.updateOccurrence(cal, existing, next, ov));
+          await this.#saveEvents(cal.id, [...list.filter((e) => e.uid !== uid), saved]);
+        } else {
+          await guard(() => provider.remove(cal, existing));
+          await this.#saveEvents(
+            cal.id,
+            list.filter((e) => e.uid !== uid),
+          );
+        }
+      });
+    } finally {
+      await this.#afterWrite(cal, provider);
+    }
   }
 
   // ── 캘린더 설정 (T3.23) ────────────────────────────────
