@@ -14,7 +14,10 @@ import {
   type HealthStatus,
   type ModuleManifest,
   type NotifyInput,
+  type ToolPreview,
 } from "./index.ts";
+
+export type { ToolPreview };
 
 // 서버 전용 모듈 정의 (ADR 006). gateway가 시작할 때 로드한다.
 
@@ -160,6 +163,11 @@ export interface ModuleContext {
   // ── API v5 (ADR 027) ──
   /** 검색 인덱스 변경 알림 */
   search: ModuleSearch;
+  // ── API v6 (ADR 035) ──
+  /** LLM 호출 (`packages/llm` 경유) */
+  llm: ModuleLlm;
+  /** 문서 실행기. compose에 docrunner가 없으면 null */
+  docs: ModuleDocRunner | null;
 }
 
 export interface SearchResult {
@@ -216,12 +224,74 @@ export interface ModuleSearch {
   resync: (source: IndexSource) => Promise<void>;
 }
 
+/** 도구 실행 문맥 (API v6에서 runId/userInput 추가) */
+export interface AgentToolContext {
+  signal: AbortSignal;
+  /** 에이전트 run ID (API v6). 감사 로그/작업 ID에 쓴다 */
+  runId?: string;
+  /**
+   * 승인 카드에서 사용자가 직접 입력한 값 (API v6, `userFields`). 에이전트 입력으로 받지 않는 비밀번호 등이고
+   * gateway는 저장하거나 로그에 남기지 않는다.
+   */
+  userInput?: Record<string, string>;
+}
+
 export interface AgentToolDef<I extends z.ZodType = z.ZodType> {
+  /** `^[a-z][a-z0-9_]{1,63}$`. 모듈 사이에 겹치면 gateway가 시작을 거부한다 */
   name: string;
   description: string;
   risk: AgentToolRisk;
   input: I;
-  execute: (input: z.infer<I>, ctx: { signal: AbortSignal }) => Promise<unknown>;
+  execute: (input: z.infer<I>, ctx: AgentToolContext) => Promise<unknown>;
+  // ── API v6 (ADR 029, 035) ──
+  /** `write` 이상 도구의 승인 카드 내용. 없으면 gateway가 입력 JSON을 보여 준다 */
+  preview?: (input: z.infer<I>, ctx: { signal: AbortSignal }) => Promise<ToolPreview>;
+  /** 결과에 외부 콘텐츠(메일 본문, 파일 내용 등)가 있다. 결과를 `<untrusted_content>`로 감싸고 run을 오염 표시한다 */
+  untrusted?: boolean;
+  /** 입력에 따라 위험도를 올린다 (덮어쓰기 → destructive). `risk`보다 낮은 값은 무시한다 */
+  riskFor?: (input: z.infer<I>) => AgentToolRisk | Promise<AgentToolRisk>;
+  /** 승인 카드에서 사용자에게 직접 받을 값 (예: PDF 비밀번호). 값은 `ctx.userInput`으로 들어온다 */
+  userFields?: Array<{ name: string; label: string; secret?: boolean }>;
+}
+
+/** 모듈이 쓰는 LLM 호출 (API v6). 모델은 용도별 기본 모델이고 사용량/예산은 gateway가 처리한다 */
+export interface ModuleLlm {
+  /** 용도에 맞는 모델이 설정되어 있는가 */
+  available: (purpose?: string) => Promise<boolean>;
+  generateText: (req: {
+    purpose?: string;
+    system?: string;
+    prompt: string;
+    maxOutputTokens?: number;
+    signal?: AbortSignal;
+  }) => Promise<{ text: string }>;
+}
+
+/** docrunner 결과 파일 (scratch 볼륨 안의 절대 경로) */
+export interface DocRunnerOutput {
+  name: string;
+  size: number;
+  path: string;
+}
+
+export interface DocRunnerResult {
+  ok: boolean;
+  /** stdout이 JSON이면 파싱한 값 */
+  json?: unknown;
+  stdout: string;
+  stderr: string;
+  outputs: DocRunnerOutput[];
+  error?: { code: string; message: string };
+}
+
+/**
+ * 문서 실행기 (API v6, ADR 033). 입력 경로는 파일 볼륨 기준 상대 경로(검증 후)만 넘긴다.
+ * 결과 파일은 scratch에 생기고, 파일 볼륨에 반영하는 것은 모듈이 한다. 끝나면 `cleanup(jobId)`.
+ */
+export interface ModuleDocRunner {
+  run: (tool: string, args: Record<string, unknown>, opts: { jobId: string; signal?: AbortSignal }) => Promise<DocRunnerResult>;
+  cleanup: (jobId: string) => Promise<void>;
+  health: () => Promise<boolean>;
 }
 
 /** fetch 핸들러. Hono 앱의 `fetch`를 그대로 넘기면 된다. 경로 접두사(`/api/m/<id>`)는 제거된 상태로 들어온다. */
@@ -233,6 +303,8 @@ export interface ServerModule<M extends ModuleManifest = ModuleManifest> {
   routes?: (ctx: ModuleContext) => ModuleFetch;
   searchSources?: (ctx: ModuleContext) => SearchSourceDef[];
   agentTools?: (ctx: ModuleContext) => AgentToolDef[];
+  /** 모듈이 함께 배포하는 에이전트 스킬 디렉터리 (API v6, ADR 030). `<dir>/<name>/SKILL.md` */
+  agentSkills?: { dir: string };
   health?: (ctx: ModuleContext) => Promise<HealthStatus>;
   /** system 범위 설정이 저장된 뒤 호출된다 (SPEC 5.3) */
   onSettingsChange?: (value: Record<string, unknown>, ctx: ModuleContext) => Promise<void>;

@@ -109,6 +109,11 @@ export async function createFakeCtx(
       },
     },
     searchCalls: [],
+    llm: {
+      available: () => Promise.resolve(false),
+      generateText: () => Promise.reject(new Error("llm not configured")),
+    },
+    docs: null,
     cleanup: () => rm(base, { recursive: true, force: true, maxRetries: 3 }),
     ...overrides,
   };
