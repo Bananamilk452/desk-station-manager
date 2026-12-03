@@ -242,6 +242,94 @@ test("캘린더: Google 일정 표시, 웹 → Google 쓰기, Google → 웹 증
   await g.close();
 });
 
+test("Outlook: Microsoft 연결 → Outlook 캘린더 표시(calendarView delta) → 회차 수정/새 일정이 Graph에 반영", async () => {
+  await reset(page);
+  await page.goto("/app/accounts?tab=oauth");
+  const w = win(page, "accounts");
+  const ms = w.getByTestId("oauth-client-microsoft");
+  await ms.getByLabel("클라이언트 ID").fill("mock-ms-client-id-0000");
+  await ms.getByLabel("클라이언트 보안 비밀번호").fill("mock-ms-client-secret-0000");
+  await ms.getByLabel("테넌트").fill("consumers");
+  await ms.getByRole("button", { name: "저장 (본인 확인)" }).click();
+  await reauthIfNeeded(page);
+  await expect(ms.getByText("등록됨")).toBeVisible();
+
+  await w.getByRole("tab", { name: "계정" }).click();
+  await w.getByRole("button", { name: "계정 추가" }).click();
+  await page.getByRole("menuitem", { name: /Microsoft/ }).click();
+  const popupPromise = page.waitForEvent("popup");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /Microsoft로 계속/ })
+    .click();
+  await reauthIfNeeded(page);
+  const popup = await popupPromise;
+  await popup.setViewportSize({ width: 560, height: 560 });
+  await expect(popup.getByText("일정에 대한 모든 권한")).toBeVisible();
+  if (SHOTS) await popup.screenshot({ path: "docs/screenshots/phase-3/16-outlook-consent.png" });
+  // 동의 URL은 테넌트 경로와 PKCE를 쓴다
+  expect(popup.url()).toContain("/consumers/oauth2/v2.0/authorize");
+  expect(popup.url()).toContain("code_challenge_method=S256");
+  await popup.locator("#allow").click();
+  await expect(popup.getByTestId("oauth-callback")).toHaveAttribute("data-state", "ok");
+  await popup.waitForEvent("close", { timeout: 10_000 }).catch(() => undefined);
+  const card = w.getByTestId("account-card").filter({ hasText: "owner@outlook.com" });
+  await expect(card).toHaveAttribute("data-status", "ok");
+  await expect(card).toContainText("캘린더");
+
+  await reset(page);
+  await page.goto("/app/calendar");
+  const c = win(page, "calendar");
+  await expect(c.getByTestId("calendar-item").filter({ hasText: "Outlook 캘린더" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(c.getByText("Outlook 1:1 미팅").first()).toBeVisible();
+  await expect(c.getByText("Outlook 저녁 약속").first()).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 });
+  await shot(page, "17-calendar-outlook");
+
+  // 반복 일정의 이번 회차만 바꾸기 → Graph 인스턴스 PATCH
+  await c.getByText("Outlook 1:1 미팅").first().click();
+  const dlg = page.getByTestId("event-dialog");
+  await expect(dlg.getByLabel("이 일정만")).toBeChecked();
+  await dlg.getByLabel("제목").fill("Outlook 1:1 미팅 (이번 주는 카페)");
+  await dlg.getByRole("button", { name: "저장" }).click();
+  await expect(page.getByTestId("event-dialog")).toBeHidden();
+  const msEvents = async () => {
+    const res = await page.request.get(`${MOCK}/__test/ms-events`);
+    const body: unknown = await res.json();
+    return typeof body === "object" && body !== null && "items" in body && Array.isArray(body.items)
+      ? body.items.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null)
+      : [];
+  };
+  await expect
+    .poll(async () =>
+      (await msEvents()).some(
+        (e) => e["subject"] === "Outlook 1:1 미팅 (이번 주는 카페)" && e["type"] === "exception",
+      ),
+    )
+    .toBe(true);
+  await expect(c.getByText("Outlook 1:1 미팅 (이번 주는 카페)")).toBeVisible();
+  await expect(c.getByText("Outlook 1:1 미팅", { exact: true }).first()).toBeVisible();
+
+  // 웹에서 Outlook 캘린더에 새 일정
+  const created = await page.request.post("/api/modules/calendar/events", {
+    headers: origin(page),
+    data: {
+      calendarId: (await calendarIdByName(page.request, "Outlook 캘린더")) ?? "",
+      title: "웹에서 만든 Outlook 일정",
+      allDay: false,
+      start: `${seoulDate(4)}T09:00`,
+      end: `${seoulDate(4)}T10:00`,
+      tz: "Asia/Seoul",
+      reminders: [10],
+    },
+  });
+  expect(created.status()).toBe(200);
+  const made = (await msEvents()).find((e) => e["subject"] === "웹에서 만든 Outlook 일정");
+  expect(made?.["start"]).toMatchObject({ timeZone: "UTC", dateTime: `${seoulDate(4)}T00:00:00` });
+});
+
 test("DAV: 앱 비밀번호 발급(재인증) → 폰(CardDAV/CalDAV)에서 쓴 것이 웹에 보인다", async () => {
   await reset(page);
   await page.goto("/app/settings?tab=dav");

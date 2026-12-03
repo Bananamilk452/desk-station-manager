@@ -95,6 +95,73 @@ put("ko.south_korea#holiday@group.v.calendar.google.com", {
   end: { date: seoulDate(6) },
 });
 
+// ── Microsoft (Outlook) ──
+const MS_CLIENT_ID = "mock-ms-client-id-0000";
+const MS_CLIENT_SECRET = "mock-ms-client-secret-0000";
+const MS_EMAIL = "owner@outlook.com";
+const MS_SCOPE_LABEL: Record<string, string> = {
+  openid: "로그인",
+  email: "이메일 주소 보기",
+  profile: "기본 프로필 보기",
+  offline_access: "액세스 권한을 부여한 데이터에 대한 액세스 유지",
+  "User.Read": "로그인 및 사용자 프로필 읽기",
+  "Calendars.ReadWrite": "일정에 대한 모든 권한",
+  "Contacts.Read": "연락처 읽기",
+};
+const msEvents = new Map<string, Json>();
+let msVersion = 0;
+const msChanged = new Map<string, number>();
+function msPut(e: Json) {
+  const id = String(e["id"]);
+  msEvents.set(id, {
+    ...e,
+    "@odata.etag": `W/"${++msVersion}"`,
+    lastModifiedDateTime: new Date().toISOString(),
+  });
+  msChanged.set(id, msVersion);
+}
+/** 서울 날짜/시각 → Graph UTC dateTime */
+function seoulUtc(date: string, hhmm: string): Json {
+  const ms = Date.parse(`${date}T${hhmm}:00+09:00`);
+  return { dateTime: new Date(ms).toISOString().replace("Z", "0000"), timeZone: "UTC" };
+}
+function seoulWednesday(offsetWeeks: number): string {
+  const d = new Date(Date.now() + 9 * 3600_000);
+  const toWed = (3 - d.getUTCDay() + 7) % 7;
+  return seoulDate(toWed + offsetWeeks * 7);
+}
+for (const w of [0, 1, 2]) {
+  const date = seoulWednesday(w);
+  msPut({
+    id: `ms-oneonone-${date}`,
+    type: "occurrence",
+    seriesMasterId: "ms-oneonone",
+    subject: "Outlook 1:1 미팅",
+    location: { displayName: "Teams" },
+    start: seoulUtc(date, "14:00"),
+    end: seoulUtc(date, "14:30"),
+    originalStartTimeZone: "Korea Standard Time",
+    isReminderOn: true,
+    reminderMinutesBeforeStart: 15,
+  });
+}
+msEvents.set("ms-oneonone", {
+  id: "ms-oneonone",
+  type: "seriesMaster",
+  subject: "Outlook 1:1 미팅",
+  start: seoulUtc(seoulWednesday(0), "14:00"),
+  end: seoulUtc(seoulWednesday(0), "14:30"),
+});
+msPut({
+  id: "ms-dinner",
+  type: "singleInstance",
+  subject: "Outlook 저녁 약속",
+  body: { contentType: "html", content: "<p>예약 <b>19시</b></p>" },
+  start: seoulUtc(seoulDate(3), "19:00"),
+  end: seoulUtc(seoulDate(3), "21:00"),
+  originalStartTimeZone: "Asia/Seoul",
+});
+
 const people = [
   {
     resourceName: "people/c1",
@@ -165,7 +232,11 @@ function issue(): { access: string; refresh: string } {
   return { access, refresh };
 }
 
-function page(title: string, inner: string) {
+function page(title: string, inner: string, brand: "google" | "microsoft" = "google") {
+  const logo =
+    brand === "google"
+      ? "<span>G</span><span>o</span><span>o</span><span>g</span>le"
+      : '<span style="color:#737373">Microsoft</span>';
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>body{font-family:system-ui,sans-serif;background:#f1f3f4;margin:0;display:flex;justify-content:center;padding:40px}
 .card{background:#fff;border-radius:12px;padding:28px 32px;max-width:440px;width:100%;box-shadow:0 1px 3px #0003}
@@ -174,7 +245,7 @@ h1{font-size:20px;margin:0 0 4px}.muted{color:#5f6368;font-size:14px}ul{padding-
 .primary{background:#1a73e8;color:#fff}.ghost{color:#1a73e8}table{border-collapse:collapse;width:100%;font-size:14px}
 td,th{border-bottom:1px solid #eee;padding:6px;text-align:left}.logo{font-weight:600;font-size:22px;margin-bottom:16px}
 .logo span:nth-child(1){color:#4285f4}.logo span:nth-child(2){color:#ea4335}.logo span:nth-child(3){color:#fbbc05}.logo span:nth-child(4){color:#34a853}</style>
-</head><body><div class="card"><div class="logo"><span>G</span><span>o</span><span>o</span><span>g</span>le <small class="muted">(테스트용 목 서버)</small></div>${inner}</div></body></html>`;
+</head><body><div class="card"><div class="logo">${logo} <small class="muted">(테스트용 목 서버)</small></div>${inner}</div></body></html>`;
 }
 
 const SCOPE_LABEL: Record<string, string> = {
@@ -415,6 +486,139 @@ createServer((req, res) => {
     // ── People API ──
     if (path === "/v1/people/me/connections")
       return send(res, 200, { connections: people, totalPeople: people.length });
+
+    // ── Microsoft (OAuth v2.0 + Graph 캘린더) ──
+    const msAuth = /^\/([A-Za-z0-9.-]+)\/oauth2\/v2\.0\/(authorize|token)$/.exec(path);
+    if (msAuth?.[2] === "authorize") {
+      const q = url.searchParams;
+      if (q.get("client_id") !== MS_CLIENT_ID)
+        return send(res, 400, page("오류", "<h1>잘못된 클라이언트</h1>"));
+      const scopes = (q.get("scope") ?? "").split(" ").filter(Boolean);
+      const approve = new URL("/approve", url);
+      for (const k of ["redirect_uri", "state", "code_challenge", "scope"])
+        approve.searchParams.set(k, q.get(k) ?? "");
+      return send(
+        res,
+        200,
+        page(
+          "Microsoft 계정",
+          `<h1>Microsoft 계정 — 요청한 권한</h1><p class=muted>${MS_EMAIL} · Desk Station</p>
+<ul>${scopes.map((s) => `<li>${esc(MS_SCOPE_LABEL[s] ?? s)}</li>`).join("")}</ul>
+<div class=btns><a class="btn primary" id="allow" href="${esc(approve.toString())}">수락</a></div>`,
+          "microsoft",
+        ),
+      );
+    }
+    if (msAuth?.[2] === "token" && method === "POST") {
+      const form = new URLSearchParams(await bodyOf(req));
+      if (form.get("client_id") !== MS_CLIENT_ID || form.get("client_secret") !== MS_CLIENT_SECRET)
+        return send(res, 401, { error: "invalid_client" });
+      const graphScope = "openid email profile offline_access User.Read Calendars.ReadWrite";
+      if (form.get("grant_type") === "authorization_code") {
+        const c = codes.get(form.get("code") ?? "");
+        codes.delete(form.get("code") ?? "");
+        const challenge = createHash("sha256")
+          .update(form.get("code_verifier") ?? "")
+          .digest("base64url");
+        if (c === undefined || challenge !== c.challenge)
+          return send(res, 400, { error: "invalid_grant" });
+        const t = issue();
+        return send(res, 200, {
+          access_token: t.access,
+          refresh_token: t.refresh,
+          expires_in: 3599,
+          scope: graphScope,
+          token_type: "Bearer",
+        });
+      }
+      if (form.get("grant_type") === "refresh_token") {
+        if (!refreshTokens.has(form.get("refresh_token") ?? ""))
+          return send(res, 400, { error: "invalid_grant" });
+        const t = issue();
+        // Microsoft는 리프레시 토큰을 회전한다
+        return send(res, 200, {
+          access_token: t.access,
+          refresh_token: t.refresh,
+          expires_in: 3599,
+          scope: graphScope,
+          token_type: "Bearer",
+        });
+      }
+      return send(res, 400, { error: "unsupported_grant_type" });
+    }
+    if (path.startsWith("/v1.0/")) {
+      if (!authorized(req))
+        return send(res, 401, {
+          error: { code: "InvalidAuthenticationToken", message: "Access token is empty." },
+        });
+      const p = path.slice("/v1.0".length);
+      if (p === "/me")
+        return send(res, 200, {
+          mail: MS_EMAIL,
+          userPrincipalName: MS_EMAIL,
+          displayName: "Owner",
+        });
+      if (p === "/me/calendars")
+        return send(res, 200, {
+          value: [
+            {
+              id: "outlook-cal",
+              name: "Outlook 캘린더",
+              hexColor: "#0078d4",
+              canEdit: true,
+              isDefaultCalendar: true,
+            },
+          ],
+        });
+      if (p === "/me/calendars/outlook-cal/calendarView/delta") {
+        const token = url.searchParams.get("$deltatoken");
+        const since = token === null ? 0 : Number(token);
+        const items = [...msEvents.values()].filter(
+          (e) => (msChanged.get(String(e["id"])) ?? 0) > since,
+        );
+        const value =
+          token === null
+            ? items.filter((e) => e["isCancelled"] !== true)
+            : items.map((e) =>
+                e["isCancelled"] === true ? { id: e["id"], "@removed": { reason: "deleted" } } : e,
+              );
+        return send(res, 200, {
+          value,
+          "@odata.deltaLink": `${url.origin}/v1.0/me/calendars/outlook-cal/calendarView/delta?$deltatoken=${msVersion}`,
+        });
+      }
+      if (p === "/me/calendars/outlook-cal/events" && method === "POST") {
+        const b = jsonOf(await bodyOf(req));
+        const id = `ms-web-${randomBytes(4).toString("hex")}`;
+        msPut({ ...b, id, type: "singleInstance" });
+        return send(res, 201, msEvents.get(id));
+      }
+      const em = /^\/me\/events\/([^/]+)$/.exec(p);
+      if (em !== null) {
+        const id = decodeURIComponent(em[1] ?? "");
+        const prev = msEvents.get(id);
+        if (method === "GET")
+          return prev === undefined
+            ? send(res, 404, { error: { message: "nf" } })
+            : send(res, 200, prev);
+        if (prev === undefined) return send(res, 404, { error: { message: "nf" } });
+        if (method === "PATCH") {
+          const b = jsonOf(await bodyOf(req));
+          msPut({
+            ...prev,
+            ...b,
+            id,
+            type: prev["type"] === "occurrence" ? "exception" : prev["type"],
+          });
+          return send(res, 200, msEvents.get(id));
+        }
+        if (method === "DELETE") {
+          msPut({ ...prev, isCancelled: true });
+          return send(res, 204, "");
+        }
+      }
+    }
+    if (path === "/__test/ms-events") return send(res, 200, { items: [...msEvents.values()] });
 
     return send(res, 404, { error: { message: `no route ${method} ${path}` } });
   })().catch((err: unknown) => send(res, 500, { error: { message: String(err) } }));

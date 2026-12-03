@@ -243,7 +243,7 @@
 - [x] T3.17 Google Calendar provider: syncToken 증분 동기화, 쓰기 반영
 - [x] T3.18 일반 CalDAV provider (`tsdav`)
 - [x] T3.19 ICS 구독 provider (URL 폴링, 읽기 전용)
-- [ ] T3.20 (선택) Microsoft Graph provider (계정/토큰만 준비, 동기화는 미구현, ADR 019). Q2 답변으로 필요해짐
+- [x] T3.20 (선택) Microsoft Graph provider (Q2 답변으로 3단계에 포함, calendarView delta, ADR 022)
 - [x] T3.21 동기화 작업 스케줄 (작업 큐)
 - [x] T3.22 UI: FullCalendar 또는 Schedule-X (ADR로 선택), 일정 생성/수정/삭제
 - [x] T3.23 캘린더별 표시/색상, 새 일정 기본 저장 캘린더 설정

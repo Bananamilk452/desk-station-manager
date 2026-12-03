@@ -32,8 +32,8 @@
    - Google: `calendarList`, `events?syncToken=`(증분, 410이면 처음부터), 초기 범위 1년 전부터. 반복 예외(`recurringEventId`)는
      마스터의 `overrides`로 합친다. 한 회차 수정/삭제는 인스턴스 ID(`<id>_<UTC 시각>`)에 PATCH/DELETE. If-Match로 충돌 감지.
    - ICS 구독: URL 폴링(ETag/Last-Modified), 읽기 전용, 10MB 제한, 기본 60분 주기.
-   - Microsoft Graph(T3.20, 선택): **이번 단계에서 구현하지 않는다.** 계정 연결(OAuth)과 토큰은 준비되어 있고, Graph의 반복 패턴을
-     RRULE로 바꾸는 작업이 필요하다. 연결된 Microsoft 계정의 캘린더는 아직 목록에 나오지 않는다.
+   - Microsoft Graph(Outlook, T3.20): 처음에는 선택 항목이라 미뤘으나 사용자 결정(Q2)으로 같은 단계에 넣었다. 설계는 ADR 022
+     (calendarView delta, 회차 단위 저장, 시리즈 수정은 마스터 PATCH 후 재동기화).
 5. **저장**: 모듈 kv (`calendars`, `subscriptions`, `events:<id>`, `sync:<id>`, `reminders.last`)에 캐시하고 메모리 캐시를 둔다.
    원본이 진짜이며 kv는 지워도 다시 받는다. 캘린더 ID는 `sha256(sourceId|remoteId)` 앞 16자리라 다시 발견해도 같다.
    소스는 로컬 Radicale + 캘린더 기능이 있는 계정(Google, CalDAV) + ICS 구독에서 매번 계산한다.

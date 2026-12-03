@@ -28,6 +28,10 @@ services:
       OAUTH_GOOGLE_USERINFO_URL: http://mock-google:9090/userinfo
       GOOGLE_API_BASE: http://mock-google:9090
       GOOGLE_PEOPLE_API_BASE: http://mock-google:9090
+      # 가짜 Microsoft (같은 목 서버): 동의 화면은 브라우저 주소, 토큰/Graph는 gateway 주소
+      OAUTH_MICROSOFT_LOGIN_BASE: http://localhost:${MOCK_GOOGLE_PORT:-9090}
+      OAUTH_MICROSOFT_TOKEN_BASE: http://mock-google:9090
+      MICROSOFT_GRAPH_BASE: http://mock-google:9090
     depends_on:
       mock-google:
         condition: service_healthy

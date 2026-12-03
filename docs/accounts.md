@@ -38,7 +38,7 @@ Google/Microsoft는 HTTPS 주소(또는 `http://localhost`)로만 로그인 결�
    `IMAP.AccessAsUser.All`, `SMTP.Send`.
 5. 클라이언트 ID, 암호 값, 테넌트(`consumers`/`organizations`/`common`)를 넣습니다.
 
-> 3단계에서는 Microsoft 계정 연결과 토큰 관리까지만 됩니다. Outlook 캘린더 동기화(T3.20, 선택)는 아직 없습니다.
+> 연결할 때 "캘린더"를 고르면 Outlook 캘린더가 캘린더 앱에 나오고 양방향으로 동기화됩니다 (ADR 022). 연락처 가져오기는 Google/CardDAV만 됩니다.
 
 ## 자격증명 계정
 

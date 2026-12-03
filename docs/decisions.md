@@ -15,7 +15,7 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 
 - **Q1**: 운영 배포는 `docker compose --profile caddy`, `PUBLIC_ORIGIN=https://<도메인>`, `TRUST_PROXY=true`. 3단계의 OAuth 조건(HTTPS)을 그대로 만족한다.
   실제 Google/Microsoft 계정 연동은 도메인/HTTPS가 준비된 뒤 `docs/accounts.md`대로 확인한다.
-- **Q2**: Outlook 캘린더를 쓰므로 **T3.20(Microsoft Graph 캘린더, 선택)이 필요해졌다**. 계정 연결/토큰은 3단계에서 준비되어 있고, Graph 캘린더 provider를 추가해야 한다.
+- **Q2**: Outlook 캘린더를 쓰므로 **T3.20(Microsoft Graph 캘린더)을 3단계 PR에 넣어 구현했다** (ADR 022).
   회사 계정을 쓰지 않으므로 Microsoft 테넌트는 `consumers`를 권장한다.
 - **Q3**: 4단계 T4.16(방식 A)을 기본으로 구현한다. API/SMTP로 보낼 때 별칭 SMTP 라우팅과 보낸편지함 저장(R9)은 **테스트 계정으로 실제 확인**하고, 안 되면 다시 묻는다. 방식 B/C(T4.17~T4.19)는 대비책으로 둔다.
 - **Q4**: R8(mbsync vs ImapFlow) 결정에서 양방향 플래그 동기화가 필수 조건이다. T4.11은 원본 서버 반영을 기본 동작으로 한다 (삭제는 확인 단계, SPEC 10절 8항).
@@ -39,6 +39,6 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 | 2026-12-03 | Radicale은 내부 전용, 폰은 `/dav` + DAV 전용 앱 비밀번호로 동기화한다.          | ADR 020 |
 | 2026-12-03 | KDE Connect 연락처 조사(R7)는 8단계로 미룬다.                                   | ADR 021 |
 | 2026-12-03 | 공개 주소는 도메인 + Caddy 자동 HTTPS로 한다.                                   | Q1      |
-| 2026-12-03 | Outlook 캘린더를 쓰므로 T3.20(Graph 캘린더)을 구현 대상에 넣는다.               | Q2      |
+| 2026-12-03 | Outlook 캘린더는 Graph calendarView delta로 회차 단위 동기화한다.               | ADR 022 |
 | 2026-12-03 | Mailgun 별칭은 Gmail 별칭 경유(방식 A)로 보낸다.                                | Q3      |
 | 2026-12-03 | 메일 상태 변경은 원본 서버에 반드시 양방향으로 반영한다.                        | Q4      |
