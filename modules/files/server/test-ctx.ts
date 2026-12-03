@@ -1,0 +1,70 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { REAUTH_HEADER, type ModuleContext } from "@desk/module-sdk/server";
+
+// 테스트 전용 ModuleContext: DB 없이 메모리 kv, 이벤트 기록, 임시 데이터 디렉터리.
+
+export interface FakeCtx extends ModuleContext {
+  events: Array<{ type: string; data: unknown }>;
+  audits: Array<{ action: string; target?: string }>;
+  jobsSent: Array<{ name: string; data: Record<string, unknown> }>;
+  base: string;
+  settings: Record<string, unknown>;
+  cleanup: () => Promise<void>;
+}
+
+export async function createFakeCtx(moduleId = "files"): Promise<FakeCtx> {
+  const base = await mkdtemp(path.join(tmpdir(), "desk-mod-"));
+  const data = path.join(base, "data");
+  const cache = path.join(base, "cache");
+  await mkdir(path.join(data, "files"), { recursive: true });
+  await mkdir(cache, { recursive: true });
+  const kv = new Map<string, unknown>();
+  const ctx: FakeCtx = {
+    moduleId,
+    base,
+    events: [],
+    audits: [],
+    jobsSent: [],
+    settings: {},
+    logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+    notify: () => Promise.resolve(),
+    getSettings: () => Promise.resolve(ctx.settings),
+    getSecret: () => Promise.resolve(null),
+    audit: (e) => {
+      ctx.audits.push(
+        e.target === undefined ? { action: e.action } : { action: e.action, target: e.target },
+      );
+      return Promise.resolve();
+    },
+    paths: { data, cache },
+    kv: {
+      get: (key, schema) => {
+        const parsed = schema.safeParse(kv.get(key));
+        return Promise.resolve(parsed.success ? parsed.data : null);
+      },
+      set: (key, value) => {
+        kv.set(key, JSON.parse(JSON.stringify(value)));
+        return Promise.resolve();
+      },
+      delete: (key) => {
+        kv.delete(key);
+        return Promise.resolve();
+      },
+    },
+    jobs: {
+      register: () => Promise.resolve(),
+      enqueue: (name, d) => {
+        ctx.jobsSent.push({ name, data: d });
+        return Promise.resolve();
+      },
+    },
+    publish: (type, d) => {
+      ctx.events.push({ type, data: d });
+    },
+    isReauthed: (req) => req.headers.get(REAUTH_HEADER) === "1",
+    cleanup: () => rm(base, { recursive: true, force: true, maxRetries: 3 }),
+  };
+  return ctx;
+}

@@ -39,16 +39,25 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --offline --frozen-lockfile --prod --filter "@desk/gateway..."
 
 FROM base AS runtime
+# 영상 썸네일용 ffmpeg (T2.9). 이미지를 줄이려면 --build-arg WITH_FFMPEG=false (영상 썸네일만 빠진다)
+ARG WITH_FFMPEG=true
+RUN if [ "$WITH_FFMPEG" = "true" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends ffmpeg \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 ENV NODE_ENV=production \
     PORT=8080 \
     CONFIG_DIR=/config \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    CACHE_DIR=/cache
 COPY --from=prod-deps --chown=node:node /repo /repo
 COPY --from=build --chown=node:node /repo/apps/web/dist /repo/apps/web/dist
-RUN mkdir -p /config /data/files && chown -R node:node /config /data
+# node 사용자(UID 1000)가 파일 볼륨의 소유자다. samba도 같은 UID로 쓴다 (T2.36)
+RUN mkdir -p /config /data/files /data/samba /cache && chown -R node:node /config /data /cache
 USER node
 EXPOSE 8080
-VOLUME ["/config", "/data/files"]
+VOLUME ["/config", "/data/files", "/data/samba", "/cache"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "apps/gateway/src/main.ts"]

@@ -7,6 +7,7 @@
 /* 워크스페이스 패키지는 node_modules 링크로 들어오므로 직접 스캔 대상에 넣는다 */
 @source "../../../../apps/web/src";
 @source "../../../../modules";
+@source "../../../markdown/src";
 @source "../";
 
 @custom-variant dark (&:is(.dark *));

@@ -4,16 +4,21 @@ import {
   type ModuleManifest,
   type SerializedModule,
 } from "@desk/module-sdk";
-import type {
-  AgentToolDef,
-  ModuleContext,
-  ModuleFetch,
-  SearchSourceDef,
-  ServerModule,
+import {
+  REAUTH_HEADER,
+  type AgentToolDef,
+  type ModuleContext,
+  type ModuleFetch,
+  type ModuleKv,
+  type SearchSourceDef,
+  type ServerModule,
 } from "@desk/module-sdk/server";
+import { and, eq, schema, sql, type Database } from "@desk/db";
 import type { AuditService } from "../core/audit.ts";
 import type { SettingsService } from "../core/settings.ts";
+import type { JobRunner } from "../jobs/queue.ts";
 import type { Logger } from "../logger.ts";
+import type { NotificationBus } from "../notifications/bus.ts";
 import type { NotificationService } from "../notifications/service.ts";
 
 // 모듈 로더 (T1.33). 시작할 때 매니페스트를 검증하고 라우트/설정/검색 소스/알림 카테고리/에이전트 도구를 등록한다.
@@ -35,6 +40,7 @@ export interface ModuleRegistry {
   searchSources: () => Array<SearchSourceDef & { moduleId: string }>;
   agentTools: () => Array<AgentToolDef & { moduleId: string }>;
   init: () => Promise<void>;
+  stop: () => Promise<void>;
 }
 
 export interface LoadModulesDeps {
@@ -44,6 +50,46 @@ export interface LoadModulesDeps {
   notifications: NotificationService;
   audit: AuditService;
   logger: Logger;
+  db: Database;
+  bus: NotificationBus;
+  jobs: JobRunner;
+  paths: { data: string; cache: string };
+}
+
+const KV_KEY_PATTERN = /^[A-Za-z0-9_.:/-]{1,200}$/;
+const MODULE_EVENT_TYPE = /^[a-z][a-z0-9_.-]{0,63}$/;
+
+function checkKvKey(key: string) {
+  if (!KV_KEY_PATTERN.test(key)) throw new Error(`kv 키 형식 오류: ${key.slice(0, 40)}`);
+}
+
+function moduleKv(db: Database, moduleId: string): ModuleKv {
+  const check = checkKvKey;
+  const where = (key: string) =>
+    and(eq(schema.moduleKv.moduleId, moduleId), eq(schema.moduleKv.key, key));
+  return {
+    get: async (key, valueSchema) => {
+      check(key);
+      const row = await db.query.moduleKv.findFirst({ where: where(key) });
+      if (row === undefined) return null;
+      const parsed = valueSchema.safeParse(row.value);
+      return parsed.success ? parsed.data : null;
+    },
+    set: async (key, value) => {
+      check(key);
+      await db
+        .insert(schema.moduleKv)
+        .values({ moduleId, key, value })
+        .onConflictDoUpdate({
+          target: [schema.moduleKv.moduleId, schema.moduleKv.key],
+          set: { value, updatedAt: sql`now()` },
+        });
+    },
+    delete: async (key) => {
+      check(key);
+      await db.delete(schema.moduleKv).where(where(key));
+    },
+  };
 }
 
 export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
@@ -53,7 +99,22 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
 
   const makeCtx = (manifest: ModuleManifest): ModuleContext => {
     const logger = deps.logger.child({ module: manifest.id });
+    const queueName = (name: string) => {
+      if (!/^[a-z][a-z0-9_.-]{0,63}$/.test(name)) throw new Error(`작업 이름 형식 오류: ${name}`);
+      return `${manifest.id}.${name}`;
+    };
     return {
+      paths: deps.paths,
+      kv: moduleKv(deps.db, manifest.id),
+      jobs: {
+        register: (name, handler) => deps.jobs.register(queueName(name), handler),
+        enqueue: (name, data) => deps.jobs.enqueue(queueName(name), data),
+      },
+      publish: (type, data) => {
+        if (!MODULE_EVENT_TYPE.test(type)) throw new Error(`이벤트 이름 형식 오류: ${type}`);
+        deps.bus.broadcast({ event: "module", data: { moduleId: manifest.id, type, data } });
+      },
+      isReauthed: (request) => request.headers.get(REAUTH_HEADER) === "1",
       moduleId: manifest.id,
       logger: {
         debug: (o, m) => logger.debug(o, m),
@@ -142,6 +203,16 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
           await m.server.init(m.ctx);
         } catch (err) {
           deps.logger.error({ err, module: m.manifest.id }, "module init failed");
+        }
+      }
+    },
+    stop: async () => {
+      for (const m of loaded.values()) {
+        if (m.server?.stop === undefined) continue;
+        try {
+          await m.server.stop(m.ctx);
+        } catch (err) {
+          deps.logger.error({ err, module: m.manifest.id }, "module stop failed");
         }
       }
     },

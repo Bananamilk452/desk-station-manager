@@ -37,6 +37,10 @@ export interface CoreConfig {
   /** 환경변수 IP_ALLOWLIST. 있으면 설정 화면 값보다 우선한다 (잠김 복구용) */
   ipAllowlistOverride: string[] | null;
   configDir: string;
+  /** 사용자 데이터 볼륨 루트 (`/data`). 파일 볼륨은 `<dataDir>/files` */
+  dataDir: string;
+  /** 지워도 되는 캐시 (썸네일 등) */
+  cacheDir: string;
   presetSetupToken?: string | undefined;
   masterKey: { source: MasterKeySource; path: string | null };
   pushSubject?: string | undefined;
@@ -121,6 +125,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     notifications,
     audit,
     logger,
+    db,
+    bus,
+    jobs: opts.jobs,
+    paths: { data: config.dataDir, cache: config.cacheDir },
   });
 
   // IP allowlist: 환경변수 > 설정 값 > 기본(사설망)

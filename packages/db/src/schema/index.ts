@@ -158,6 +158,18 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
   lastFailureAt: timestamp("last_failure_at", { withTimezone: true }),
 });
 
+/** 모듈 전용 키-값 저장소 (ADR 012). 모듈은 ModuleContext.kv로만 접근한다. */
+export const moduleKv = pgTable(
+  "module_kv",
+  {
+    moduleId: text("module_id").notNull(),
+    key: text("key").notNull(),
+    value: jsonb("value").$type<unknown>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.moduleId, t.key] })],
+);
+
 export const notificationPrefs = pgTable("notification_prefs", {
   category: text("category").primaryKey(),
   enabled: boolean("enabled").notNull(),

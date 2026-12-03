@@ -46,6 +46,8 @@ async function main(): Promise<void> {
       trustProxy: env.TRUST_PROXY,
       ipAllowlistOverride: env.IP_ALLOWLIST ?? null,
       configDir: env.CONFIG_DIR,
+      dataDir: env.DATA_DIR,
+      cacheDir: env.CACHE_DIR,
       presetSetupToken: env.DESK_SETUP_TOKEN,
       masterKey: { source: masterKey.source, path: masterKey.path ?? null },
       pushSubject: env.PUSH_SUBJECT,
@@ -108,6 +110,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string) => {
     logger.info({ signal }, "shutting down");
     server.close();
+    await core.modules.stop();
     await queue.stop().catch((err: unknown) => logger.error({ err }, "queue stop failed"));
     await dbHandle.close().catch((err: unknown) => logger.error({ err }, "db close failed"));
     process.exit(0);

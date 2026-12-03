@@ -1,5 +1,6 @@
-import { AppError, ErrorCode, type SystemStatus } from "@desk/shared";
+import { AppError, DEVICE_ID_HEADER, ErrorCode, type SystemStatus } from "@desk/shared";
 import { MODULE_ID_PATTERN } from "@desk/module-sdk";
+import { REAUTH_HEADER } from "@desk/module-sdk/server";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../context.ts";
@@ -37,7 +38,17 @@ export function moduleRoutes(core: Core) {
         if (mod?.fetch == null) throw new AppError(ErrorCode.NotFound, "모듈 API가 없습니다");
         const url = new URL(c.req.url);
         url.pathname = url.pathname.replace(`/api/modules/${mod.manifest.id}`, "") || "/";
-        return mod.fetch(new Request(url, c.req.raw));
+        const request = new Request(url, c.req.raw);
+        // 내부 헤더(x-desk-*)는 gateway만 붙인다. 클라이언트가 보낸 값은 지운다 (ADR 012).
+        for (const name of Array.from(request.headers.keys())) {
+          if (name.toLowerCase().startsWith("x-desk-") && name.toLowerCase() !== DEVICE_ID_HEADER)
+            request.headers.delete(name);
+        }
+        const session = c.var.session;
+        if (session !== null && core.sessions.isReauthValid(session)) {
+          request.headers.set(REAUTH_HEADER, "1");
+        }
+        return mod.fetch(request);
       },
     );
 }

@@ -22,7 +22,9 @@ export function requestContext(opts: {
     for (const [k, v] of Object.entries(securityHeaders({ https: req.https }))) {
       if (!c.res.headers.has(k)) c.res.headers.set(k, v);
     }
-    if (c.req.path.startsWith("/api/")) c.res.headers.set("Cache-Control", "no-store");
+    // 모듈이 직접 정한 값(썸네일의 private 캐시 등)은 그대로 둔다.
+    if (c.req.path.startsWith("/api/") && !c.res.headers.has("Cache-Control"))
+      c.res.headers.set("Cache-Control", "no-store");
   };
 }
 

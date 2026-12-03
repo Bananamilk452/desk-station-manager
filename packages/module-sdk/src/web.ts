@@ -1,5 +1,13 @@
 import { apiErrorSchema, type ErrorCode } from "@desk/shared";
-import { createContext, useContext, type ComponentType } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type RefObject,
+} from "react";
 import type { z } from "zod";
 import { validateManifest, type ModuleManifest, type NotificationSeverity } from "./index.ts";
 
@@ -56,6 +64,107 @@ export interface HostApi {
   registerPasskey: (name?: string) => Promise<void>;
   /** 재인증이 필요하면 다이얼로그를 띄운 뒤 다시 시도한다 */
   withReauth: <T>(fn: () => Promise<T>) => Promise<T>;
+  // ── API v2 (ADR 012) ──
+  /** 서버 모듈이 `ctx.publish(type, data)`로 보낸 SSE 이벤트를 받는다. 해제 함수를 돌려준다. */
+  events: {
+    subscribe: (moduleId: string, type: string, fn: (data: unknown) => void) => () => void;
+  };
+  /** 파일 경로를 열 수 있는 앱 ID (매니페스트 `app.opens`). 없으면 null */
+  appForFile: (path: string) => string | null;
+}
+
+// ── 창 간 드래그 프로토콜 (T2.19, ADR 014) ─────────────────
+// 앱 안의 드래그는 각 앱이 dnd-kit 등으로 처리한다. 포인터가 다른 창 위에서 놓이면 소스 앱이 `deskDragEnd`를
+// 호출하고, `useDeskDropTarget`으로 등록한 대상이 받는다. 브라우저 기본 드래그(HTML5 DnD)는 OS 파일에만 쓴다.
+
+export interface DeskDragItem {
+  kind: "file";
+  /** 파일 볼륨 기준 경로 (`/Docs/a.md`) */
+  path: string;
+  name: string;
+  isDir: boolean;
+  size?: number;
+  mime?: string;
+}
+
+export interface DeskDragPayload {
+  /** 드래그를 시작한 앱 ID */
+  source: string;
+  items: DeskDragItem[];
+}
+
+export interface DeskDropTarget {
+  el: HTMLElement;
+  accepts: (payload: DeskDragPayload) => boolean;
+  onOver?: (over: boolean) => void;
+  onDrop: (payload: DeskDragPayload) => void;
+}
+
+const dropTargets = new Set<DeskDropTarget>();
+let hovered: DeskDropTarget | null = null;
+
+export function registerDropTarget(target: DeskDropTarget): () => void {
+  dropTargets.add(target);
+  return () => {
+    dropTargets.delete(target);
+    if (hovered === target) hovered = null;
+  };
+}
+
+function targetAt(x: number, y: number, payload: DeskDragPayload): DeskDropTarget | null {
+  if (typeof document === "undefined") return null;
+  for (const el of document.elementsFromPoint(x, y)) {
+    for (const t of dropTargets) {
+      if ((t.el === el || t.el.contains(el)) && t.accepts(payload)) return t;
+    }
+  }
+  return null;
+}
+
+/** 드래그 중 포인터 이동. 대상 위에 있으면 true */
+export function deskDragMove(x: number, y: number, payload: DeskDragPayload): boolean {
+  const t = targetAt(x, y, payload);
+  if (t !== hovered) {
+    hovered?.onOver?.(false);
+    t?.onOver?.(true);
+    hovered = t;
+  }
+  return t !== null;
+}
+
+/** 드래그 끝. 대상이 받았으면 true */
+export function deskDragEnd(x: number, y: number, payload: DeskDragPayload): boolean {
+  hovered?.onOver?.(false);
+  hovered = null;
+  const t = targetAt(x, y, payload);
+  if (t === null) return false;
+  t.onDrop(payload);
+  return true;
+}
+
+export function useDeskDropTarget(
+  ref: RefObject<HTMLElement | null>,
+  opts: {
+    accepts?: (payload: DeskDragPayload) => boolean;
+    onDrop: (payload: DeskDragPayload) => void;
+  },
+): boolean {
+  const [over, setOver] = useState(false);
+  const latest = useRef(opts);
+  useEffect(() => {
+    latest.current = opts;
+  });
+  useEffect(() => {
+    const el = ref.current;
+    if (el === null) return undefined;
+    return registerDropTarget({
+      el,
+      accepts: (p) => latest.current.accepts?.(p) ?? true,
+      onOver: setOver,
+      onDrop: (p) => latest.current.onDrop(p),
+    });
+  }, [ref]);
+  return over;
 }
 
 export const HostContext = createContext<HostApi | null>(null);

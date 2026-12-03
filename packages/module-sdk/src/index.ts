@@ -3,7 +3,7 @@ import { z } from "zod";
 // 모듈 매니페스트 (SPEC 5.2, ADR 006). 매니페스트는 안정 계약이다. 필드를 바꿀 때는 ADR을 남긴다.
 // 이 파일은 서버와 웹이 함께 import하는 공통 부분이다. 서버 전용 필드는 ./server, 웹 전용 필드는 ./web에 있다.
 
-export const MODULE_SDK_API_VERSION = 1;
+export const MODULE_SDK_API_VERSION = 2;
 
 export const MODULE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 /** 알림 카테고리, 액션 ID: `<moduleId>.<name>` */
@@ -23,6 +23,11 @@ export interface AppDef {
   minSize?: { w: number; h: number };
   /** true면 창을 하나만 연다. 다시 실행하면 기존 창에 포커스한다. */
   singleton?: boolean;
+  /**
+   * 이 앱이 열 수 있는 파일 확장자 (소문자, 점 없이). 파일 관리자의 "열기"가 `{ path }` 파라미터로 앱을 연다
+   * (API v2, ADR 012).
+   */
+  opens?: string[];
 }
 
 /**
@@ -109,6 +114,10 @@ export function validateManifest(m: ModuleManifest): void {
   if (m.app !== undefined) {
     const { w, h } = m.app.defaultSize;
     if (!(w >= 200 && h >= 120 && w <= 4000 && h <= 4000)) fail("app.defaultSize 범위 오류");
+    for (const ext of m.app.opens ?? []) {
+      if (!/^[a-z0-9]{1,16}$/.test(ext))
+        fail(`app.opens의 '${ext}'는 점 없는 소문자 확장자여야 합니다`);
+    }
   }
   for (const n of m.notifications ?? []) {
     if (!QUALIFIED_ID_PATTERN.test(n.id) || !n.id.startsWith(`${m.id}.`)) {
@@ -147,6 +156,7 @@ export const serializedModuleSchema = z.object({
       defaultSize: z.object({ w: z.number(), h: z.number() }),
       minSize: z.object({ w: z.number(), h: z.number() }).optional(),
       singleton: z.boolean().optional(),
+      opens: z.array(z.string()).optional(),
     })
     .optional(),
   settings: z
