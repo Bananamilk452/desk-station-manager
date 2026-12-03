@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { handleMail } from "./mail.ts";
 
-// E2E용 가짜 Google (OAuth 동의 화면 + 토큰 + userinfo + Calendar API v3 + People API 일부).
+// E2E용 가짜 Google (OAuth 동의 화면 + 토큰 + userinfo + Calendar API v3 + People API 일부 + Gmail API 일부(mail.ts)).
 // 개발 중 실제 계정에 대고 테스트하지 않는다 (SPEC 10절 8항). infra/compose.e2e.yaml이 띄운다.
 // 브라우저는 http://localhost:9090/o/oauth2/v2/auth 로, gateway는 http://mock-google:9090 으로 접속한다.
 
@@ -619,6 +620,16 @@ createServer((req, res) => {
       }
     }
     if (path === "/__test/ms-events") return send(res, 200, { items: [...msEvents.values()] });
+
+    // ── Gmail API / Mailgun / 테스트 메일 서버 제어 (4단계) ──
+    if (
+      await handleMail(req, res, url, {
+        authorized,
+        email: EMAIL,
+        page: (t, inner) => page(t, inner),
+      })
+    )
+      return;
 
     return send(res, 404, { error: { message: `no route ${method} ${path}` } });
   })().catch((err: unknown) => send(res, 500, { error: { message: String(err) } }));
