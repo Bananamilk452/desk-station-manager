@@ -277,7 +277,8 @@ test("> 액션, ? 에이전트/! 터미널 안내 (T5.16, T5.20, T5.21)", async 
   await expect(page.getByRole("alertdialog")).toContainText("ls -la");
   await page.getByRole("button", { name: "취소" }).click();
   await openSpotlight(page, "?오늘 일정");
-  await expect(spotlight(page).getByTestId("spotlight-preview")).toContainText("6단계");
+  // 6단계에서 에이전트가 연결되었다 (T6.28, 실행은 phase6.spec.ts)
+  await expect(spotlight(page).getByTestId("spotlight-preview")).toContainText("대화를 바로 시작");
   // 액션 실행: 새 메일 쓰기 창이 열린다
   await openSpotlight(page, ">새 메일");
   await page.keyboard.press("Enter");

@@ -114,6 +114,21 @@ function NewRun({ onStarted, initial }: { onStarted: (id: string) => void; initi
   );
 }
 
+const HANDLED_KEY = "desk.agent.handledQuestions";
+
+function handledQuestions(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(HANDLED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberQuestion(key: string) {
+  localStorage.setItem(HANDLED_KEY, JSON.stringify([...handledQuestions(), key].slice(-30)));
+}
+
 function ToolsPanel() {
   const tools = useQuery({ queryKey: ["agent", "tools"], queryFn: agentApi.tools });
   return (
@@ -148,9 +163,15 @@ function ToolsPanel() {
 function AgentInner({ params, windowId }: AppProps) {
   const host = useHost();
   const qc = useQueryClient();
-  const [tab, setTab] = useState(params["tab"] ?? "chat");
+  // 질문(q)이나 대화(run) 딥링크가 있으면 대화 탭부터 (복원된 창의 tab 파라미터보다 우선)
+  const [tab, setTab] = useState(
+    params["q"] !== undefined || params["run"] !== undefined ? "chat" : (params["tab"] ?? "chat"),
+  );
   const [selected, setSelected] = useState<string | null>(params["run"] ?? null);
-  const [initial, setInitial] = useState(params["q"] ?? "");
+  const [initial, setInitial] = useState(() => {
+    const q = params["q"];
+    return q === undefined || handledQuestions().includes(params["qid"] ?? q) ? "" : q;
+  });
   const [deltas, setDeltas] = useState<Record<string, string>>({});
   const runs = useQuery({ queryKey: ["agent", "runs"], queryFn: agentApi.runs });
   const startedFromQ = useRef<string | null>(null);
@@ -171,16 +192,20 @@ function AgentInner({ params, windowId }: AppProps) {
     }
   }
 
-  // 스포트라이트 `?질문`은 바로 시작한다
+  // 스포트라이트 `?질문`은 바로 시작한다. 창 배치 복원으로 같은 파라미터가 다시 와도 한 번만 시작한다
   useEffect(() => {
     const q = params["q"];
-    if (q === undefined || q.trim() === "" || startedFromQ.current === q) return;
-    startedFromQ.current = q;
+    if (q === undefined || q.trim() === "") return;
+    const key = params["qid"] ?? q;
+    if (startedFromQ.current === key || handledQuestions().includes(key)) return;
+    startedFromQ.current = key;
+    rememberQuestion(key);
     void agentApi
       .start(q)
       .then(async (r) => {
         setInitial("");
         setSelected(r.runId);
+        setTab("chat");
         await qc.invalidateQueries({ queryKey: ["agent", "runs"] });
       })
       .catch(() => undefined);

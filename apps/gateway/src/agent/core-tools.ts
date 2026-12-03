@@ -8,6 +8,10 @@ import type { AgentToolEntry } from "./tools.ts";
 
 const SOURCES = ["file", "note", "mail", "event", "contact"] as const;
 
+/** 검색 결과의 하이라이트 표시(\u0002 … \u0003)를 뗀다 (스포트라이트 화면용) */
+// oxlint-disable-next-line no-control-regex
+const stripMarks = (s: string) => s.replace(/[\u0002\u0003]/g, "");
+
 const searchInput = z.object({
   query: z
     .string()
@@ -67,7 +71,12 @@ export function searchTool(search: SearchService): AgentToolEntry {
             signal: ctx.signal,
           });
           for (const it of r.items)
-            items.push({ source: s.id, title: it.title, uri: it.uri, text: it.snippet ?? "" });
+            items.push({
+              source: s.id,
+              title: stripMarks(it.title),
+              uri: it.uri,
+              text: stripMarks(it.snippet ?? ""),
+            });
         } catch {
           // 한 소스 실패는 건너뛴다
         }

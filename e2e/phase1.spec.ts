@@ -122,7 +122,13 @@ async function login(page: Page) {
 
 async function openFromLauncher(page: Page, name: string) {
   await page.getByRole("button", { name: "시작" }).click();
-  await page.getByRole("dialog", { name: "앱 런처" }).getByRole("button", { name }).click();
+  await page
+    .getByRole("dialog", { name: "앱 런처" })
+    // 버튼 이름은 "아이콘 앱이름". "설정"이 "LLM 설정"에 걸리지 않게 앱 이름 전체를 맞춘다
+    .getByRole("button", {
+      name: new RegExp(`^\\S+\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+    })
+    .click();
 }
 
 test("셸: 더미 모듈 창 2개, singleton, 드래그 스냅, 최소화/복원, 레이아웃 복원", async ({

@@ -33,12 +33,26 @@ function plan(
   toolNames: string[],
 ): { tool?: { name: string; args: Json }; text?: string } {
   const lastUserIdx = messages.map((m) => m.role).lastIndexOf("user");
-  const user = textOf(messages[lastUserIdx]?.content);
+  // `/skill` 지정으로 앞에 붙은 스킬 본문은 빼고 실제 요청만 본다
+  const user = textOf(messages[lastUserIdx]?.content).replace(
+    /<skill name="[^"]*">[\s\S]*?<\/skill>/g,
+    "",
+  );
   const after = messages.slice(lastUserIdx + 1);
   const toolResults = after.filter((m) => m.role === "tool").map((m) => textOf(m.content));
   const called = after.flatMap((m) => (m.tool_calls ?? []).map((t) => t.function.name));
   const has = (n: string) => toolNames.includes(n);
 
+  if (/기억해/.test(user) && has("remember")) {
+    if (!called.includes("remember"))
+      return {
+        tool: {
+          name: "remember",
+          args: { content: "사용자는 회의록을 PDF로 받는 것을 좋아한다." },
+        },
+      };
+    return { text: "기억했습니다." };
+  }
   if (/회의록/.test(user) && has("search")) {
     if (!called.includes("search"))
       return { tool: { name: "search", args: { query: "회의록", limit: 5 } } };

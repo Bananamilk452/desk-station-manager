@@ -158,6 +158,25 @@ describe("internal llm proxy", () => {
     expect((await post(b, base)).status).toBe(503);
   });
 
+  it("json_object는 JSON 모드로 실행해 JSON 문자열을 준다", async () => {
+    const { llm, calls } = fakeLlm({ text: '{"facts":[]}' });
+    const app = createLlmProxy({ llm, token: () => TOKEN, logger });
+    const res = await post(app, { ...base, response_format: { type: "json_object" } });
+    const json = (await res.json()) as { choices: Array<{ message: { content: string } }> };
+    expect(JSON.parse(json.choices[0]?.message.content ?? "")).toEqual({ facts: [] });
+    expect(JSON.stringify(calls[0])).toContain('"responseFormat":{"type":"json"');
+  });
+
+  it("허용된 컨테이너가 아니면 토큰이 맞아도 403 (심층 방어)", async () => {
+    const app = createLlmProxy({
+      llm: fakeLlm().llm,
+      token: () => TOKEN,
+      logger,
+      allowRemote: () => Promise.resolve(false),
+    });
+    expect((await post(app, base)).status).toBe(403);
+  });
+
   it("다른 경로는 404", async () => {
     const app = createLlmProxy({ llm: fakeLlm().llm, token: () => TOKEN, logger });
     expect((await app.request("/api/health")).status).toBe(404);

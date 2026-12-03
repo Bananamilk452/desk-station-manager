@@ -180,6 +180,12 @@ export function createLlmProxy(deps: {
         content = JSON.stringify(r.output);
         finish = r.finishReason;
         usage = r.usage;
+      } else if (req.response_format?.type === "json_object") {
+        // provider의 JSON 모드를 켠다. 스키마는 프롬프트에 있고 검증/재질문은 Hindsight가 한다
+        const r = await generateText({ ...common, output: Output.json() });
+        content = JSON.stringify(r.output);
+        finish = r.finishReason;
+        usage = r.usage;
       } else {
         const r = await generateText(common);
         content = r.text;

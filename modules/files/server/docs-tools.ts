@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, rename, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, rename, stat, writeFile } from "node:fs/promises";
 import type { AgentToolRisk, ToolPreview } from "@desk/module-sdk";
 import type { AgentToolContext, AgentToolDef, ModuleContext } from "@desk/module-sdk/server";
 import { z } from "zod";
@@ -202,6 +202,9 @@ async function moveInto(src: string, dest: string) {
     // scratch와 파일 볼륨은 다른 볼륨이다
     await copyFile(src, dest);
   }
+  // 결과 파일은 docrunner 그룹 전용 권한(0660)으로 만들어진다. 파일 볼륨의 다른 파일처럼 읽을 수 있게 맞춘다
+  // (SMB, docrunner가 다시 읽기)
+  await chmod(dest, 0o644).catch(() => undefined);
 }
 
 function formatOf(p: string): "md" | "docx" | "pdf" {

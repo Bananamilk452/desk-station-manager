@@ -40,6 +40,7 @@ import type { SearchEngine } from "@desk/search";
 import { MeiliEngine } from "@desk/search/meili";
 import { ensureMeiliKey, MEILI_KEY_NAME } from "../search/key.ts";
 import { createSearchService, type SearchService } from "../search/service.ts";
+import { chmod, chown, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateText } from "@desk/llm";
@@ -69,6 +70,25 @@ import { fromModuleTool, type AgentToolEntry } from "../agent/tools.ts";
 import { createDocRunnerClient } from "../docs/client.ts";
 import { createLlmService, type LlmService } from "../llm/service.ts";
 import { ensureInternalToken } from "./internal-token.ts";
+
+/** docrunner 컨테이너 사용자/그룹 (ADR 037). gateway는 compose group_add로 이 그룹에 들어 있다 */
+const DOCRUNNER_GID = 10001;
+
+/** 내가 소유한 파일/폴더의 그룹과 권한을 바꾼다. 안 되면(권한 없음, Windows 개발 환경) 경고만 남긴다 */
+async function shareWithGroup(p: string, gid: number, mode: number, logger: Logger): Promise<void> {
+  try {
+    const s = await stat(p);
+    if (typeof process.getuid === "function" && s.uid === process.getuid()) {
+      if (s.gid !== gid) await chown(p, s.uid, gid);
+      if ((s.mode & 0o7777) !== mode) await chmod(p, mode);
+    }
+  } catch (err) {
+    logger.warn(
+      { path: p, err: err instanceof Error ? err.message : String(err) },
+      "cannot share path with docrunner group",
+    );
+  }
+}
 
 /** 번들/모듈 스킬은 기본 켜짐, 사용자 스킬은 기본 꺼짐 (ADR 030) */
 export function skillEnabled(s: Skill, st: AgentSettings): boolean {
@@ -278,6 +298,12 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   if (dr !== undefined && dr.url !== null) {
     // docrunner(uid 10001)가 그룹 권한으로 읽는다 (gateway는 group_add 10001, ADR 037)
     const { token } = await ensureInternalToken(secrets, "docs.runner_token", dr.tokenFile, 0o640);
+    // 볼륨을 gateway가 먼저 만들었으면 소유자가 node라 docrunner가 못 읽는다. 그룹을 docrunner(10001)로 맞춘다
+    if (dr.tokenFile !== null) {
+      await shareWithGroup(path.dirname(dr.tokenFile), DOCRUNNER_GID, 0o2750, logger);
+      await shareWithGroup(dr.tokenFile, DOCRUNNER_GID, 0o640, logger);
+    }
+    await shareWithGroup(dr.scratchDir, DOCRUNNER_GID, 0o2770, logger);
     docs = createDocRunnerClient({
       url: dr.url,
       token: () => token,
