@@ -102,6 +102,38 @@ function plan(
         : "보내지 않았습니다.",
     };
   }
+  // 7단계: 에이전트 터미널 도구, 스킬 스크립트, stdio MCP (terminal 컨테이너)
+  if (/스킬 스크립트/.test(user) && has("run_skill_script")) {
+    if (!called.includes("run_skill_script"))
+      return {
+        tool: {
+          name: "run_skill_script",
+          args: { skill: "hello-script", script: "scripts/hello.py", args: ["데스크"] },
+        },
+      };
+    return { text: `스크립트 결과: ${toolResults.join(" ").slice(0, 300)}` };
+  }
+  if (/터미널/.test(user) && has("terminal_run")) {
+    if (!called.includes("terminal_run"))
+      return {
+        tool: {
+          name: "terminal_run",
+          args: { command: 'uname -s && whoami && echo "home=$HOME"' },
+        },
+      };
+    return { text: `터미널 결과: ${toolResults.join(" ").slice(0, 300)}` };
+  }
+  if (/stdio/.test(user)) {
+    const t = toolNames.find((n) => n.startsWith("mcp__local__greet"));
+    if (t !== undefined && !called.includes(t))
+      return { tool: { name: t, args: { name: "데스크" } } };
+    return {
+      text:
+        toolResults.length > 0
+          ? `stdio 결과: ${toolResults.join(" ").slice(0, 300)}`
+          : "stdio MCP 도구가 없습니다.",
+    };
+  }
   if (/MCP/.test(user)) {
     const mcpTool = toolNames.find((n) => n.startsWith("mcp__mock__echo"));
     if (mcpTool !== undefined && !called.includes(mcpTool))
