@@ -1,0 +1,99 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { z } from "zod";
+
+// T7.6, T7.8 🔒: compose 구성 확인. 터미널은 호스트 셸/Docker에 닿지 않고, Docker 소켓은 읽기 전용 프록시만 본다.
+
+const service = z
+  .object({
+    privileged: z.boolean().optional(),
+    network_mode: z.string().optional(),
+    pid: z.string().optional(),
+    ipc: z.string().optional(),
+    ports: z.array(z.unknown()).optional(),
+    volumes: z.array(z.string()).optional(),
+    cap_add: z.array(z.string()).optional(),
+    cap_drop: z.array(z.string()).optional(),
+    devices: z.array(z.unknown()).optional(),
+    read_only: z.boolean().optional(),
+    security_opt: z.array(z.string()).optional(),
+    networks: z.array(z.string()).optional(),
+    environment: z.record(z.string(), z.string()).optional(),
+    user: z.string().optional(),
+  })
+  .loose();
+
+const compose = z
+  .object({
+    services: z.record(z.string(), service),
+    networks: z.record(
+      z.string(),
+      z.object({ internal: z.boolean().optional() }).loose().nullable(),
+    ),
+  })
+  .parse(
+    parse(
+      readFileSync(fileURLToPath(new URL("../../../infra/compose.yaml", import.meta.url)), "utf8"),
+    ),
+  );
+
+const svc = (name: string) => {
+  const s = compose.services[name];
+  if (s === undefined) throw new Error(`${name} 없음`);
+  return s;
+};
+
+describe("compose: terminal (T7.6) 🔒", () => {
+  const t = svc("terminal");
+  it("호스트 셸/Docker에 닿을 길이 없다", () => {
+    expect(t.privileged).not.toBe(true);
+    expect(t.network_mode).toBeUndefined();
+    expect(t.pid).toBeUndefined();
+    expect(t.ipc).toBeUndefined();
+    expect(t.devices).toBeUndefined();
+    expect(t.cap_add).toBeUndefined();
+    expect(t.cap_drop).toEqual(["ALL"]);
+    expect(t.security_opt).toContain("no-new-privileges:true");
+    expect(t.user).toBeUndefined();
+    expect(t.read_only).toBe(true);
+    // 포트 비공개, 호스트 경로(바인드 마운트)와 Docker 소켓 없음
+    expect(t.ports).toBeUndefined();
+    for (const v of t.volumes ?? []) {
+      expect(v).not.toMatch(/docker\.sock/);
+      expect(v.startsWith("/") || v.startsWith(".") || v.startsWith("$")).toBe(false);
+    }
+  });
+  it("internal 서비스(postgres 등)와 같은 네트워크에 있지 않다", () => {
+    expect(t.networks).toEqual(["terminal", "terminal-egress"]);
+    expect(compose.networks["terminal"]?.internal).toBe(true);
+    expect(svc("postgres").networks).not.toContain("terminal");
+  });
+});
+
+describe("compose: docker-proxy (T7.8) 🔒", () => {
+  const p = svc("docker-proxy");
+  it("소켓은 읽기 전용, POST 금지, 위험 섹션 닫힘", () => {
+    expect(p.volumes?.some((v) => v.endsWith(":/var/run/docker.sock:ro"))).toBe(true);
+    expect(p.environment?.["POST"]).toBe("0");
+    for (const k of ["EXEC", "AUTH", "SECRETS", "BUILD", "IMAGES", "VOLUMES", "NETWORKS"])
+      expect(p.environment?.[k]).toBe("0");
+    expect(p.ports).toBeUndefined();
+    expect(p.networks).toEqual(["monitor"]);
+    expect(compose.networks["monitor"]?.internal).toBe(true);
+  });
+  it("Docker 소켓을 마운트하는 서비스는 docker-proxy뿐이다", () => {
+    const withSock = Object.entries(compose.services)
+      .filter(([, s]) => (s.volumes ?? []).some((v) => v.includes("docker.sock")))
+      .map(([n]) => n);
+    expect(withSock).toEqual(["docker-proxy"]);
+  });
+  it("monitor 네트워크에는 gateway와 docker-proxy만 있다", () => {
+    const on = Object.entries(compose.services)
+      .filter(([, s]) => (s.networks ?? []).includes("monitor"))
+      .map(([n]) => n)
+      .toSorted();
+    expect(on).toEqual(["docker-proxy", "gateway"]);
+  });
+});

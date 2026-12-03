@@ -70,6 +70,17 @@ import { fromModuleTool, type AgentToolEntry } from "../agent/tools.ts";
 import { createDocRunnerClient } from "../docs/client.ts";
 import { createLlmService, type LlmService } from "../llm/service.ts";
 import { ensureInternalToken } from "./internal-token.ts";
+import type { HealthStatus } from "@desk/module-sdk";
+import { terminalTools } from "../agent/terminal-tools.ts";
+import { createDockerClient, type DockerClient } from "../monitor/docker.ts";
+import { createMonitorService, type MonitorService } from "../monitor/service.ts";
+import { createTerminalClient, type TerminalClient } from "../terminal/client.ts";
+import { createWsMcpTransport } from "../terminal/mcp-transport.ts";
+import {
+  createTerminalService,
+  TERMINAL_MODULE_ID,
+  type TerminalService,
+} from "../terminal/service.ts";
 
 /** docrunner 컨테이너 사용자/그룹 (ADR 037). gateway는 compose group_add로 이 그룹에 들어 있다 */
 const DOCRUNNER_GID = 10001;
@@ -137,6 +148,10 @@ export interface CoreConfig {
   docrunner?: { url: string | null; tokenFile: string | null; scratchDir: string };
   /** E2E 전용: 허용할 내부 호스트명 (목 LLM/MCP 서버) */
   allowInternalHosts?: string[];
+  /** 터미널 서비스 (7단계, ADR 038). url이 없으면 터미널/에이전트 터미널 도구/stdio MCP가 꺼진다 */
+  terminal?: { url: string | null; tokenFile: string | null };
+  /** monitor (7단계, ADR 039) */
+  monitor?: { dockerProxyUrl: string | null; project: string };
 }
 
 export interface Core {
@@ -169,6 +184,13 @@ export interface Core {
   llmProxyToken: string | null;
   /** 문서 실행기 (compose에 docrunner가 없으면 null) */
   docs: ModuleDocRunner | null;
+  /** 터미널 세션 (7단계) */
+  terminal: TerminalService;
+  /** terminal 서비스와 공유하는 내부 토큰 (내부 콜백 확인용, 없으면 null) */
+  terminalToken: string | null;
+  monitor: MonitorService;
+  /** 모듈 + 코어 서비스 상태 (`/api/modules/health`, monitor) */
+  moduleHealth: () => Promise<Record<string, HealthStatus>>;
   /** 현재 적용 중인 IP allowlist */
   allowlist: () => IpAllowlist;
   /** 실효 공개 주소 (owner 설정 → 환경변수) */
@@ -191,6 +213,10 @@ export interface CreateCoreOptions {
   searchEngine?: SearchEngine;
   /** 테스트: Hindsight 클라이언트 fetch */
   memoryFetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  /** 테스트: terminal 서비스 클라이언트 (config.terminal보다 우선) */
+  terminalClient?: TerminalClient;
+  /** 테스트: Docker API 클라이언트 */
+  dockerClient?: DockerClient;
 }
 
 export async function createCore(opts: CreateCoreOptions): Promise<Core> {
@@ -312,6 +338,20 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     });
   }
 
+  // 터미널 (ADR 038): 내부 토큰은 gateway가 만들어 terminal과 공유하는 파일로 넘긴다 (같은 UID 1000, 0600)
+  let terminalClient: TerminalClient | null = opts.terminalClient ?? null;
+  let terminalToken: string | null = null;
+  const tc = config.terminal;
+  if (terminalClient === null && tc !== undefined && tc.url !== null) {
+    terminalToken = (await ensureInternalToken(secrets, "terminal.token", tc.tokenFile)).token;
+    const tok = terminalToken;
+    terminalClient = createTerminalClient({
+      url: tc.url,
+      token: () => tok,
+      ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+    });
+  }
+
   // 장기 메모리 토큰 (ADR 036): LLM 프록시 토큰과 Hindsight API 키
   let llmProxyToken: string | null = null;
   let hindsight: HindsightClient | null = null;
@@ -367,6 +407,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   registry = modules;
   await llm.seedPrices().catch((err: unknown) => logger.warn({ err }, "price seed failed"));
 
+  const sessions = createSessionService(db, keys.sessionKey);
+
   // 6단계: 에이전트 (ADR 035)
   const mcp = createMcpManager({
     db,
@@ -376,6 +418,20 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     logger: logger.child({ svc: "mcp" }),
     allowInternalHosts: config.allowInternalHosts ?? [],
     ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+    stdioTransport:
+      terminalClient === null
+        ? null
+        : (id) => {
+            const client = terminalClient;
+            return createWsMcpTransport(() => client.openMcp(id));
+          },
+  });
+  const terminal = createTerminalService({
+    client: terminalClient,
+    settings: () => settings.getValues(TERMINAL_MODULE_ID),
+    audit,
+    logger: logger.child({ svc: "terminal" }),
+    sessionAlive: async (id) => (await sessions.list()).some((s) => s.id === id),
   });
   const memory = createMemoryService({
     db,
@@ -429,6 +485,13 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
       entries.push(searchTool(search));
       entries.push(...skillTools(skills, ctx));
       entries.push(...memory.tools(ctx.runId, ctx.settings));
+      if (terminalClient !== null) {
+        const ts = await terminal.settings().catch(() => null);
+        if (ts !== null)
+          entries.push(
+            ...terminalTools({ client: terminalClient, settings: ts, catalog: skills, ctx }),
+          );
+      }
       const remote = await mcp.tools().catch(() => ({ entries: [], errors: [] }));
       for (const e of remote.entries) if (!entries.some((x) => x.name === e.name)) entries.push(e);
       return entries;
@@ -461,6 +524,60 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     return next.allows(req.ip) ? null : "현재 접속 IP가 목록에 없어 저장하면 접속이 막힙니다";
   });
 
+  // 모듈 + 코어 서비스 상태 (monitor, T7.12). 검색/메모리/MCP/docrunner/terminal도 함께 (T5.11, T6.44, T6.55, T6.59)
+  const moduleHealth = async (): Promise<Record<string, HealthStatus>> => {
+    const [mods, memH, mcpH, docsOk, termOk] = await Promise.all([
+      modules.health(),
+      memory.health(),
+      mcp.health(),
+      docs === null ? Promise.resolve(null) : docs.health(),
+      terminalClient === null ? Promise.resolve(null) : terminalClient.health(),
+    ]);
+    return {
+      ...mods,
+      ...(search.configured ? { search: await search.health() } : {}),
+      ...(memH === null ? {} : { memory: memH }),
+      ...(mcpH === null ? {} : { mcp: mcpH }),
+      ...(docsOk === null
+        ? {}
+        : {
+            docrunner: docsOk
+              ? { status: "ok" as const }
+              : { status: "down" as const, message: "docrunner가 응답하지 않습니다" },
+          }),
+      ...(termOk === null
+        ? {}
+        : {
+            terminal: termOk
+              ? { status: "ok" as const }
+              : { status: "down" as const, message: "terminal 서비스가 응답하지 않습니다" },
+          }),
+    };
+  };
+
+  const mon = config.monitor;
+  const dockerClient: DockerClient | null =
+    opts.dockerClient ??
+    (mon?.dockerProxyUrl == null
+      ? null
+      : createDockerClient({
+          url: mon.dockerProxyUrl,
+          ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+        }));
+  const monitor = createMonitorService({
+    docker: dockerClient,
+    project: mon?.project ?? "desk-station",
+    logger: logger.child({ svc: "monitor" }),
+    diskPaths: [
+      { label: "파일", path: path.join(config.dataDir, "files") },
+      { label: "메일", path: path.join(config.dataDir, "mail") },
+      { label: "설정", path: config.configDir },
+      { label: "캐시", path: config.cacheDir },
+    ],
+    usage: async () => llm.usageSummary("month", (await owner.get())?.timezone ?? "UTC"),
+    moduleHealth,
+  });
+
   const core: Core = {
     config,
     db,
@@ -470,7 +587,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     audit,
     owner,
     settings,
-    sessions: createSessionService(db, keys.sessionKey),
+    sessions,
     notifications,
     bus,
     modules,
@@ -492,6 +609,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     skills,
     llmProxyToken,
     docs,
+    terminal,
+    terminalToken,
+    monitor,
+    moduleHealth,
     allowlist: () => allowlist,
     publicOrigin,
   };

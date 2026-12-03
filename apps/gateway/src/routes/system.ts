@@ -31,24 +31,8 @@ export function moduleRoutes(core: Core) {
     new Hono<AppEnv>()
       .get("/", (c) => c.json({ items: core.modules.serialized() }))
       // 모듈별 상태 (monitor용). 검색 엔진도 여기에 나온다 (T5.11)
-      .get("/health", async (c) => {
-        // 6단계: 메모리(Hindsight), MCP 서버, 문서 실행기 상태도 monitor가 같이 본다 (T6.44, T6.55, T6.59)
-        const memory = await core.memory.health();
-        const mcp = await core.mcp.health();
-        const docs =
-          core.docs === null
-            ? null
-            : (await core.docs.health())
-              ? { status: "ok" as const }
-              : { status: "down" as const, message: "docrunner가 응답하지 않습니다" };
-        return c.json({
-          ...(await core.modules.health()),
-          ...(core.search.configured ? { search: await core.search.health() } : {}),
-          ...(memory === null ? {} : { memory }),
-          ...(mcp === null ? {} : { mcp }),
-          ...(docs === null ? {} : { docrunner: docs }),
-        });
-      })
+      // 메모리(Hindsight), MCP 서버, 문서 실행기, terminal 상태도 함께 (T6.44, T6.55, T6.59, T7.12)
+      .get("/health", async (c) => c.json(await core.moduleHealth()))
       .all(
         "/:moduleId/*",
         validate("param", z.object({ moduleId: z.string().regex(MODULE_ID_PATTERN) })),
