@@ -1,4 +1,6 @@
 import { serverModule as accounts } from "@desk/module-accounts/server";
+import { serverModule as calendar } from "@desk/module-calendar/server";
+import { serverModule as contacts } from "@desk/module-contacts/server";
 import type { ServerModule } from "@desk/module-sdk/server";
 import { serverModule as demoClock } from "@desk/module-demo-clock/server";
 import { serverModule as demoNotepad } from "@desk/module-demo-notepad/server";
@@ -12,6 +14,8 @@ export const installedModules: ServerModule[] = [
   files,
   notes,
   accounts,
+  calendar,
+  contacts,
   demoClock,
   demoNotepad,
 ];

@@ -9,10 +9,12 @@ import {
   PaletteIcon,
   ScrollTextIcon,
   ShieldIcon,
+  SmartphoneIcon,
 } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import "./rjsf.css";
 import { AuditSection } from "./sections/Audit.tsx";
+import { DavSection } from "./sections/Dav.tsx";
 import { GeneralSection } from "./sections/General.tsx";
 import { ModulesSection } from "./sections/Modules.tsx";
 import { NetworkDriveSection } from "./sections/NetworkDrive.tsx";
@@ -38,6 +40,7 @@ const TABS: Array<{
     icon: NetworkIcon,
     Section: NetworkDriveSection,
   },
+  { id: "dav", label: "캘린더·연락처 동기화", icon: SmartphoneIcon, Section: DavSection },
   { id: "notifications", label: "알림", icon: BellIcon, Section: NotificationsSection },
   { id: "audit", label: "감사 로그", icon: ScrollTextIcon, Section: AuditSection },
 ];

@@ -11,6 +11,7 @@ import {
 import { z } from "zod";
 import { meQuery, statusQuery } from "./api/queries.ts";
 import { LoginPage } from "./auth/LoginPage.tsx";
+import { OAuthCallback } from "./auth/OAuthCallback.tsx";
 import { SetupWizard } from "./setup/SetupWizard.tsx";
 import { Desktop } from "./shell/Desktop.tsx";
 
@@ -46,6 +47,13 @@ const loginRoute = createRoute({
     const search = useSearch({ from: "/login" });
     return <LoginPage redirect={search.redirect} />;
   },
+});
+
+/** OAuth 리디렉션 도착 (T3.3). 셸 밖에서 열리고, 세션은 API 요청에서 확인한다 */
+const oauthCallbackRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/oauth/callback",
+  component: OAuthCallback,
 });
 
 /** 바탕화면 레이아웃: 하위 경로(/, /app/$appId)가 바뀌어도 셸은 다시 마운트되지 않는다 */
@@ -85,6 +93,7 @@ const appRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   setupRoute,
   loginRoute,
+  oauthCallbackRoute,
   shellRoute.addChildren([desktopRoute, appRoute]),
 ]);
 

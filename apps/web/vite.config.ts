@@ -20,6 +20,7 @@ export default defineConfig({
     proxy: {
       // SSE(/api/notifications/stream)도 같은 프록시를 쓴다
       "/api": { target: gatewayUrl, changeOrigin: false },
+      "/dav": { target: gatewayUrl, changeOrigin: false },
     },
   },
   build: {

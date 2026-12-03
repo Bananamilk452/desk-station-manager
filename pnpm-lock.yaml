@@ -218,6 +218,12 @@ importers:
       '@desk/module-accounts':
         specifier: workspace:*
         version: link:../../modules/accounts
+      '@desk/module-calendar':
+        specifier: workspace:*
+        version: link:../../modules/calendar
+      '@desk/module-contacts':
+        specifier: workspace:*
+        version: link:../../modules/contacts
       '@desk/module-demo-clock':
         specifier: workspace:*
         version: link:../../modules/demo-clock
@@ -282,6 +288,15 @@ importers:
       '@desk/markdown':
         specifier: workspace:*
         version: link:../../packages/markdown
+      '@desk/module-accounts':
+        specifier: workspace:*
+        version: link:../../modules/accounts
+      '@desk/module-calendar':
+        specifier: workspace:*
+        version: link:../../modules/calendar
+      '@desk/module-contacts':
+        specifier: workspace:*
+        version: link:../../modules/contacts
       '@desk/module-demo-clock':
         specifier: workspace:*
         version: link:../../modules/demo-clock
@@ -450,6 +465,58 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+
+  modules/contacts:
+    dependencies:
+      '@desk/dav':
+        specifier: workspace:*
+        version: link:../../packages/dav
+      '@desk/module-files':
+        specifier: workspace:*
+        version: link:../files
+      '@desk/module-sdk':
+        specifier: workspace:*
+        version: link:../../packages/module-sdk
+      '@desk/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@desk/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      '@tanstack/react-query':
+        specifier: 5.108.4
+        version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+      hono:
+        specifier: 4.13.23
+        version: 4.13.23
+      ical.js:
+        specifier: 2.2.1
+        version: 2.2.1
+      libphonenumber-js:
+        specifier: 1.13.17
+        version: 1.13.17
+      lucide-react:
+        specifier: 1.86.0
+        version: 1.86.0(@types/react@19.3.3)(react@19.3.1)
+      papaparse:
+        specifier: 5.7.1
+        version: 5.7.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      '@types/papaparse':
+        specifier: 5.5.2
+        version: 5.5.2
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
 
   modules/demo-clock:
     dependencies:
@@ -3367,6 +3434,9 @@ packages:
   '@types/node@26.6.11':
     resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
 
+  '@types/papaparse@5.5.2':
+    resolution: {integrity: sha512-gFnFp/JMzLHCwRf7tQHrNnfhN4eYBVYYI897CGX4MY1tzY9l2aLkVyx2IlKZ/SAqDbB3I1AOZW5gTMGGsqWliA==}
+
   '@types/pg@8.23.1':
     resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
 
@@ -4365,6 +4435,9 @@ packages:
     resolution: {integrity: sha512-b94GiNHQNy6JNTrt5w6zNyffMrNkXZb3KTkCZJb2V1xaEGCk093vkZ2jk3tpaeP33/OiXC+WvK9AxUebnf5nbw==}
     engines: {node: '>= 0.6.3'}
 
+  libphonenumber-js@1.13.17:
+    resolution: {integrity: sha512-V92dxRHhYTsHF5B6IjR8rtKW6qL7xKuERPFFqZt7XQl8A+NikbwEzjhxGpM+R6JnWjaL7/wokWSdTG/eyYAscQ==}
+
   libsodium-wrappers@0.8.4:
     resolution: {integrity: sha512-mu8aAWucZjTB5O/BtGXtW4e1agy7uHxNYG7zPthmmD1jU43LCDmSWZLN4JhflbdPXj3yDO4lxM1O9hLDgIOXDw==}
 
@@ -4775,6 +4848,9 @@ packages:
   p-try@2.2.0:
     resolution: {integrity: sha512-R4nPAVTAU0B9D35/Gk3uJf/7XYbQcyohSKdvAxIRSNghFl4e71hVoGnBNQz9cWaXxO2I10KTC+3jMdvvoKw6dQ==}
     engines: {node: '>=6'}
+
+  papaparse@5.7.1:
+    resolution: {integrity: sha512-qOR+UDWv6D3hMxnWWOk0ZpBdCkd+kw5Yh7aXOaNSQU8A+73EA2bhW7EiUix/hY0yulUi5FRvt7PpYSI2VDvY0g==}
 
   parse-ms@4.0.0:
     resolution: {integrity: sha512-TXfryirbmq34y8QBwgqCVLi+8oA3oWx2eAnSn62ITyEhEYaWRlVZ2DvMM9eZbMs/RfxPu/PK/aBLyGj4IrqMHw==}
@@ -8031,6 +8107,10 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
+  '@types/papaparse@5.5.2':
+    dependencies:
+      '@types/node': 26.6.11
+
   '@types/pg@8.23.1':
     dependencies:
       '@types/node': 26.6.11
@@ -8814,6 +8894,8 @@ snapshots:
     dependencies:
       readable-stream: 2.3.8
 
+  libphonenumber-js@1.13.17: {}
+
   libsodium-wrappers@0.8.4:
     dependencies:
       libsodium: 0.8.4
@@ -9396,6 +9478,8 @@ snapshots:
       p-limit: 2.3.0
 
   p-try@2.2.0: {}
+
+  papaparse@5.7.1: {}
 
   parse-ms@4.0.0: {}
 

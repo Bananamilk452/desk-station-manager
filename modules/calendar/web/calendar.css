@@ -1,0 +1,46 @@
+/* FullCalendar Pulse 테마를 셸의 shadcn 토큰(사쿠라 테마)에 맞춘다. 토큰이 다크 모드에서 바뀌므로 따로 정의할 필요가 없다. */
+.desk-calendar {
+  --fc-pulse-primary: var(--primary);
+  --fc-pulse-primary-over: color-mix(in oklab, var(--primary) 88%, white);
+  --fc-pulse-primary-down: color-mix(in oklab, var(--primary) 78%, white);
+  --fc-pulse-primary-foreground: var(--primary-foreground);
+
+  --fc-pulse-secondary: var(--background);
+  --fc-pulse-secondary-over: var(--muted);
+  --fc-pulse-secondary-down: var(--accent);
+  --fc-pulse-secondary-foreground: var(--foreground);
+  --fc-pulse-secondary-icon: var(--muted-foreground);
+  --fc-pulse-secondary-icon-over: var(--foreground);
+
+  --fc-pulse-tertiary: var(--primary);
+  --fc-pulse-tertiary-over: var(--primary);
+  --fc-pulse-tertiary-down: var(--primary);
+  --fc-pulse-tertiary-foreground: var(--primary-foreground);
+
+  --fc-pulse-event: var(--primary);
+  --fc-pulse-event-contrast: #fff;
+  --fc-pulse-background-event: color-mix(in oklab, var(--primary) 30%, transparent);
+  --fc-pulse-highlight: color-mix(in oklab, var(--primary) 14%, transparent);
+  --fc-pulse-now: var(--destructive);
+
+  --fc-pulse-unselected: var(--muted);
+  --fc-pulse-unselected-foreground: var(--foreground);
+  --fc-pulse-selected: var(--background);
+  --fc-pulse-selected-foreground: var(--foreground);
+
+  --fc-pulse-background: var(--background);
+  --fc-pulse-faint: color-mix(in oklab, var(--foreground) 3%, transparent);
+  --fc-pulse-muted: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --fc-pulse-strong: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --fc-pulse-stronger: color-mix(in oklab, var(--foreground) 16%, transparent);
+  --fc-pulse-strongest: color-mix(in oklab, var(--foreground) 20%, transparent);
+
+  --fc-pulse-foreground: var(--foreground);
+  --fc-pulse-faint-foreground: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+  --fc-pulse-muted-foreground: var(--muted-foreground);
+
+  --fc-pulse-border: var(--border);
+  --fc-pulse-strong-border: color-mix(in oklab, var(--border) 80%, var(--foreground));
+
+  font-family: var(--font-sans);
+}

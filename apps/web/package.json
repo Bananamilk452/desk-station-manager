@@ -11,6 +11,9 @@
   },
   "dependencies": {
     "@desk/markdown": "workspace:*",
+    "@desk/module-accounts": "workspace:*",
+    "@desk/module-calendar": "workspace:*",
+    "@desk/module-contacts": "workspace:*",
     "@desk/module-demo-clock": "workspace:*",
     "@desk/module-demo-notepad": "workspace:*",
     "@desk/module-files": "workspace:*",
