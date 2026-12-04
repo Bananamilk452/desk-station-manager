@@ -117,7 +117,13 @@ export function skillTools(
       moduleId: null,
       execute: async (raw) => {
         const s = await find(loadInput.parse(raw).name);
-        return { name: s.name, body: s.body, files: s.files };
+        return {
+          name: s.name,
+          body: s.body,
+          files: s.files,
+          // 실행은 run_skill_script(승인 + 본인 확인)로만 (T7.14)
+          ...(s.scripts.length === 0 ? {} : { scripts: s.scripts }),
+        };
       },
     },
     {

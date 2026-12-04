@@ -1,0 +1,8 @@
+# 선택: 터미널에서 파일 볼륨을 쓰려면 함께 쓴다 (T7.2, ADR 038). 기본은 마운트하지 않는다.
+#   docker compose -f compose.yaml -f compose.terminal-files.yaml up -d
+# 웹 파일 관리자/SMB와 같은 파일이 /home/desk/files에 보인다 (gateway/samba와 같은 UID 1000).
+# 터미널에서 지우거나 고친 파일은 휴지통을 거치지 않는다. 읽기만 하려면 끝에 :ro를 붙인다.
+services:
+  terminal:
+    volumes:
+      - files-data:/home/desk/files

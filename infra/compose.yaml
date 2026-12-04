@@ -44,6 +44,14 @@ services:
       DOCRUNNER_URL: http://docrunner:8080
       DOCRUNNER_TOKEN_FILE: /run/desk-docs/token
       DOCRUNNER_SCRATCH_DIR: /scratch
+      # 7단계: 터미널 (ADR 038). 토큰은 gateway가 만들어 terminal-token 볼륨에 쓴다 (같은 UID 1000, 0600).
+      # :8091은 terminal이 stdio MCP 실행 정보를 묻는 내부 콜백이다 (terminal 네트워크에서만 닿는다)
+      TERMINAL_URL: http://terminal:7681
+      TERMINAL_TOKEN_FILE: /run/desk-terminal/token
+      TERMINAL_ALLOWED_HOST: terminal
+      # 7단계: monitor (ADR 039). 읽기 전용 docker-socket-proxy
+      DOCKER_PROXY_URL: http://docker-proxy:2375
+      MONITOR_COMPOSE_PROJECT: desk-station
     volumes:
       # config 볼륨에 마스터 키(master.key, 0600)가 생긴다. 반드시 백업한다 (SPEC 5.3).
       - config:/config
@@ -60,6 +68,8 @@ services:
       - memory-keys:/run/desk-memory
       - docrunner-token:/run/desk-docs
       - docrunner-scratch:/scratch
+      # 7단계: terminal 내부 토큰
+      - terminal-token:/run/desk-terminal
       # gateway 자체 TLS를 쓸 때: 인증서 디렉터리를 마운트하고 TLS_CERT/TLS_KEY에 컨테이너 경로를 적는다.
       # - ./certs:/certs:ro
     networks:
@@ -68,6 +78,9 @@ services:
       # memory: gateway + hindsight만 (내부 LLM 프록시 :8090도 여기서만 닿는다), docs: gateway + docrunner만
       - memory
       - docs
+      # 7단계: terminal: gateway + terminal만, monitor: gateway + docker-proxy만
+      - terminal
+      - monitor
     # docrunner(uid 10001)와 scratch/토큰 볼륨을 그룹 권한으로 나눠 쓴다 (ADR 037)
     group_add:
       - "10001"
@@ -121,6 +134,72 @@ services:
       retries: 3
       # gateway가 토큰을 쓸 때까지 최대 120초 기다린다
       start_period: 150s
+
+  # 터미널 (T7.1~T7.6, T7.13, ADR 038): 사용자의 작업 환경 + node-pty WS 서버 + MCP stdio 브리지.
+  # 포트를 공개하지 않는다 (gateway가 재인증 후 WS를 프록시). 호스트 셸에는 닿지 않는다: Docker 소켓/호스트 경로를
+  # 마운트하지 않고, privileged/host 네트워크/pid를 쓰지 않으며, root 권한(sudo)도 없다 (T7.6, compose.test.ts가 확인).
+  # 홈(/home/desk)은 terminal-home 볼륨에 영속화된다. 파일 볼륨은 선택: compose.terminal-files.yaml을 함께 쓴다.
+  terminal:
+    image: ${TERMINAL_IMAGE:-desk-station-terminal:local}
+    build:
+      context: ..
+      dockerfile: services/terminal/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=1g
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${TERMINAL_MEM_LIMIT:-2g}
+    cpus: ${TERMINAL_CPUS:-2}
+    pids_limit: 512
+    environment:
+      TERMINAL_TOKEN_FILE: /run/desk-terminal/token
+      GATEWAY_INTERNAL_URL: http://gateway:8091
+      MAX_PTY: "8"
+      MAX_MCP: "8"
+      MCP_MAX_RSS_MB: "1024"
+      MCP_IDLE_MIN: "10"
+      TZ: ${TZ:-UTC}
+    volumes:
+      - terminal-home:/home/desk
+      - terminal-token:/run/desk-terminal:ro
+    networks:
+      # gateway와만 닿는 내부 네트워크 + 패키지 설치용 외부 통신 (postgres 등 internal 서비스에는 닿지 않는다)
+      - terminal
+      - terminal-egress
+
+  # 읽기 전용 Docker API 프록시 (T7.8, ADR 039). GET만 허용(POST=0)하고 컨테이너/정보/시스템(df) 섹션만 연다.
+  # gateway만 붙는 monitor 네트워크에 둔다. 포트 비공개.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:3.4@sha256:027f9fa5ee70be5836eeaa10ce889d7a83f34a8db16a7f412818b92997e0beab
+    restart: unless-stopped
+    environment:
+      POST: "0"
+      CONTAINERS: "1"
+      INFO: "1"
+      SYSTEM: "1"
+      VERSION: "1"
+      PING: "1"
+      EVENTS: "0"
+      IMAGES: "0"
+      NETWORKS: "0"
+      VOLUMES: "0"
+      EXEC: "0"
+      AUTH: "0"
+      SECRETS: "0"
+      BUILD: "0"
+      LOG_LEVEL: warning
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    networks:
+      - monitor
 
   # CalDAV/CardDAV (T3.10, ADR 020). 내부 전용: 포트를 공개하지 않고 gateway가 /dav로 프록시한다.
   radicale:
@@ -332,6 +411,14 @@ networks:
   # 6단계: gateway + docrunner만, 외부 통신 없음 (ADR 033)
   docs:
     internal: true
+  # 7단계: gateway + terminal만 (WS 프록시, 내부 콜백 :8091)
+  terminal:
+    internal: true
+  # 7단계: terminal의 외부 통신 (npm/git/pip). gateway는 붙지 않는다
+  terminal-egress: {}
+  # 7단계: gateway + docker-proxy만
+  monitor:
+    internal: true
 
 volumes:
   pg-data:
@@ -353,6 +440,9 @@ volumes:
   # 6단계: docrunner 토큰 파일과 결과 파일 (임시)
   docrunner-token:
   docrunner-scratch:
+  # 7단계: 터미널 홈 (사용자 작업 환경, 백업 대상), terminal 토큰 파일
+  terminal-home:
+  terminal-token:
   cache:
   caddy-data:
   caddy-config:

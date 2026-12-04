@@ -52,6 +52,16 @@ docker compose logs gateway | grep "설정 토큰"   # 설치 마법사 토큰
   처음 한 번 `hindsight-models`가 인터넷에서 다국어 임베딩/리랭커 모델(약 250MB)을 받는다. Hindsight 본체는 인터넷이 없는 `memory` 네트워크에서 돈다.
   메모리의 LLM 호출은 gateway 내부 프록시를 거쳐 "메모리" 용도 모델로 실행되고 비용에 잡힌다.
 
+## 터미널, 모니터 (7단계)
+
+- 터미널(`terminal` 서비스, ADR 038): 사용자의 작업 환경 컨테이너다. git, node, python 등이 있고 홈(`/home/desk`, `terminal-home` 볼륨)에 `npm -g`/`pip --user`로 도구(OpenCode 등)를 설치하면 남는다.
+  root 권한이 없고 루트 파일시스템은 읽기 전용이다. 열 때마다 본인 확인을 하고, 유휴 시간(기본 30분)이 지나면 닫힌다(설정 → 앱 설정 → 터미널).
+  - 파일 볼륨을 터미널에서 쓰려면 `docker compose -f compose.yaml -f compose.terminal-files.yaml up -d` (`/home/desk/files`). 터미널에서 지운 파일은 휴지통을 거치지 않는다.
+  - 호스트 셸이나 Docker에는 닿지 않는다(Docker 소켓·호스트 경로 미마운트).
+  - 에이전트의 `terminal_run`, 스킬 `scripts/` 실행, stdio MCP 서버도 이 컨테이너에서 돈다(모두 승인 + 본인 확인).
+- 모니터(`docker-proxy` 서비스, ADR 039): Docker 소켓은 읽기 전용 docker-socket-proxy(GET만)에만 마운트한다. rootless Docker면 `.env`의 `DOCKER_SOCKET`을 바꾼다.
+  컨테이너 로그를 보려면 본인 확인이 필요하고, 등록된 시크릿 값은 가려진다.
+
 ## 백업
 
-`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본), `mail-data`(메일 원문 복제본, 메타는 `pg-data`)를 백업한다. 메모리를 켰다면 `hindsight-pg`(에이전트 기억, 원본 데이터)도 백업한다(`docker compose exec hindsight-postgres pg_dump -U hindsight -Fc hindsight`). `cache`, `samba-auth`, `hindsight-models`, `docrunner-scratch`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).
+`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본), `mail-data`(메일 원문 복제본, 메타는 `pg-data`), `terminal-home`(터미널 홈)을 백업한다. 메모리를 켰다면 `hindsight-pg`(에이전트 기억, 원본 데이터)도 백업한다(`docker compose exec hindsight-postgres pg_dump -U hindsight -Fc hindsight`). `cache`, `samba-auth`, `hindsight-models`, `docrunner-scratch`, `terminal-token`은 백업하지 않아도 된다(9단계에서 restic 서비스 추가).

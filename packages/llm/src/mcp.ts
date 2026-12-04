@@ -1,5 +1,14 @@
-import { createMCPClient, type MCPClient, type MCPTransport } from "@ai-sdk/mcp";
+import {
+  createMCPClient,
+  type JSONRPCMessage,
+  type MCPClient,
+  type MCPTransport,
+} from "@ai-sdk/mcp";
 import { z } from "zod";
+
+/** 사용자 정의 transport (stdio 브리지 등, ADR 038). `@ai-sdk/mcp`를 밖에서 import하지 않도록 다시 내보낸다 */
+export type McpTransport = MCPTransport;
+export type McpJsonRpcMessage = JSONRPCMessage;
 
 // MCP 클라이언트 래퍼 (ADR 031, T6.41). `@ai-sdk/mcp`는 이 패키지 안에서만 import한다.
 // 1차 범위는 도구만 (resources/prompts/sampling/elicitation 없음). 리디렉트는 항상 거부한다.

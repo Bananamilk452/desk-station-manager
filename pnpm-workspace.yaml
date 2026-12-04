@@ -6,6 +6,9 @@ packages:
 permissions:
   esbuild:
     build: true
+  # 7단계 terminal 서비스 (services/terminal). Linux 프리빌드가 없어 node-gyp로 빌드한다
+  node-pty:
+    build: true
   "@tanstack/react-router":
     skills: false
   ai:

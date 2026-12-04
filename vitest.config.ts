@@ -7,6 +7,7 @@ export default defineConfig({
       "packages/*",
       "apps/*",
       "modules/*",
+      "services/terminal",
       { test: { name: "repo", include: ["scripts/**/*.test.ts"] } },
     ],
     passWithNoTests: true,

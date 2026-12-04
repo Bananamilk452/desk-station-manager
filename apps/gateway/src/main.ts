@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { createDb, pingDb, runMigrations } from "@desk/db";
-import { createApp } from "./app.ts";
+import { createAppWithWs } from "./app.ts";
+import { createTerminalCallback } from "./terminal/callback.ts";
 import { protectSetupToken } from "./auth/setup-token.ts";
 import { loadMasterKey, MasterKeyError } from "./core/crypto/master-key.ts";
 import { createSecretBox } from "./core/crypto/secretbox.ts";
@@ -66,6 +67,11 @@ async function main(): Promise<void> {
         scratchDir: env.DOCRUNNER_SCRATCH_DIR,
       },
       allowInternalHosts: env.LLM_ALLOW_INTERNAL_HOSTS ?? [],
+      terminal: { url: env.TERMINAL_URL ?? null, tokenFile: env.TERMINAL_TOKEN_FILE ?? null },
+      monitor: {
+        dockerProxyUrl: env.DOCKER_PROXY_URL ?? null,
+        project: env.MONITOR_COMPOSE_PROJECT,
+      },
     },
     db: dbHandle.db,
     box: await createSecretBox(masterKey.key),
@@ -91,7 +97,7 @@ async function main(): Promise<void> {
     protectSetupToken(token);
   }
 
-  const app = createApp({
+  const { app, injectWebSocket } = createAppWithWs({
     version: VERSION,
     logger,
     core,
@@ -123,6 +129,29 @@ async function main(): Promise<void> {
       "gateway listening",
     );
   });
+  // 터미널 WS (T7.3): 업그레이드 요청도 같은 미들웨어(IP allowlist, 세션)를 거친다
+  injectWebSocket(server);
+
+  // T7.13: terminal → gateway 내부 콜백 (stdio MCP 실행 정보). terminal 네트워크에서만 닿게 한다
+  const terminalToken = core.terminalToken;
+  const callbackServer =
+    terminalToken === null
+      ? null
+      : serve(
+          {
+            fetch: createTerminalCallback({
+              token: () => terminalToken,
+              stdioSpec: (id) => core.mcp.stdioSpec(id),
+              logger: logger.child({ svc: "terminal-callback" }),
+              ...(env.TERMINAL_ALLOWED_HOST === undefined
+                ? {}
+                : { allowRemote: allowHost(env.TERMINAL_ALLOWED_HOST) }),
+            }).fetch,
+            hostname: env.HOST,
+            port: env.TERMINAL_CALLBACK_PORT,
+          },
+          (info) => logger.info({ port: info.port }, "terminal callback listening"),
+        );
 
   // T6.48: Hindsight 전용 내부 LLM 프록시. compose에서 이 포트는 공개하지 않고 memory 네트워크에서만 닿는다.
   const proxyToken = core.llmProxyToken;
@@ -149,6 +178,8 @@ async function main(): Promise<void> {
     logger.info({ signal }, "shutting down");
     server.close();
     proxyServer?.close();
+    callbackServer?.close();
+    core.terminal.closeAll();
     await core.mcp.closeAll().catch(() => undefined);
     core.search.stop();
     await core.modules.stop();

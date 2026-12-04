@@ -37,10 +37,10 @@
 | R11 ✅ | `chrono-node` 한국어 지원 범위와 자체 파서 보완 방안 (ADR 028: 2.10.3에 ko 없음 → 자체 한국어 파서 + chrono en) | 7.8 | 5단계 |
 | R12 ✅ | AI SDK 현재 provider 목록, 커뮤니티 provider 패키지명, usage/미들웨어 API (ADR 034: `ai` 7.0.188, 공식 21개 + openai-compatible + openrouter/ollama, V4 usage/미들웨어) | 7.9 | 6단계 |
 | R13 ✅ | LLM 모델 가격 데이터 출처와 라이선스 (ADR 034: models.dev MIT, 48개 모델 스냅샷) | 7.9 | 6단계 |
-| R14 🔍 | 호스트 지표 수집 방법 (`systeminformation` 등, 컨테이너 내부에서의 정확도) | 7.14 | 7단계 |
+| R14 ✅ | 호스트 지표 수집 방법 (`systeminformation` 등, 컨테이너 내부에서의 정확도) (ADR 039: /proc·statfs 직접 읽기, 호스트 커널 값·cgroup 미반영, 컨테이너별은 Docker stats) | 7.14 | 7단계 |
 | R15 🔍 | KDE Connect 헤드리스 구동, D-Bus 인터페이스 | 7.13 | 8단계 |
 | R16 ✅ | agentskills.io 사양, Hermes Agent 스킬 구조/라이선스/이식 후보 (ADR 030) | 7.10.2 | 6단계 |
-| R17 🔍 | (원격 6단계 완료: ADR 031/035, stdio는 7단계) `@ai-sdk/mcp` 클라이언트 API (ADR 031: 확인됨), stdio를 terminal 컨테이너로 잇는 사용자 정의 transport 동작 (7단계 구현 전 확인) | 7.10.3 | 6단계(원격), 7단계(stdio) |
+| R17 ✅ | (원격 6단계 완료: ADR 031/035, stdio 7단계 완료: ADR 038, WS 브리지 + 사용자 정의 transport 동작 확인) `@ai-sdk/mcp` 클라이언트 API (ADR 031: 확인됨), stdio를 terminal 컨테이너로 잇는 사용자 정의 transport 동작 (7단계 구현 전 확인) | 7.10.3 | 6단계(원격), 7단계(stdio) |
 | R18 ✅ | 문서 생성 한국어 글꼴: reportlab TTF(Pretendard) 등록, LibreOffice 렌더링 글꼴 (ADR 033: 방식 확정, 실제 렌더링은 구현 시 테스트). TS `docx`/`pdfmake` 안은 폐기 (ADR 037: reportlab Pretendard TTF, LibreOffice Noto CJK 렌더링/추출 확인. PDF 양식 필드 한글은 불가) | 7.10.4 | 6단계 |
 | R20 ✅ | Hermes `microsoft-office`/`pdf` 스크립트 구조, 의존성/라이선스 (ADR 033: 확인됨), 스크립트별 CLI/JSON 스펙 → zod 매핑 (구현 시) (ADR 037: Hermes 2ce45c3, 30개 도구 계약 `tools.json`) | 7.10.4 | 6단계 |
 | R19 ✅ | Hindsight: OSS API 인증, LLM 프록시에 필요한 OpenAI API 범위, RAM/이미지 크기, 오프라인 모델, pgvector 이미지/백업, 한국어 품질 (ADR 032) (ADR 036: API 키 인증, chat/completions json_object/json_schema만, 이미지 1.84GB/RAM 2.2GB, hs-embed-1 첫 기동 다운로드, pgvector 0.8.7-pg18) | 7.10.5 | 6단계 |
@@ -426,24 +426,24 @@
 **완료 기준**: 재인증 후 터미널을 열고, 컨테이너 상태를 확인한다.
 
 ### terminal (7.12)
-- [ ] T7.1 `services/terminal` 이미지: Node + `node-pty` WS 서버, git/node/일반 CLI 도구
-- [ ] T7.2 홈 디렉터리 볼륨 영속화 (`terminal-home`), 파일 볼륨 선택 마운트
-- [ ] T7.3 🔒 Gateway WS 프록시 (`@hono/node-ws`), 세션 시작 시 재인증, 내부 토큰으로 terminal 서비스 인증
-- [ ] T7.4 세션 기록(감사 로그), 유휴 타임아웃, 동시 세션 수 제한
-- [ ] T7.5 `xterm.js` 프론트 (리사이즈, 복사/붙여넣기)
-- [ ] T7.6 호스트 셸 직접 접근 기본 비활성 확인
-- [ ] T7.7 스포트라이트 `!` 실행 연결, 에이전트 터미널 도구(`destructive`)
+- [x] T7.1 `services/terminal` 이미지: Node + `node-pty` WS 서버, git/node/일반 CLI 도구
+- [x] T7.2 홈 디렉터리 볼륨 영속화 (`terminal-home`), 파일 볼륨 선택 마운트
+- [x] T7.3 🔒 Gateway WS 프록시 (`@hono/node-ws`), 세션 시작 시 재인증, 내부 토큰으로 terminal 서비스 인증
+- [x] T7.4 세션 기록(감사 로그), 유휴 타임아웃, 동시 세션 수 제한
+- [x] T7.5 `xterm.js` 프론트 (리사이즈, 복사/붙여넣기)
+- [x] T7.6 호스트 셸 직접 접근 기본 비활성 확인
+- [x] T7.7 스포트라이트 `!` 실행 연결, 에이전트 터미널 도구(`destructive`)
 
 ### monitor (7.14)
-- [ ] T7.8 compose `docker-proxy` (읽기 전용 docker-socket-proxy)
-- [ ] T7.9 `dockerode`로 컨테이너 상태, CPU/메모리, 로그 tail
-- [ ] T7.10 🔍 호스트 지표 (R14), 디스크 사용량
-- [ ] T7.11 LLM 비용 요약 위젯, 백업 상태 위젯
-- [ ] T7.12 매니페스트 `health()` 결과 표시
+- [x] T7.8 compose `docker-proxy` (읽기 전용 docker-socket-proxy)
+- [x] T7.9 `dockerode`로 컨테이너 상태, CPU/메모리, 로그 tail (dockerode 대신 fetch + zod Engine API 클라이언트, ADR 039)
+- [x] T7.10 🔍 호스트 지표 (R14), 디스크 사용량
+- [x] T7.11 LLM 비용 요약 위젯, 백업 상태 위젯 (백업 값은 9단계 T9.5에서 연결, 지금은 "미구성")
+- [x] T7.12 매니페스트 `health()` 결과 표시
 
 ### stdio MCP, 스킬 스크립트 (ADR 030, 031)
-- [ ] T7.13 🔒🔍 MCP stdio 브리지: terminal 컨테이너 내부 WS, 내부 토큰, 등록된 서버 ID의 명령만 실행, 환경변수 시크릿 실행 시 주입, 프로세스 수/메모리/유휴 제한. gateway 사용자 정의 `MCPTransport` (R17)
-- [ ] T7.14 🔒 스킬 `scripts/` 실행: 에이전트 터미널 도구(destructive, 승인 + 재인증) 경유만
+- [x] T7.13 🔒🔍 MCP stdio 브리지: terminal 컨테이너 내부 WS, 내부 토큰, 등록된 서버 ID의 명령만 실행, 환경변수 시크릿 실행 시 주입, 프로세스 수/메모리/유휴 제한. gateway 사용자 정의 `MCPTransport` (R17)
+- [x] T7.14 🔒 스킬 `scripts/` 실행: 에이전트 터미널 도구(destructive, 승인 + 재인증) 경유만
 
 ---
 

@@ -22,13 +22,23 @@ export const agentStatusSchema = z.object({
 
 const settingsResponse = z.object({ values: z.record(z.string(), z.unknown()) }).loose();
 
-export interface McpServerForm {
-  name: string;
-  slug: string;
-  transport: "http" | "sse";
-  url: string;
-  headers: Record<string, string>;
-}
+export type McpServerForm =
+  | {
+      name: string;
+      slug: string;
+      transport: "http" | "sse";
+      url: string;
+      headers: Record<string, string>;
+    }
+  | {
+      name: string;
+      slug: string;
+      /** terminal 컨테이너에서 실행 (7단계, ADR 038) */
+      transport: "stdio";
+      command: string;
+      args: string[];
+      env: Record<string, string>;
+    };
 
 export const agentApi = {
   status: () => apiRequest(`${BASE}/status`, { schema: agentStatusSchema }),

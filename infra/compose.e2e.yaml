@@ -65,6 +65,11 @@ services:
       timeout: 2s
       retries: 30
 
+  # 7단계: stdio MCP 브리지가 실행할 가짜 MCP 서버 (e2e/mock-mcp-stdio)
+  terminal:
+    volumes:
+      - ../e2e/mock-mcp-stdio:/opt/e2e-mcp:ro
+
   gateway:
     environment:
       # 목 LLM/MCP 서버(compose 내부 호스트명)를 provider/MCP 주소로 허용한다 (E2E 전용)
