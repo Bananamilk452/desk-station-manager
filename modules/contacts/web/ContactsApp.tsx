@@ -29,6 +29,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   CopyIcon,
   DownloadIcon,
@@ -41,7 +42,7 @@ import {
   Trash2Icon,
   UsersIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Contact, ContactInput } from "../shared/types.ts";
 import { contactsApi, emptyInput, errorMessage, initialOf, nameOf } from "./api.ts";
 import { ContactForm } from "./ContactForm.tsx";
@@ -70,6 +71,11 @@ export default function ContactsApp(props: AppProps) {
 }
 
 type Mode = { type: "view" } | { type: "edit" } | { type: "new" };
+
+type ListRow = { kind: "header"; initial: string } | { kind: "contact"; contact: Contact };
+
+const HEADER_ROW = 20;
+const CONTACT_ROW = 44;
 
 const USED_IMPORTS_KEY = "desk.contacts.usedImports";
 
@@ -202,6 +208,29 @@ function Contacts({ params }: AppProps) {
     }
     return [...m.entries()];
   }, [filtered]);
+  // 목록 가상화 (T9.2): 이니셜 머리글과 연락처를 한 줄씩 펴서 보이는 행만 그린다
+  const rows = useMemo(
+    () =>
+      grouped.flatMap(([initial, cs]): ListRow[] => [
+        { kind: "header", initial },
+        ...cs.map((contact): ListRow => ({ kind: "contact", contact })),
+      ]),
+    [grouped],
+  );
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // React Compiler를 쓰지 않으므로 useVirtualizer의 메모이제이션 경고는 해당 없다
+  // oxlint-disable-next-line react/incompatible-library
+  const virt = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (i) => (rows[i]?.kind === "header" ? HEADER_ROW : CONTACT_ROW),
+    getItemKey: (i) => {
+      const row = rows[i];
+      if (row === undefined) return i;
+      return row.kind === "header" ? `h:${row.initial}` : row.contact.uid;
+    },
+    overscan: 12,
+  });
 
   return (
     <div className="flex h-full min-h-0">
@@ -241,27 +270,47 @@ function Contacts({ params }: AppProps) {
             <RefreshCwIcon className={cn(sync.isPending && "animate-spin")} />
           </Button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto" data-testid="contact-list">
+        <div
+          ref={scrollRef}
+          className="relative min-h-0 flex-1 overflow-y-auto"
+          data-testid="contact-list"
+        >
           {list.isError && (
             <p className="p-3 text-sm text-destructive">{errorMessage(list.error)}</p>
           )}
-          {grouped.map(([k, cs]) => (
-            <section key={k}>
-              <h4 className="sticky top-0 bg-background/95 px-3 py-0.5 text-xs font-medium text-muted-foreground">
-                {k}
-              </h4>
-              {cs.map((c) => (
+          <div className="relative" style={{ height: virt.getTotalSize() }}>
+            {virt.getVirtualItems().map((v) => {
+              const row = rows[v.index];
+              if (row === undefined) return null;
+              if (row.kind === "header") {
+                return (
+                  <h4
+                    key={`h:${row.initial}`}
+                    ref={virt.measureElement}
+                    data-index={v.index}
+                    className="absolute right-0 left-0 bg-background/95 px-3 py-0.5 text-xs font-medium text-muted-foreground"
+                    style={{ top: v.start }}
+                  >
+                    {row.initial}
+                  </h4>
+                );
+              }
+              const c = row.contact;
+              return (
                 <button
                   key={c.uid}
+                  ref={virt.measureElement}
+                  data-index={v.index}
                   type="button"
                   onClick={() => {
                     setSelected(c.uid);
                     setMode({ type: "view" });
                   }}
                   className={cn(
-                    "flex w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-muted/60",
+                    "absolute right-0 left-0 flex w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-muted/60",
                     selected === c.uid && "bg-accent text-accent-foreground",
                   )}
+                  style={{ top: v.start }}
                   data-testid="contact-row"
                 >
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-medium text-primary">
@@ -274,9 +323,9 @@ function Contacts({ params }: AppProps) {
                     </span>
                   </span>
                 </button>
-              ))}
-            </section>
-          ))}
+              );
+            })}
+          </div>
           {list.isSuccess && items.length === 0 && (
             <p className="p-4 text-center text-sm text-muted-foreground">
               연락처가 없습니다. 새로 만들거나 가져오세요.
