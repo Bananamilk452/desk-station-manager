@@ -429,8 +429,11 @@ export function docsAgentTools(ctx: ModuleContext, deps: DocsToolsDeps): AgentTo
                   agentWrite: true,
                   follow: false,
                 });
+                // 🔒 T11.5: 원본 교체 직전 스냅샷. 실패하면 바꾸지 않는다 (ADR 047)
+                await ctx.versions.capture(target.virtual, { source: "agent", phase: "before" });
                 await deps.trash.put(m.replace);
                 await moveInto(out.path, target.real);
+                await afterAgentWrite(ctx, target.virtual);
                 saved.push(target.virtual);
                 await ctx.audit({
                   action: "agent.doc.replace",
@@ -440,6 +443,7 @@ export function docsAgentTools(ctx: ModuleContext, deps: DocsToolsDeps): AgentTo
               } else {
                 const t = await freeTarget(root, m.dest);
                 await moveInto(out.path, t.real);
+                await afterAgentWrite(ctx, t.virtual);
                 saved.push(t.virtual);
                 await ctx.audit({
                   action: "agent.doc.create",
@@ -583,6 +587,8 @@ function createDocumentTool(
       const target =
         a.overwrite && out.exists
           ? await (async () => {
+              // 🔒 T11.5: 덮어쓰기 직전 스냅샷. 실패하면 바꾸지 않는다
+              await ctx.versions.capture(out.virtual, { source: "agent", phase: "before" });
               await deps.trash.put(out.virtual);
               return { virtual: out.virtual, real: out.real };
             })()
@@ -622,6 +628,7 @@ function createDocumentTool(
           await docs.cleanup(id).catch(() => undefined);
         }
       }
+      await afterAgentWrite(ctx, target.virtual);
       await ctx.audit({
         action: "agent.doc.create",
         target: target.virtual,
@@ -634,6 +641,13 @@ function createDocumentTool(
       };
     },
   };
+}
+
+/** 에이전트가 쓴 결과를 버전으로 남긴다. 쓰기는 이미 끝났으므로 실패는 로그만 (ADR 047) */
+async function afterAgentWrite(ctx: ModuleContext, virtual: string): Promise<void> {
+  await ctx.versions
+    .capture(virtual, { source: "agent", phase: "after" })
+    .catch((err: unknown) => ctx.logger.warn({ err: String(err) }, "version capture failed"));
 }
 
 /** notes 내보내기 (T6.35): 같은 변환기로 파일을 만든다. 사용자 동작이라 승인 없이 실행한다 */

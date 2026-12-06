@@ -114,6 +114,23 @@ export function createFilesApp(ctx: ModuleContext, svc: FilesServices) {
     if (dirs.length > 0) ctx.publish("changed", { dirs: [...new Set(dirs)], paths: [] });
   };
 
+  /** 버전 기록 (T11.4, ADR 047). 웹 동작은 버전 저장소 문제로 막지 않는다 */
+  const version = async (
+    virtual: string,
+    source: "web" | "upload",
+    phase: "before" | "after",
+  ): Promise<void> => {
+    await ctx.versions
+      .capture(virtual, { source, phase })
+      .catch((err: unknown) => ctx.logger.warn({ err: String(err) }, "version capture failed"));
+  };
+  /** gateway를 거친 이동/이름 변경: 히스토리를 따라 옮긴다 (T11.8) */
+  const movedHistory = async (from: string, to: string): Promise<void> => {
+    await ctx.versions
+      .moved(from, to)
+      .catch((err: unknown) => ctx.logger.warn({ err: String(err) }, "version move failed"));
+  };
+
   const startTask = (
     kind: Parameters<TaskManager["start"]>[0],
     title: string,
@@ -180,12 +197,21 @@ export function createFilesApp(ctx: ModuleContext, svc: FilesServices) {
               h.addDone(1);
               continue;
             }
+            const finalVirtual = joinPath(
+              destDir.virtual,
+              path.basename(decided.dest).normalize("NFC"),
+            );
+            // 덮어쓰는 대상이 파일이면 지금 내용을 버전으로 남긴다 (T11.4)
+            if (decided.replace && (await lstat(decided.dest)).isFile())
+              await version(finalVirtual, "web", "before");
             if (mode === "copy") {
               await copyTree(root, src.real, decided.dest, policy, h.signal, progress);
             } else if (decided.replace) {
               await moveReplacing(root, src.real, decided.dest, h.signal, progress);
+              await movedHistory(src.virtual, finalVirtual);
             } else {
               await moveEntry(root, src.real, decided.dest, h.signal, progress);
+              await movedHistory(src.virtual, finalVirtual);
             }
             h.addDone(1);
           }
@@ -451,6 +477,7 @@ export function createFilesApp(ctx: ModuleContext, svc: FilesServices) {
           }
         }
         await rename(src.real, dest.real);
+        await movedHistory(src.virtual, dest.virtual);
         await ctx.audit({ action: "rename", target: src.virtual, meta: { to: dest.virtual } });
         changed([parentPath(src.virtual)]);
         return c.json({ entry: await buildEntry(root, dest.real, dest.virtual) });
@@ -713,8 +740,13 @@ export function createFilesApp(ctx: ModuleContext, svc: FilesServices) {
         ),
     )
     .post("/uploads/:id/complete", validate("param", z.object({ id: z.uuid() })), async (c) => {
-      const out = await svc.uploads.complete(c.req.valid("param").id);
-      if (out !== null) changed([parentPath(out)]);
+      const out = await svc.uploads.complete(c.req.valid("param").id, {
+        beforeReplace: (v) => version(v, "upload", "before"),
+      });
+      if (out !== null) {
+        await version(out, "upload", "after");
+        changed([parentPath(out)]);
+      }
       return c.json({ path: out });
     })
     .delete("/uploads/:id", validate("param", z.object({ id: z.uuid() })), async (c) => {

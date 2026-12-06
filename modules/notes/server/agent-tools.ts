@@ -116,6 +116,9 @@ export function notesAgentTools(
       const res = await vault.write(s.vaultPath, input.path, input.content, null, {
         agentWrite: true,
       });
+      await ctx.versions
+        .capture(vaultVirtual(s.vaultPath, input.path), { source: "agent", phase: "after" })
+        .catch((err: unknown) => ctx.logger.warn({ err: String(err) }, "version capture failed"));
       void ctx.search
         .changed("note", [vaultVirtual(s.vaultPath, input.path)])
         .catch(() => undefined);
@@ -142,9 +145,15 @@ export function notesAgentTools(
     execute: async (input) => {
       const s = await settings();
       const { next } = await nextContent(s, input);
+      const virtual = vaultVirtual(s.vaultPath, input.path);
+      // 🔒 T11.5: 쓰기 직전 스냅샷. 실패하면 쓰지 않는다 (ADR 047)
+      await ctx.versions.capture(virtual, { source: "agent", phase: "before" });
       const res = await vault.write(s.vaultPath, input.path, next, input.etag, {
         agentWrite: true,
       });
+      await ctx.versions
+        .capture(virtual, { source: "agent", phase: "after" })
+        .catch((err: unknown) => ctx.logger.warn({ err: String(err) }, "version capture failed"));
       void ctx.search
         .changed("note", [vaultVirtual(s.vaultPath, input.path)])
         .catch(() => undefined);
