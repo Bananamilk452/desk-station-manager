@@ -12,7 +12,7 @@ import { Input } from "@desk/ui/components/input";
 import { Label } from "@desk/ui/components/label";
 import { Separator } from "@desk/ui/components/separator";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { FingerprintIcon, KeyRoundIcon, LifeBuoyIcon } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
@@ -23,6 +23,12 @@ import { AuthLayout } from "./AuthLayout.tsx";
 // 로그인 (T1.16, T1.17, T1.23)
 
 const recoveryResult = z.object({ status: z.literal("ok"), remaining: z.number() });
+
+/** 로그인 경로 컴포넌트 (router.tsx에서 lazyRouteComponent로 로드) */
+export function LoginRoute() {
+  const search = useSearch({ from: "/login" });
+  return <LoginPage redirect={search.redirect} />;
+}
 
 export function LoginPage({ redirect }: { redirect?: string | undefined }) {
   const navigate = useNavigate();

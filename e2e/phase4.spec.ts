@@ -378,8 +378,9 @@ test("별칭으로 받은 메일에 답장: From 자동 선택 → Gmail 경유 
   await page.waitForTimeout(300);
   await shot(page, "05-send-confirm");
   await confirm.getByRole("button", { name: "보내기" }).click();
+  // 화면 토스트와 서버 알림(mail.send) 토스트가 함께 보일 수 있다
   await expect(
-    page.locator("[data-sonner-toast]").filter({ hasText: "메일을 보냈습니다" }),
+    page.locator("[data-sonner-toast]").filter({ hasText: "메일을 보냈습니다" }).first(),
   ).toBeVisible();
 
   // 가짜 Gmail: 별칭의 smtpMsa(Mailgun)로 릴레이, 보낸편지함 사본
@@ -460,7 +461,7 @@ test("새 메일 작성: 연락처 자동완성 + IMAP 계정 SMTP 발송 + 보�
   await c.getByRole("button", { name: "보내기" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "보내기" }).click();
   await expect(
-    page.locator("[data-sonner-toast]").filter({ hasText: "메일을 보냈습니다" }),
+    page.locator("[data-sonner-toast]").filter({ hasText: "메일을 보냈습니다" }).first(),
   ).toBeVisible();
   await expect
     .poll(async () => (await mailbox(page.request, "gildong@example.com")).map((x) => x.subject))

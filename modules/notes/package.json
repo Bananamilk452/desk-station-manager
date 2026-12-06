@@ -18,6 +18,7 @@
     "@desk/shared": "workspace:*",
     "@desk/ui": "workspace:*",
     "@tanstack/react-query": "5.108.4",
+    "@tanstack/react-virtual": "3.14.31",
     "d3-force": "3.0.1",
     "hono": "4.13.23",
     "lucide-react": "1.86.0",

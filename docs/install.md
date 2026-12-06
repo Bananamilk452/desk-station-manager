@@ -79,6 +79,16 @@ KDE Connect로 폰 알림·배터리·파일·클립보드·연락처를 주고�
 - 문자: 폰 연결 앱 → 문자 탭에서 대화를 보고 답장한다. 새 번호로 보낼 때는 확인 창을 거치고, 감사 로그에는 받는 사람과 길이만 남는다(본문 없음). 끄려면 설정 → 앱 설정 → 폰 연결 → 문자 (ADR 041).
 - 원격 명령, 원격 입력, SFTP 등의 플러그인은 이미지에서 지워서 쓰지 않는다. 원격 입력은 후속이다.
 
+## 앱으로 설치 (9단계)
+
+HTTPS 공개 주소(또는 그 컴퓨터의 `localhost`)로 접속하면 PWA로 설치할 수 있다(ADR 042). 평문 HTTP LAN 주소에서는 Service Worker가 등록되지 않아 설치/오프라인/Push가 모두 꺼진다.
+
+- Chrome/Edge(데스크톱, Android): 설정 → 일반 → "앱으로 설치"의 버튼, 또는 주소창의 설치 아이콘.
+- iPhone/iPad: Safari 공유 버튼 → **홈 화면에 추가**. iOS에서 Push 알림은 이렇게 설치한 앱에서만 온다(ADR 011).
+- 설치한 앱은 연결이 끊겨도 화면이 열리고("오프라인입니다"), 연결되면 바로 돌아온다. 메일/노트 같은 데이터는 오프라인에서 보이지 않는다.
+- 새 버전을 배포하면 열린 화면에 "새 버전이 있습니다" 안내가 뜬다. 눌러서 새로고침하면 바뀐다.
+- 리버스 프록시를 쓰면 `/sw.js`, `/index.html`, `/manifest.webmanifest`를 프록시가 길게 캐시하지 않게 한다(gateway는 `no-cache`로 보낸다). gateway가 미리 압축한 `.br`/`.gz`를 보내므로 프록시 압축은 없어도 된다.
+
 ## 백업
 
 `config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본), `mail-data`(메일 원문 복제본, 메타는 `pg-data`), `terminal-home`(터미널 홈)을 백업한다. 폰 연결을 쓰면 `kdeconnect-state`(페어링 인증서, 없으면 폰과 다시 페어링)와 `ts-state`(없으면 Tailscale 다시 로그인)도 백업하면 편하다. 메모리를 켰다면 `hindsight-pg`(에이전트 기억, 원본 데이터)도 백업한다(`docker compose exec hindsight-postgres pg_dump -U hindsight -Fc hindsight`). `cache`, `samba-auth`, `hindsight-models`, `docrunner-scratch`, `terminal-token`, `kdeconnect-token`, `kdeconnect-inbox`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).

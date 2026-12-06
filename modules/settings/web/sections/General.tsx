@@ -11,6 +11,7 @@ import { cn } from "@desk/ui/lib/utils";
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { useState } from "react";
 import { SectionHeader } from "./common.tsx";
+import { InstallCard } from "./InstallCard.tsx";
 
 const OPTIONS: Array<{ id: ThemePreference; label: string; icon: typeof SunIcon }> = [
   { id: "light", label: "라이트", icon: SunIcon },
@@ -24,6 +25,7 @@ export function GeneralSection() {
   return (
     <>
       <SectionHeader title="일반" description="이 기기(브라우저)에만 적용되는 설정입니다." />
+      <InstallCard />
       <Card>
         <CardHeader>
           <CardTitle>테마</CardTitle>

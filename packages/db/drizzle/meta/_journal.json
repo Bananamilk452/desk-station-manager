@@ -43,6 +43,13 @@
       "when": 1796292550291,
       "tag": "0005_phase6_llm_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796551162718,
+      "tag": "0006_phase9_query_indexes",
+      "breakpoints": true
     }
   ]
 }

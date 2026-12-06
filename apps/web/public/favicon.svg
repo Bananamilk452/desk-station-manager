@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <g fill="#f4a7c0" transform="translate(32 32)">
-    <path id="p" d="M0-4C-6-14-4-26 0-28C4-26 6-14 0-4Z"/>
+    <path id="p" d="M0-3C-11-9-13-21-6-27L0-23L6-27C13-21 11-9 0-3Z"/>
     <use href="#p" transform="rotate(72)"/>
     <use href="#p" transform="rotate(144)"/>
     <use href="#p" transform="rotate(216)"/>

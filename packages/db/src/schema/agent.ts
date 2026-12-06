@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -75,8 +76,12 @@ export const agentApprovals = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index("agent_approvals_run_idx").on(t.runId),
+    // run_id 단독 조회는 아래 유니크 인덱스의 선두 컬럼으로 충분하다
     uniqueIndex("agent_approvals_call_uq").on(t.runId, t.toolCallId),
+    index("agent_approvals_pending_idx")
+      .on(t.createdAt)
+      .where(sql`${t.status} = 'pending'`),
+    index("agent_approvals_notification_idx").on(t.notificationId),
   ],
 );
 

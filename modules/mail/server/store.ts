@@ -7,7 +7,6 @@ import {
   desc,
   eq,
   inArray,
-  lt,
   mailFolders,
   mailMessages,
   or,
@@ -281,11 +280,10 @@ export class MailStore {
     const conds = [inArray(mailMessages.folderId, opts.folderIds)];
     if (opts.cursor !== null) {
       const c = opts.cursor;
-      const before = or(
-        lt(mailMessages.date, c.date),
-        and(eq(mailMessages.date, c.date), lt(mailMessages.id, c.id)),
+      // date는 NOT NULL이라 OR 형태와 같고, 행 비교라야 (folder_id, date desc, id desc) 인덱스를 탄다
+      conds.push(
+        sql`(${mailMessages.date}, ${mailMessages.id}) < (${c.date.toISOString()}::timestamptz, ${c.id}::uuid)`,
       );
-      if (before !== undefined) conds.push(before);
     }
     if (opts.unread === true) conds.push(eq(mailMessages.seen, false));
     if (opts.flagged === true) conds.push(eq(mailMessages.flagged, true));

@@ -1,5 +1,6 @@
 import { cn } from "@desk/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { formatBytes } from "../../shared/kinds.ts";
@@ -14,6 +15,9 @@ import { sortEntries } from "../selection.ts";
 import { formatDate, kindLabel } from "./ListView.tsx";
 
 // 컬럼 보기 (T2.15, Finder 스타일): 루트부터 현재 폴더까지 한 열씩, 파일을 고르면 오른쪽에 미리보기
+// 열마다 가상화한다 (T9.2)
+
+const ROW = 28;
 
 export function ancestorsOf(path: string): string[] {
   const out = ["/"];
@@ -96,9 +100,26 @@ function Column({
   const entries = isCurrent
     ? files.entries
     : sortEntries(list.data?.entries ?? [], files.sort.key, files.sort.dir);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // React Compiler를 쓰지 않으므로 useVirtualizer의 메모이제이션 경고는 해당 없다
+  // oxlint-disable-next-line react/incompatible-library
+  const virt = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW,
+    overscan: 12,
+    paddingStart: 4,
+    paddingEnd: 4,
+  });
+  // 다음 열로 이어지는 폴더가 보이도록 스크롤
+  const activeIndex = activeChild === null ? -1 : entries.findIndex((e) => e.path === activeChild);
+  useEffect(() => {
+    if (activeIndex >= 0) virt.scrollToIndex(activeIndex, { align: "auto" });
+  }, [activeIndex, virt]);
   return (
     <div
-      className="flex w-60 shrink-0 flex-col overflow-y-auto border-r py-1"
+      ref={scrollRef}
+      className="relative flex w-60 shrink-0 flex-col overflow-y-auto border-r"
       role="listbox"
       aria-label={dir === "/" ? "파일" : dir}
       data-column={dir}
@@ -107,9 +128,15 @@ function Column({
         else files.setSelection({ selected: new Set(), anchor: null });
       }}
     >
-      {entries.map((e) => (
-        <ColumnItem key={e.path} entry={e} active={e.path === activeChild} />
-      ))}
+      <div className="relative shrink-0" style={{ height: virt.getTotalSize() }}>
+        {virt.getVirtualItems().map((row) => {
+          const e = entries[row.index];
+          if (e === undefined) return null;
+          return (
+            <ColumnItem key={e.path} entry={e} active={e.path === activeChild} top={row.start} />
+          );
+        })}
+      </div>
       {entries.length === 0 && !list.isPending && (
         <p className="p-3 text-xs text-muted-foreground">비어 있음</p>
       )}
@@ -117,7 +144,7 @@ function Column({
   );
 }
 
-function ColumnItem({ entry, active }: { entry: FileEntry; active: boolean }) {
+function ColumnItem({ entry, active, top }: { entry: FileEntry; active: boolean; top: number }) {
   const files = useFiles();
   const item = useItem(entry, {
     onClick: (e) => {
@@ -134,12 +161,13 @@ function ColumnItem({ entry, active }: { entry: FileEntry; active: boolean }) {
       ref={item.setRef}
       {...item.props}
       className={cn(
-        "mx-1 flex h-7 shrink-0 cursor-default items-center gap-2 rounded-md px-2 text-sm outline-none",
+        "absolute right-1 left-1 flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-sm outline-none",
         active && "bg-muted font-medium",
         item.selected && "bg-primary/20",
         item.isOver && "bg-primary/25 ring-1 ring-primary",
         item.isDragging && "opacity-50",
       )}
+      style={{ top }}
       data-testid="column-item"
     >
       <FileTypeIcon entry={entry} className="size-4" />

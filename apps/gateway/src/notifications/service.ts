@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull, lt, or, schema, sql, type Database } from "@desk/db";
+import { and, count, desc, eq, isNull, schema, sql, type Database } from "@desk/db";
 import type { NotificationCategoryDef, NotificationChannel, NotifyInput } from "@desk/module-sdk";
 import { AppError, ErrorCode, type NotificationItem, type NotificationPrefs } from "@desk/shared";
 import webpush from "web-push";
@@ -11,6 +11,7 @@ import { CategoryRateLimiter, planDelivery, pushTopic, toChannel } from "./polic
 
 export const DELIVER_JOB = "notifications.deliver";
 const DEFAULT_RATE_PER_MINUTE = 30;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface PushSubscriptionKeys {
   endpoint: string;
@@ -278,11 +279,12 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
         const [ts, cid] = cursor.split("|");
         if (ts !== undefined && cid !== undefined) {
           const d = new Date(ts);
+          if (Number.isNaN(d.getTime()) || !UUID.test(cid)) {
+            throw new AppError(ErrorCode.BadRequest, "잘못된 커서입니다");
+          }
+          // 행 비교라야 (updated_at desc, id desc) 인덱스를 범위 조건으로 탄다
           conds.push(
-            or(
-              lt(schema.notifications.updatedAt, d),
-              and(eq(schema.notifications.updatedAt, d), lt(schema.notifications.id, cid)),
-            ),
+            sql`(${schema.notifications.updatedAt}, ${schema.notifications.id}) < (${d.toISOString()}::timestamptz, ${cid}::uuid)`,
           );
         }
       }

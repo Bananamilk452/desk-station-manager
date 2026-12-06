@@ -19,6 +19,7 @@ import { Input } from "@desk/ui/components/input";
 import { ToggleGroup, ToggleGroupItem } from "@desk/ui/components/toggle-group";
 import { cn } from "@desk/ui/lib/utils";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -40,7 +41,7 @@ import {
   Columns2Icon,
   Trash2Icon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import type { NoteIndex } from "../shared/types.ts";
 import { notesApi, rawUrl, toAbs, toVaultRel } from "./api.ts";
@@ -670,21 +671,7 @@ function NoteSidebar(props: {
           <FolderPlusIcon />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-1 text-sm" role="tree">
-        {props.filterTag !== null && (
-          <button
-            type="button"
-            className="mb-1 flex w-full items-center gap-1 rounded-md bg-primary/10 px-2 py-1 text-xs text-primary"
-            onClick={() => props.setFilterTag(null)}
-          >
-            <HashIcon className="size-3" /> {props.filterTag} <span className="ml-auto">✕</span>
-          </button>
-        )}
-        {props.tree !== null && <FolderNode folder={props.tree} depth={0} {...props} />}
-        {props.index?.partial === true && (
-          <p className="p-2 text-xs text-muted-foreground">메모가 많아 일부만 보입니다</p>
-        )}
-      </div>
+      <NoteTree {...props} partial={props.index?.partial === true} />
       <div className="border-t p-2">
         <Button
           variant={props.showGraph ? "secondary" : "ghost"}
@@ -721,91 +708,158 @@ function NoteSidebar(props: {
   );
 }
 
-function FolderNode({
-  folder,
-  depth,
+// 메모 트리 (T9.2): 메모가 수천 개여도 보이는 행만 그린다
+const TREE_ROW = 28;
+
+type TreeRow =
+  | { kind: "folder"; depth: number; folder: TreeFolder; expanded: boolean }
+  | { kind: "note"; depth: number; note: TreeFolder["notes"][number] };
+
+/** 펼침 상태를 반영해 트리를 행 목록으로 편다. 검색/태그 필터 중이거나 현재 메모의 상위 폴더는 항상 펼친다 */
+function flattenTree(
+  root: TreeFolder,
+  collapsed: ReadonlySet<string>,
+  forceAll: boolean,
+  current: string | null,
+): TreeRow[] {
+  const rows: TreeRow[] = [];
+  const walk = (folder: TreeFolder, depth: number) => {
+    if (folder.path !== "") {
+      const expanded =
+        forceAll ||
+        !collapsed.has(folder.path) ||
+        (current !== null && current.startsWith(`${folder.path}/`));
+      rows.push({ kind: "folder", depth, folder, expanded });
+      if (!expanded) return;
+    }
+    for (const f of folder.folders) walk(f, depth + 1);
+    for (const note of folder.notes) rows.push({ kind: "note", depth, note });
+  };
+  walk(root, 0);
+  return rows;
+}
+
+function NoteTree({
+  tree,
   current,
   onOpen,
   onNewNote,
   onDelete,
   query,
   filterTag,
+  setFilterTag,
+  partial,
 }: {
-  folder: TreeFolder;
-  depth: number;
+  tree: TreeFolder | null;
   current: string | null;
   onOpen: (p: string) => void;
   onNewNote: (dir: string) => void;
   onDelete: (p: string) => void;
   query: string;
   filterTag: string | null;
+  setFilterTag: (t: string | null) => void;
+  partial: boolean;
 }) {
-  const [open, setOpen] = useState(true);
-  const forceOpen =
-    query !== "" ||
-    filterTag !== null ||
-    (current !== null && current.startsWith(`${folder.path}/`));
-  const expanded = folder.path === "" || open || forceOpen;
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const forceAll = query !== "" || filterTag !== null;
+  const rows = useMemo(
+    () => (tree === null ? [] : flattenTree(tree, collapsed, forceAll, current)),
+    [tree, collapsed, forceAll, current],
+  );
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // 태그 필터 버튼이 목록 위에 있으므로 그만큼을 scrollMargin으로 준다
+  const [margin, setMargin] = useState(0);
+  useLayoutEffect(() => {
+    setMargin(listRef.current?.offsetTop ?? 0);
+  }, [filterTag]);
+  // React Compiler를 쓰지 않으므로 useVirtualizer의 메모이제이션 경고는 해당 없다
+  // oxlint-disable-next-line react/incompatible-library
+  const virt = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => TREE_ROW,
+    overscan: 12,
+    scrollMargin: margin,
+  });
+  const toggle = (path: string, expanded: boolean) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (expanded) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+
   return (
-    <div role="group">
-      {folder.path !== "" && (
-        <div
-          className="group flex h-7 items-center gap-1 rounded-md pr-1 hover:bg-sidebar-accent/70"
-          style={{ paddingLeft: depth * 12 - 8 }}
-          role="treeitem"
-          aria-expanded={expanded}
+    <div
+      ref={scrollRef}
+      className="relative min-h-0 flex-1 overflow-y-auto p-1 text-sm"
+      role="tree"
+    >
+      {filterTag !== null && (
+        <button
+          type="button"
+          className="mb-1 flex w-full items-center gap-1 rounded-md bg-primary/10 px-2 py-1 text-xs text-primary"
+          onClick={() => setFilterTag(null)}
         >
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 items-center gap-1"
-            onClick={() => setOpen(!expanded)}
-          >
-            <ChevronRightIcon
-              className={cn(
-                "size-3.5 shrink-0 text-muted-foreground transition-transform",
-                expanded && "rotate-90",
-              )}
-            />
-            <FolderIcon className="size-4 shrink-0 fill-primary/20 text-primary" />
-            <span className="truncate">{folder.name}</span>
-          </button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="opacity-0 group-hover:opacity-100"
-            aria-label={`${folder.name}에 새 메모`}
-            onClick={() => onNewNote(folder.path)}
-          >
-            <FilePlusIcon />
-          </Button>
-        </div>
+          <HashIcon className="size-3" /> {filterTag} <span className="ml-auto">✕</span>
+        </button>
       )}
-      {expanded && (
-        <>
-          {folder.folders.map((f) => (
-            <FolderNode
-              key={f.path}
-              folder={f}
-              depth={depth + 1}
-              current={current}
-              onOpen={onOpen}
-              onNewNote={onNewNote}
-              onDelete={onDelete}
-              query={query}
-              filterTag={filterTag}
-            />
-          ))}
-          {folder.notes.map((n) => (
+      <div ref={listRef} className="relative" style={{ height: virt.getTotalSize() }}>
+        {virt.getVirtualItems().map((v) => {
+          const row = rows[v.index];
+          if (row === undefined) return null;
+          const top = v.start - virt.options.scrollMargin;
+          if (row.kind === "folder") {
+            const { folder, expanded, depth } = row;
+            return (
+              <div
+                key={`d:${folder.path}`}
+                className="group absolute right-0 left-0 flex h-7 items-center gap-1 rounded-md pr-1 hover:bg-sidebar-accent/70"
+                style={{ top, paddingLeft: depth * 12 - 8 }}
+                role="treeitem"
+                aria-level={depth}
+                aria-expanded={expanded}
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-1"
+                  onClick={() => toggle(folder.path, expanded)}
+                >
+                  <ChevronRightIcon
+                    className={cn(
+                      "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                      expanded && "rotate-90",
+                    )}
+                  />
+                  <FolderIcon className="size-4 shrink-0 fill-primary/20 text-primary" />
+                  <span className="truncate">{folder.name}</span>
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="opacity-0 group-hover:opacity-100"
+                  aria-label={`${folder.name}에 새 메모`}
+                  onClick={() => onNewNote(folder.path)}
+                >
+                  <FilePlusIcon />
+                </Button>
+              </div>
+            );
+          }
+          const { note: n, depth } = row;
+          return (
             <div
-              key={n.path}
+              key={`n:${n.path}`}
               role="treeitem"
+              aria-level={depth + 1}
               aria-selected={n.path === current}
               className={cn(
-                "group flex h-7 cursor-default items-center gap-1.5 rounded-md pr-1 hover:bg-sidebar-accent/70",
+                "group absolute right-0 left-0 flex h-7 cursor-default items-center gap-1.5 rounded-md pr-1 hover:bg-sidebar-accent/70",
                 n.path === current &&
                   "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
               )}
-              style={{ paddingLeft: depth * 12 + 10 }}
+              style={{ top, paddingLeft: depth * 12 + 10 }}
               onClick={() => onOpen(n.path)}
               data-testid="note-item"
               data-path={n.path}
@@ -827,9 +881,10 @@ function FolderNode({
                 <Trash2Icon />
               </Button>
             </div>
-          ))}
-        </>
-      )}
+          );
+        })}
+      </div>
+      {partial && <p className="p-2 text-xs text-muted-foreground">메모가 많아 일부만 보입니다</p>}
     </div>
   );
 }

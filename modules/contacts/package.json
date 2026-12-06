@@ -19,6 +19,7 @@
     "@desk/shared": "workspace:*",
     "@desk/ui": "workspace:*",
     "@tanstack/react-query": "5.108.4",
+    "@tanstack/react-virtual": "3.14.31",
     "hono": "4.13.23",
     "ical.js": "2.2.1",
     "libphonenumber-js": "1.13.17",

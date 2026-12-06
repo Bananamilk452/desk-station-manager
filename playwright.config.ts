@@ -13,5 +13,10 @@ export default defineConfig({
     baseURL: process.env["E2E_BASE_URL"] ?? "http://localhost:8080",
     trace: "on-first-retry",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    // 단계별 spec (phase1이 설치하고 나머지가 이어 쓴다)
+    { name: "chromium", testIgnore: "core/**", use: { ...devices["Desktop Chrome"] } },
+    // 핵심 흐름 (T9.6): 새로 설치한 인스턴스 하나로 따로 돈다. `pnpm test:e2e:core`
+    { name: "core", testDir: "./e2e/core", use: { ...devices["Desktop Chrome"] } },
+  ],
 });

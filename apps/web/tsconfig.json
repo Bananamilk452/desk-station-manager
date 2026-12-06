@@ -8,5 +8,5 @@
     // shadcn CLI가 앱 쪽 컴포넌트를 둘 때 쓰는 별칭 (components.json)
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "build", "vite.config.ts"]
 }
