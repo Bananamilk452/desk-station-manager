@@ -405,7 +405,7 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
     expect(executed).toEqual([]);
     expect(r.steps[0]).toMatchObject({ status: "waiting", mode: "suggest", risk: "write" });
     expect(r.requiresReauth).toBe(false);
-    const [n] = await notifications("automation.approval");
+    const n = await waitFor(async () => (await notifications("automation.approval"))[0] ?? null);
     expect(n?.actions?.map((a) => a.id)).toEqual(["approve", "reject"]);
     // 알림 버튼으로 승인 (write는 알림으로도 된다)
     await h.core.notifications.runAction(n?.id ?? "", "approve");
@@ -444,7 +444,7 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
     const r = await lastRun(rule.id, "waiting_approval");
     expect(r.steps[0]).toMatchObject({ mode: "approve", risk: "destructive" });
     expect(r.requiresReauth).toBe(true);
-    const [n] = await notifications("automation.approval");
+    const n = await waitFor(async () => (await notifications("automation.approval"))[0] ?? null);
     expect(n?.actions?.map((a) => a.id)).toEqual(["reject"]);
     await expect(h.core.notifications.runAction(n?.id ?? "", "approve")).rejects.toThrow(/액션/);
     expect((await run(r.id)).status).toBe("waiting_approval");
@@ -668,12 +668,17 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
         (await runs(failing.id)).filter((x) => x.status === "failed").length > i ? true : null,
       );
     }
-    const off = (await client.json<AutomationRule>("GET", `/api/automation/rules/${failing.id}`))
-      .body;
-    expect(off.enabled).toBe(false);
+    const off = await waitFor(async () => {
+      const r = (await client.json<AutomationRule>("GET", `/api/automation/rules/${failing.id}`))
+        .body;
+      return r.enabled ? null : r;
+    });
     expect(off.disabledReason).toContain("연속 3회");
-    const failedNotes = await notifications("automation.failed");
-    expect(failedNotes.some((n) => n.title.includes("껐습니다"))).toBe(true);
+    await waitFor(async () =>
+      (await notifications("automation.failed")).some((n) => n.title.includes("껐습니다"))
+        ? true
+        : null,
+    );
 
     // 전체 일시정지
     await client.json("PUT", "/api/settings/automation", { values: { paused: true } });

@@ -1130,20 +1130,25 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
     if (rule === undefined) return;
     if (status === "failed") {
       const s = await settings();
-      const failures = rule.consecutiveFailures + 1;
-      const off = failures >= s.maxConsecutiveFailures;
-      const [updated] = await db
+      // 실패 횟수는 원자적으로 센다 (실행이 이어서 끝나도 놓치지 않게)
+      const [counted] = await db
         .update(schema.automationRules)
         .set({
-          consecutiveFailures: failures,
+          consecutiveFailures: sql`${schema.automationRules.consecutiveFailures} + 1`,
           lastRunAt: now(),
-          ...(off
-            ? { enabled: false, disabledReason: `연속 ${failures}회 실패로 자동으로 껐습니다` }
-            : {}),
         })
         .where(eq(schema.automationRules.id, rule.id))
-        .returning();
-      if (off && updated !== undefined) await applySchedule(updated);
+        .returning({ failures: schema.automationRules.consecutiveFailures });
+      const failures = counted?.failures ?? rule.consecutiveFailures + 1;
+      const off = failures >= s.maxConsecutiveFailures && rule.enabled;
+      if (off) {
+        const [updated] = await db
+          .update(schema.automationRules)
+          .set({ enabled: false, disabledReason: `연속 ${failures}회 실패로 자동으로 껐습니다` })
+          .where(eq(schema.automationRules.id, rule.id))
+          .returning();
+        if (updated !== undefined) await applySchedule(updated);
+      }
       if (off || rule.notifyOnFailure)
         await deps.notifications
           .notify({
@@ -1154,7 +1159,8 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
               : (error ?? "").slice(0, 500),
             link: `/app/automation?run=${runId}`,
             severity: "error",
-            tag: `automation.failed.${rule.id}`,
+            // 꺼짐 알림은 실패 알림과 묶이지 않게 tag를 따로 둔다
+            tag: off ? `automation.disabled.${rule.id}` : `automation.failed.${rule.id}`,
           })
           .catch(() => undefined);
       if (off)
@@ -1886,14 +1892,14 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
       if (cfg.auth === "secret") {
         await db
           .update(schema.automationRules)
-          .set({ webhookSecretHash: hashSecret(secret), updatedAt: now() })
+          .set({ webhookSecretHash: hashSecret(secret) })
           .where(eq(schema.automationRules.id, id));
         await deps.secrets.delete(WEBHOOK_SECRET_KEY(id));
       } else {
         await deps.secrets.set(WEBHOOK_SECRET_KEY(id), secret);
         await db
           .update(schema.automationRules)
-          .set({ webhookSecretHash: null, updatedAt: now() })
+          .set({ webhookSecretHash: null })
           .where(eq(schema.automationRules.id, id));
       }
       // 시크릿 값은 남기지 않는다
