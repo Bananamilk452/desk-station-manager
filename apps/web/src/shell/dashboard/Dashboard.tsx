@@ -27,11 +27,7 @@ import {
   type LazyExoticComponent,
   type ReactNode,
 } from "react";
-import ReactGridLayout, {
-  useContainerWidth,
-  verticalCompactor,
-  type Layout,
-} from "react-grid-layout";
+import ReactGridLayout, { verticalCompactor, type Layout } from "react-grid-layout";
 import { z } from "zod";
 import { modulesQuery } from "../../api/queries.ts";
 import { deviceHeaders } from "../../lib/device.ts";
@@ -109,6 +105,22 @@ function useVisible(ref: React.RefObject<HTMLElement | null>): boolean {
     return () => document.removeEventListener("visibilitychange", on);
   }, []);
   return inView && pageVisible;
+}
+
+/** 요소 너비 (나중에 붙는 요소도 따라간다: 설정을 읽기 전에는 그리드를 그리지 않으므로 콜백 ref로 잰다) */
+function useElementWidth(): [(el: HTMLDivElement | null) => void, number] {
+  const [width, setWidth] = useState(0);
+  const ro = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    ro.current?.disconnect();
+    ro.current = null;
+    if (el === null) return;
+    setWidth(el.clientWidth);
+    const obs = new ResizeObserver(() => setWidth(el.clientWidth));
+    obs.observe(el);
+    ro.current = obs;
+  }, []);
+  return [ref, width];
 }
 
 function openLink(link: string) {
@@ -210,7 +222,8 @@ async function saveValues(values: z.infer<typeof valuesSchema>) {
 export default function Dashboard() {
   const modules = useQuery(modulesQuery);
   const { editing, setEditing } = useDashboardStore();
-  const { width, containerRef, mounted } = useContainerWidth();
+  const [containerRef, width] = useElementWidth();
+  const mounted = width > 0;
   const [values, setValues] = useState<z.infer<typeof valuesSchema> | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -350,7 +363,7 @@ export default function Dashboard() {
             </Button>
           </div>
         )}
-        <div ref={containerRef} className="px-4 pt-4 pb-24">
+        <div ref={containerRef} className="mx-2 pt-2 pb-24">
           {mounted && (
             <ReactGridLayout
               width={width}

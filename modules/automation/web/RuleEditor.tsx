@@ -719,7 +719,7 @@ export function RuleEditor({
         >
           <FlaskConicalIcon /> {dryRun.isPending ? "미리 실행 중…" : "미리 실행 (드라이런)"}
         </Button>
-        {rule !== null && (
+        {rule !== null && rule.trigger.type !== CORE_TRIGGERS.webhook && (
           <Button variant="outline" onClick={() => runNow.mutate()} disabled={runNow.isPending}>
             <PlayIcon /> 지금 실행
           </Button>
