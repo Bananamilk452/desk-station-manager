@@ -1,5 +1,6 @@
 import { serverModule as accounts } from "@desk/module-accounts/server";
 import { serverModule as agent } from "@desk/module-agent/server";
+import { serverModule as aiActions } from "@desk/module-ai-actions/server";
 import { serverModule as calendar } from "@desk/module-calendar/server";
 import { serverModule as contacts } from "@desk/module-contacts/server";
 import type { ServerModule } from "@desk/module-sdk/server";
@@ -12,6 +13,7 @@ import { serverModule as mail } from "@desk/module-mail/server";
 import { serverModule as monitor } from "@desk/module-monitor/server";
 import { serverModule as notes } from "@desk/module-notes/server";
 import { serverModule as settings } from "@desk/module-settings/server";
+import { serverModule as tasks } from "@desk/module-tasks/server";
 import { serverModule as terminal } from "@desk/module-terminal/server";
 
 /** gateway에 설치된 모듈. 웹 쪽 목록은 apps/web/src/modules/registry.ts */
@@ -23,7 +25,9 @@ export const installedModules: ServerModule[] = [
   calendar,
   contacts,
   mail,
+  tasks,
   agent,
+  aiActions,
   llmSettings,
   terminal,
   monitor,
