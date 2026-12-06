@@ -138,3 +138,15 @@ describe("compose: docker-proxy (T7.8) 🔒", () => {
     expect(on).toEqual(["docker-proxy", "gateway"]);
   });
 });
+
+describe("compose: versions-data (T11.3) 🔒", () => {
+  it("버전 저장소 볼륨은 gateway만 마운트한다 (SMB/docrunner/terminal에 없다)", () => {
+    const users = Object.entries(compose.services)
+      .filter(([, s]) => (s.volumes ?? []).some((v) => v.startsWith("versions-data:")))
+      .map(([n]) => n);
+    expect(users).toEqual(["gateway"]);
+    expect(svc("gateway").volumes).toContain("versions-data:/data/versions");
+    // 파일 볼륨(/data/files) 밖이다
+    expect(svc("gateway").volumes).toContain("files-data:/data/files");
+  });
+});

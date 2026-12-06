@@ -24,6 +24,12 @@ export interface FakeCtx extends ModuleContext {
   removedResources: RemovedResource[];
   /** ctx.onNotificationAction 등록 (API v7) */
   actionHandlers: Map<string, NotificationActionHandler>;
+  /** ctx.versions 호출 기록 (API v8) */
+  versionCalls: Array<
+    | { op: "capture"; path: string; source: string; phase: string; bundle: boolean }
+    | { op: "moved"; from: string; to: string }
+    | { op: "changed"; paths: string[] }
+  >;
   base: string;
   settings: Record<string, unknown>;
   cleanup: () => Promise<void>;
@@ -133,6 +139,26 @@ export async function createFakeCtx(
     actionHandlers: new Map(),
     onNotificationAction: (category, handler) => {
       ctx.actionHandlers.set(category, handler);
+    },
+    versionCalls: [],
+    versions: {
+      capture: (p, o) => {
+        ctx.versionCalls.push({
+          op: "capture",
+          path: p,
+          source: o.source,
+          phase: o.phase,
+          bundle: o.bundle === true,
+        });
+        return Promise.resolve({ captured: false, reason: "test" });
+      },
+      moved: (from, to) => {
+        ctx.versionCalls.push({ op: "moved", from, to });
+        return Promise.resolve();
+      },
+      changed: (events) => {
+        ctx.versionCalls.push({ op: "changed", paths: events.map((e) => e.path) });
+      },
     },
     cleanup: () => rm(base, { recursive: true, force: true, maxRetries: 3 }),
     ...overrides,

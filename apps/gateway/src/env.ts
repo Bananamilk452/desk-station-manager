@@ -53,6 +53,8 @@ export const envSchema = z
     DATA_DIR: z.string().default("/data"),
     /** 썸네일 등 지워도 되는 캐시 */
     CACHE_DIR: z.string().default("/cache"),
+    /** 11단계: 버전 저장소 (파일 볼륨 밖, ADR 046). 비우면 `<DATA_DIR>/versions` */
+    VERSIONS_DIR: optionalString,
     WEB_DIST_DIR: optionalString,
     LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
     /** 마스터 키 (base64/hex 32바이트). 없으면 MASTER_KEY_FILE → CONFIG_DIR/master.key 순서 */

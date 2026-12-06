@@ -180,6 +180,37 @@ export interface ModuleContext {
    * 같은 카테고리로 다시 부르면 바꾼다.
    */
   onNotificationAction: (category: string, handler: NotificationActionHandler) => void;
+  // ── API v8 (ADR 047) ──
+  /** 버전 히스토리 (SPEC 7.18). 저장소는 gateway 코어에 있고 모듈은 "언제"만 알린다 */
+  versions: ModuleVersions;
+}
+
+/** 모듈이 남길 수 있는 버전 출처 (API v8). 코어는 `restore`, `baseline`도 쓴다 */
+export type ModuleVersionSource = "web" | "upload" | "agent" | "automation" | "external";
+
+export interface VersionCaptureResult {
+  captured: boolean;
+  versionId?: string;
+  /** 남기지 않은 이유 (꺼짐, 대상 아님, 같은 내용) */
+  reason?: string;
+}
+
+export interface ModuleVersions {
+  /**
+   * 파일의 지금 내용을 버전으로 남긴다. `before`는 쓰기 직전, `after`는 쓴 뒤에 부른다. 내용은 gateway가 검증한
+   * 경로에서 직접 읽는다. 마지막 버전과 같으면 남기지 않는다. `bundle`이면 묶음 간격 안의 같은 출처 버전을 바꾼다.
+   * 대상이 아니면 `captured: false`, 디스크/DB 오류는 던진다.
+   */
+  capture: (
+    path: string,
+    opts: { source: ModuleVersionSource; phase: "before" | "after"; bundle?: boolean },
+  ) => Promise<VersionCaptureResult>;
+  /** gateway를 거친 이동/이름 변경. 폴더면 하위 히스토리도 함께 옮긴다 */
+  moved: (from: string, to: string) => Promise<void>;
+  /** 변경 감지 이벤트 (SMB 등 외부 변경). 경로별로 디바운스한 뒤 처리하므로 바로 돌아온다 */
+  changed: (
+    events: Array<{ path: string; event: "add" | "change" | "unlink" | "addDir" | "unlinkDir" }>,
+  ) => void;
 }
 
 export interface NotificationActionHandler {

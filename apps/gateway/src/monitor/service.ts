@@ -5,6 +5,7 @@ import {
   type ContainerLogs,
   type MonitorOverview,
   type UsageSummary,
+  type VersionUsage,
 } from "@desk/shared";
 import { scrubString } from "../core/redact.ts";
 import type { Logger } from "../logger.ts";
@@ -39,6 +40,8 @@ export function createMonitorService(deps: {
   diskPaths: Array<{ label: string; path: string }>;
   usage: () => Promise<UsageSummary>;
   moduleHealth: () => Promise<HealthMap>;
+  /** 버전 저장소 사용량 (T11.12) */
+  versions?: () => Promise<VersionUsage>;
   procRoot?: string;
 }): MonitorService {
   const host = createHostReader(deps.procRoot);
@@ -46,7 +49,7 @@ export function createMonitorService(deps: {
 
   return {
     overview: async () => {
-      const [h, disks, usage, modules, dockerInfo] = await Promise.all([
+      const [h, disks, usage, modules, dockerInfo, versions] = await Promise.all([
         host.snapshot(),
         diskUsage(deps.diskPaths),
         deps.usage(),
@@ -86,6 +89,7 @@ export function createMonitorService(deps: {
             };
           }
         })(),
+        deps.versions === undefined ? Promise.resolve(null) : deps.versions().catch(() => null),
       ]);
       return {
         checkedAt: new Date().toISOString(),
@@ -108,6 +112,18 @@ export function createMonitorService(deps: {
           lastRunAt: null,
           message: "백업이 아직 구성되지 않았습니다 (9단계 backup 서비스)",
         },
+        versions:
+          versions === null
+            ? null
+            : {
+                enabled: versions.enabled,
+                paths: versions.paths,
+                versions: versions.versions,
+                storedBytes: versions.storedBytes,
+                logicalBytes: versions.logicalBytes,
+                maxBytes: versions.maxBytes,
+                lastPrunedAt: versions.lastPrunedAt,
+              },
         modules,
       };
     },
