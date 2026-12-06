@@ -28,6 +28,7 @@
 | 🔒 AI 금지 폴더: 상속/정규화/우회 경로, AI 액션 거부, 에이전트 읽기 도구·검색 RAG·메모리 자동 저장, 해제는 재인증             | `apps/gateway/src/ai/policy.test.ts`, `ai.integration.test.ts`, `agent/memory.test.ts`, E2E 9 | `07`                                |
 
 E2E: `docker compose -f compose.yaml -f compose.e2e.yaml up -d` 후 `pnpm test:e2e`(phase10은 메일 계정/LLM provider가 없으면 테스트 메일 서버와 가짜 LLM으로 만든다).
+파일 이름순으로는 `phase10`이 `phase2`보다 앞이라, Playwright 프로젝트 `chromium-late`(`phase1x`, `chromium`에 의존)로 나눠 1~9단계가 끝난 뒤에 돈다.
 
 ## 구성 요약
 
