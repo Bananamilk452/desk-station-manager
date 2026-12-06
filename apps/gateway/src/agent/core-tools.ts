@@ -1,4 +1,6 @@
+import { parseDocId } from "@desk/search";
 import { z } from "zod";
+import type { AiPolicyService } from "../ai/policy.ts";
 import type { SearchService } from "../search/service.ts";
 import type { RunContext } from "./service.ts";
 import { readSkillFile, type SkillCatalog } from "./skills.ts";
@@ -6,7 +8,7 @@ import type { AgentToolEntry } from "./tools.ts";
 
 // 코어 에이전트 도구: search(키워드 RAG, T6.25), load_skill / read_skill_file (T6.37)
 
-const SOURCES = ["file", "note", "mail", "event", "contact"] as const;
+const SOURCES = ["file", "note", "mail", "event", "contact", "task"] as const;
 
 /** 검색 결과의 하이라이트 표시(\u0002 … \u0003)를 뗀다 (스포트라이트 화면용) */
 // oxlint-disable-next-line no-control-regex
@@ -21,13 +23,34 @@ const searchInput = z.object({
     .describe("검색어 (키워드). 결과가 없으면 동의어/짧은 낱말로 다시 찾는다"),
   sources: z
     .array(z.enum(SOURCES))
-    .max(5)
+    .max(6)
     .optional()
-    .describe("찾을 곳 (file, note, mail, event, contact). 없으면 전부"),
+    .describe("찾을 곳 (file, note, mail, event, contact, task). 없으면 전부"),
   limit: z.number().int().min(1).max(20).default(8),
 });
 
-export function searchTool(search: SearchService): AgentToolEntry {
+/** 검색 결과를 AI 금지 폴더로 거른다 (T10.18). 걸러낸 개수만 알린다 */
+async function allowedOnly<T>(
+  items: T[],
+  key: (x: T) => { source: string; externalId: string } | null,
+  policy: Pick<AiPolicyService, "checkDoc">,
+): Promise<{ kept: T[]; blocked: number }> {
+  const kept: T[] = [];
+  let blocked = 0;
+  for (const it of items) {
+    const k = key(it);
+    if (k === null || (await policy.checkDoc(k.source, k.externalId))) kept.push(it);
+    else blocked++;
+  }
+  return { kept, blocked };
+}
+
+const LIVE_SOURCE: Record<string, string> = { files: "file", notes: "note", mail: "mail" };
+
+export function searchTool(
+  search: SearchService,
+  policy: Pick<AiPolicyService, "checkDoc">,
+): AgentToolEntry {
   return {
     name: "search",
     description:
@@ -40,11 +63,13 @@ export function searchTool(search: SearchService): AgentToolEntry {
     moduleId: null,
     execute: async (raw, ctx) => {
       const input = searchInput.parse(raw);
-      const chunks = await search.chunks(input.query, {
+      const found = await search.chunks(input.query, {
         limit: input.limit,
         ...(input.sources === undefined ? {} : { sources: input.sources }),
       });
-      if (chunks.length > 0)
+      // 🔒 AI 금지 폴더의 청크는 RAG 컨텍스트에 넣지 않는다
+      const { kept: chunks, blocked } = await allowedOnly(found, (c) => parseDocId(c.docId), policy);
+      if (found.length > 0)
         return {
           via: "index",
           items: chunks.map((c) => ({
@@ -53,6 +78,7 @@ export function searchTool(search: SearchService): AgentToolEntry {
             uri: c.uri,
             text: c.text.slice(0, 2000),
           })),
+          ...(blocked > 0 ? { aiBlockedCount: blocked } : {}),
         };
       // 인덱스가 비었거나 엔진이 없으면 소스별 검색(스니펫)으로 대신한다
       const wanted: Record<(typeof SOURCES)[number], string> = {
@@ -61,16 +87,26 @@ export function searchTool(search: SearchService): AgentToolEntry {
         mail: "mail",
         event: "calendar",
         contact: "contacts",
+        task: "tasks",
       };
       const ids = (input.sources ?? [...SOURCES]).map((s) => wanted[s]);
       const items: Array<{ source: string; title: string; uri: string; text: string }> = [];
+      let blockedLive = 0;
       for (const s of search.sources().filter((x) => ids.includes(x.id))) {
         try {
           const r = await search.searchSource(s.id, input.query, {
             limit: input.limit,
             signal: ctx.signal,
           });
-          for (const it of r.items)
+          const docSource = LIVE_SOURCE[s.id];
+          const filtered = await allowedOnly(
+            r.items,
+            (it) => (docSource === undefined ? null : { source: docSource, externalId: it.id }),
+            policy,
+          );
+          const kept = filtered.kept;
+          blockedLive += filtered.blocked;
+          for (const it of kept)
             items.push({
               source: s.id,
               title: stripMarks(it.title),
@@ -81,7 +117,11 @@ export function searchTool(search: SearchService): AgentToolEntry {
           // 한 소스 실패는 건너뛴다
         }
       }
-      return { via: "live", items: items.slice(0, input.limit * 2) };
+      return {
+        via: "live",
+        items: items.slice(0, input.limit * 2),
+        ...(blockedLive > 0 ? { aiBlockedCount: blockedLive } : {}),
+      };
     },
   };
 }

@@ -1,7 +1,13 @@
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import { onModuleError, toAppError, validate } from "@desk/module-files/http";
+import { toVirtualPath } from "@desk/module-files/safe-path";
 import { validateNewName } from "@desk/module-files/shared/paths";
-import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
+import {
+  defineServerModule,
+  type ModuleContext,
+  type ResourceInfo,
+} from "@desk/module-sdk/server";
 import { AppError, ErrorCode } from "@desk/shared";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -9,7 +15,7 @@ import { manifest } from "../manifest.ts";
 import { exportMarkdown } from "@desk/module-files/docs-tools";
 import { notesAgentTools } from "./agent-tools.ts";
 import { notesConnector } from "./search.ts";
-import { MAX_NOTE_BYTES, Vault, VaultError, vaultVirtual } from "./vault.ts";
+import { MAX_NOTE_BYTES, NOTE_EXT, Vault, VaultError, vaultVirtual } from "./vault.ts";
 
 // notes 서버 (SPEC 7.2, T2.24~T2.33). 경로 검증은 files 모듈의 resolveSafePath를 그대로 쓴다.
 
@@ -157,6 +163,32 @@ export function createNotesApp(ctx: ModuleContext, vault: Vault) {
   return app;
 }
 
+/** 메모 항목 확인: `.md`이고 파일 볼륨 안에 실제로 있는 파일만 */
+async function noteAt(
+  ctx: ModuleContext,
+  id: string,
+): Promise<{ vault: string; info: ResourceInfo } | null> {
+  if (!id.startsWith("/") || !NOTE_EXT.test(id)) return null;
+  const s = await readNotesSettings(ctx);
+  const r = await vaultOf(ctx)
+    .resolve(s.vaultPath, id, { mustExist: true })
+    .catch(() => null);
+  if (r === null || !r.exists) return null;
+  const st = await stat(r.real).catch(() => null);
+  if (st === null || !st.isFile()) return null;
+  // AI 금지 판단은 심볼릭 링크를 푼 실제 위치로 한다
+  const real = (await toVirtualPath(vaultOf(ctx).root, r.real)) ?? r.virtual;
+  return {
+    vault: s.vaultPath,
+    info: {
+      ref: { kind: "note", id: r.virtual },
+      title: path.posix.basename(r.virtual).replace(NOTE_EXT, ""),
+      uri: `/app/notes?path=${encodeURIComponent(r.virtual)}`,
+      scope: { type: "path", path: real.normalize("NFC") },
+    },
+  };
+}
+
 const vaults = new WeakMap<ModuleContext, Vault>();
 function vaultOf(ctx: ModuleContext): Vault {
   let v = vaults.get(ctx);
@@ -178,6 +210,22 @@ export const serverModule = defineServerModule({
     },
   ],
   agentTools: (ctx) => notesAgentTools(ctx, vaultOf(ctx), () => readNotesSettings(ctx)),
+  // 모듈 SDK v7: 메모 항목 (할 일 링크 검증, AI 액션 입력). ID는 파일 볼륨 가상 경로(`/Notes/a.md`)
+  resources: (ctx) => [
+    {
+      kind: "note",
+      describe: async (id) => {
+        const note = await noteAt(ctx, id);
+        return note === null ? null : note.info;
+      },
+      read: async (id) => {
+        const note = await noteAt(ctx, id);
+        if (note === null) return null;
+        const n = await vaultOf(ctx).read(note.vault, note.info.ref.id);
+        return { ...note.info, text: n.content, etag: n.etag };
+      },
+    },
+  ],
   // 볼트 위치가 바뀌면 메모 인덱스를 다시 맞춘다
   onSettingsChange: async (_value, ctx) => {
     await ctx.search.resync("note");

@@ -9,6 +9,7 @@ import { ipAllowlist, originCheck, requestContext, setupAndAuth } from "./http/m
 import type { Logger } from "./logger.ts";
 import { davRoutes } from "./dav/proxy.ts";
 import { accountRoutes, davApiRoutes } from "./routes/accounts.ts";
+import { aiActionRoutes, aiPolicyRoutes } from "./routes/ai.ts";
 import { agentRoutes } from "./routes/agent.ts";
 import { llmRoutes } from "./routes/llm.ts";
 import { kdeconnectRoutes } from "./routes/kdeconnect.ts";
@@ -70,7 +71,9 @@ function apiRoutes(deps: AppDeps, core: Core, upgradeWebSocket: NodeUpgradeWebSo
       .route("/agent", agentRoutes(core))
       .route("/terminal", terminalRoutes(core, upgradeWebSocket))
       .route("/monitor", monitorRoutes(core))
-      .route("/kdeconnect", kdeconnectRoutes(core)),
+      .route("/kdeconnect", kdeconnectRoutes(core))
+      .route("/ai-actions", aiActionRoutes(core))
+      .route("/ai-policies", aiPolicyRoutes(core)),
   );
 }
 

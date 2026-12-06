@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, dedupeMemories, memoryBlock, toMemoryItem } from "./memory.ts";
+import {
+  buildRetainItem,
+  cleanText,
+  dedupeMemories,
+  memoryBlock,
+  retainSettingsSchema,
+  toMemoryItem,
+} from "./memory.ts";
+import { isAiBlocked } from "./service.ts";
 
 // T6.50 🔒 recall 블록: 지시가 아닌 참고 자료, 태그 흉내 무력화, 오염 표시, 사실/observation 중복 제거
 
@@ -37,5 +45,42 @@ describe("memoryBlock", () => {
     expect(d).toHaveLength(2);
     expect(d[0]?.tags).toContain("tainted");
     expect(cleanText("a  b | Involving: user, x")).toBe("a b");
+  });
+});
+
+describe("buildRetainItem (T10.18 🔒 AI 금지 항목)", () => {
+  it("AI 금지 결과를 받은 도구 호출은 입력(경로)과 결과를 남기지 않는다", () => {
+    const s = retainSettingsSchema.parse({ memoryRetainToolResults: true });
+    const item = buildRetainItem(
+      [
+        { type: "user", text: "급여 메모 읽어 줘" },
+        { type: "tool-call", id: "c1", name: "read_note", input: { path: "/비밀/급여.md" } },
+        {
+          type: "tool-result",
+          id: "c1",
+          name: "read_note",
+          ok: true,
+          aiBlocked: true,
+          summary: '{"aiBlocked":true,"item":"메모"}',
+        },
+        { type: "tool-call", id: "c2", name: "read_note", input: { path: "/공개/회의.md" } },
+        { type: "tool-result", id: "c2", name: "read_note", ok: true, summary: "회의 내용" },
+      ],
+      s,
+      () => "notes",
+      { id: "r1", tainted: false },
+    );
+    expect(item?.content).not.toContain("/비밀/급여.md");
+    expect(item?.content).toContain("read_note (AI 금지 항목)");
+    expect(item?.content).toContain("/공개/회의.md");
+    expect(item?.content).toContain("회의 내용");
+  });
+
+  it("isAiBlocked: 결과, 목록 항목, 걸러낸 개수", () => {
+    expect(isAiBlocked({ aiBlocked: true })).toBe(true);
+    expect(isAiBlocked([{ id: 1 }, { aiBlocked: true }])).toBe(true);
+    expect(isAiBlocked({ items: [{ id: 1 }, { aiBlocked: true }] })).toBe(true);
+    expect(isAiBlocked({ items: [], aiBlockedCount: 2 })).toBe(true);
+    expect(isAiBlocked({ items: [{ id: 1 }] })).toBe(false);
   });
 });

@@ -1,10 +1,15 @@
-import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
+import {
+  aiBlockedResult,
+  defineServerModule,
+  type ModuleContext,
+} from "@desk/module-sdk/server";
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
 import { mailAgentTools } from "./agent-tools.ts";
 import { errorText } from "./connect.ts";
 import { DraftService } from "./drafts.ts";
 import { IdentityService } from "./identities.ts";
+import { mailResources } from "./resources.ts";
 import { createMailApp } from "./routes.ts";
 import { mailConnector } from "./search.ts";
 import { MailService } from "./service.ts";
@@ -94,16 +99,18 @@ export const serverModule = defineServerModule({
           .object({ query: z.string().default(""), limit: z.number().default(10) })
           .parse(input);
         const res = await servicesOf(ctx).svc.list({ q: q.query, limit: q.limit });
-        return res.items.map((m) => ({
-          id: m.id,
-          subject: m.subject,
-          from: m.from,
-          date: m.date,
-          snippet: m.snippet,
-        }));
+        // 🔒 T10.18: AI 금지 폴더의 메일은 제목/미리보기 대신 표시만 남긴다
+        return Promise.all(
+          res.items.map(async (m) =>
+            (await ctx.aiPolicy.check({ kind: "mail", id: m.id })).allowed
+              ? { id: m.id, subject: m.subject, from: m.from, date: m.date, snippet: m.snippet }
+              : { id: m.id, ...aiBlockedResult("메일") },
+          ),
+        );
       },
     },
   ],
+  resources: (ctx) => mailResources(servicesOf(ctx).svc),
   health: async (ctx) => {
     const { accounts } = await servicesOf(ctx).svc.overview();
     const failing = accounts.filter(

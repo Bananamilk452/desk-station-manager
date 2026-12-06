@@ -99,13 +99,63 @@ const retainEvent = z
   })
   .loose();
 
-const retainSettingsSchema = z.object({
+export const retainSettingsSchema = z.object({
   memoryEnabled: z.boolean().default(true),
   memoryAutoRetain: z.boolean().default(true),
   memoryRetainToolResults: z.boolean().default(false),
   memoryExcludeModules: z.array(z.string()).default([]),
 });
 type RetainSettings = z.infer<typeof retainSettingsSchema>;
+
+/** run 이벤트 → retain 항목 (도구 결과 원문은 설정이 켜졌을 때만) */
+export function buildRetainItem(
+  events: Array<z.infer<typeof retainEvent>>,
+  s: RetainSettings,
+  toolModule: (name: string) => string | null,
+  run: { id: string; tainted: boolean },
+) {
+  // 🔒 T10.18: AI 금지 항목을 만난 도구 호출은 입력(경로/ID)과 결과를 남기지 않는다
+  const blockedCalls = new Set(
+    events.filter((e) => e.type === "tool-result" && e["aiBlocked"] === true).map((e) => e["id"]),
+  );
+  const lines: string[] = [];
+  const modules = new Set<string>();
+  for (const e of events) {
+    if (e.type === "user") lines.push(`사용자: ${e.text ?? ""}`);
+    else if (e.type === "assistant") lines.push(`비서: ${e.text ?? ""}`);
+    else if (e.type === "tool-call") {
+      lines.push(
+        blockedCalls.has(e["id"])
+          ? `[도구 호출] ${e.name ?? ""} (AI 금지 항목)`
+          : `[도구 호출] ${e.name ?? ""} ${toText(e.input).slice(0, 300)}`,
+      );
+      const m = toolModule(e.name ?? "");
+      if (m !== null) modules.add(m);
+    } else if (e.type === "tool-result") {
+      const ok = e.ok === true;
+      lines.push(
+        s.memoryRetainToolResults && ok && e["aiBlocked"] !== true
+          ? `[도구 결과] ${e.name ?? ""}: ${e.summary ?? ""}`
+          : `[도구 결과] ${e.name ?? ""}: ${ok ? "성공" : "실패"}`,
+      );
+    }
+  }
+  if ([...modules].some((m) => s.memoryExcludeModules.includes(m))) return null;
+  if (lines.length === 0) return null;
+  const metadata: Record<string, string> = {
+    run_id: run.id,
+    tainted: run.tainted ? "true" : "false",
+    modules: scrubString([...modules].join(",")),
+  };
+  return {
+    content: scrubString(lines.join("\n")).slice(0, 60_000),
+    documentId: `run:${run.id}`,
+    timestamp: new Date().toISOString(),
+    context: "agent run",
+    metadata,
+    tags: run.tainted ? [TAINTED_TAG] : [],
+  };
+}
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
 
@@ -162,40 +212,7 @@ export function createMemoryService(deps: {
   const buildRetain = async (runId: string, s: RetainSettings) => {
     const run = await db.query.agentRuns.findFirst({ where: eq(schema.agentRuns.id, runId) });
     if (run === undefined) return null;
-    const events = z.array(retainEvent).parse(run.events);
-    const lines: string[] = [];
-    const modules = new Set<string>();
-    for (const e of events) {
-      if (e.type === "user") lines.push(`사용자: ${e.text ?? ""}`);
-      else if (e.type === "assistant") lines.push(`비서: ${e.text ?? ""}`);
-      else if (e.type === "tool-call") {
-        lines.push(`[도구 호출] ${e.name ?? ""} ${toText(e.input).slice(0, 300)}`);
-        const m = deps.toolModule(e.name ?? "");
-        if (m !== null) modules.add(m);
-      } else if (e.type === "tool-result") {
-        const ok = e.ok === true;
-        lines.push(
-          s.memoryRetainToolResults && ok
-            ? `[도구 결과] ${e.name ?? ""}: ${e.summary ?? ""}`
-            : `[도구 결과] ${e.name ?? ""}: ${ok ? "성공" : "실패"}`,
-        );
-      }
-    }
-    if ([...modules].some((m) => s.memoryExcludeModules.includes(m))) return null;
-    if (lines.length === 0) return null;
-    const metadata: Record<string, string> = {
-      run_id: run.id,
-      tainted: run.tainted ? "true" : "false",
-      modules: scrubString([...modules].join(",")),
-    };
-    return {
-      content: scrubString(lines.join("\n")).slice(0, 60_000),
-      documentId: `run:${run.id}`,
-      timestamp: new Date().toISOString(),
-      context: "agent run",
-      metadata,
-      tags: run.tainted ? [TAINTED_TAG] : [],
-    };
+    return buildRetainItem(z.array(retainEvent).parse(run.events), s, deps.toolModule, run);
   };
 
   const service: MemoryService = {

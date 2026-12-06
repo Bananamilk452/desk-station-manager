@@ -8,6 +8,7 @@
     "./server": "./server/index.ts",
     "./web": "./web/index.ts",
     "./safe-path": "./server/safe-path.ts",
+    "./ai-policy": "./server/ai-policy.ts",
     "./fs-utils": "./server/fs-utils.ts",
     "./archive": "./server/archive.ts",
     "./docs-tools": "./server/docs-tools.ts",

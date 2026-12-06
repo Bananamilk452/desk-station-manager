@@ -1,6 +1,7 @@
 import { opendir, readFile, stat } from "node:fs/promises";
-import type { AgentToolDef, ModuleContext } from "@desk/module-sdk/server";
+import { aiBlockedResult, type AgentToolDef, type ModuleContext } from "@desk/module-sdk/server";
 import { z } from "zod";
+import { checkAiPath } from "./ai-policy.ts";
 import { previewKindOf } from "../shared/kinds.ts";
 import { isReservedPath, joinPath } from "../shared/paths.ts";
 import { resolveSafePath } from "./safe-path.ts";
@@ -23,7 +24,7 @@ export function isReadableText(name: string): boolean {
   return k === "text" || k === "code" || k === "markdown";
 }
 
-export function filesAgentTools(_ctx: ModuleContext, root: string): AgentToolDef[] {
+export function filesAgentTools(ctx: ModuleContext, root: string): AgentToolDef[] {
   const listFiles: AgentToolDef<typeof listInput> = {
     name: "list_files",
     description: "폴더 안의 파일과 하위 폴더 목록 (이름, 크기, 수정 시각)",
@@ -31,12 +32,16 @@ export function filesAgentTools(_ctx: ModuleContext, root: string): AgentToolDef
     input: listInput,
     execute: async (input) => {
       const dir = await resolveSafePath(root, input.path, { mustExist: true });
+      // 🔒 T10.18: AI 금지 폴더는 안의 이름도 보여 주지 않는다
+      if (!(await checkAiPath(ctx, root, dir.virtual)).allowed)
+        return { path: dir.virtual, ...aiBlockedResult("폴더") };
       const items: Array<{
         name: string;
         path: string;
         type: "file" | "dir";
         size: number;
         mtime: string;
+        aiBlocked?: true;
       }> = [];
       let total = 0;
       for await (const e of await opendir(dir.real)) {
@@ -47,6 +52,18 @@ export function filesAgentTools(_ctx: ModuleContext, root: string): AgentToolDef
         if (!e.isFile() && !e.isDirectory()) continue;
         const s = await stat(`${dir.real}/${e.name}`).catch(() => null);
         if (s === null) continue;
+        // 금지된 하위 폴더/파일은 목록에서 이름만 표시한다
+        if (!(await ctx.aiPolicy.check({ kind: "file", id: p })).allowed) {
+          items.push({
+            name: "(AI 금지 항목)",
+            path: "",
+            type: e.isDirectory() ? "dir" : "file",
+            size: 0,
+            mtime: "",
+            aiBlocked: true,
+          });
+          continue;
+        }
         items.push({
           name: e.name,
           path: p,
@@ -76,6 +93,8 @@ export function filesAgentTools(_ctx: ModuleContext, root: string): AgentToolDef
     input: readInput,
     execute: async (input) => {
       const f = await resolveSafePath(root, input.path, { mustExist: true });
+      if (!(await checkAiPath(ctx, root, f.virtual)).allowed)
+        return { path: f.virtual, ...aiBlockedResult("파일") };
       const s = await stat(f.real);
       if (!s.isFile()) throw new Error("파일이 아닙니다");
       if (!isReadableText(f.virtual))

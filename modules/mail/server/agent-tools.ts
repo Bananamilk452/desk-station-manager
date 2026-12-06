@@ -1,4 +1,4 @@
-import type { AgentToolDef, ModuleContext } from "@desk/module-sdk/server";
+import { aiBlockedResult, type AgentToolDef, type ModuleContext } from "@desk/module-sdk/server";
 import { z } from "zod";
 import { formatAddress, splitAddresses, type Draft } from "../shared/types.ts";
 import type { DraftService } from "./drafts.ts";
@@ -90,6 +90,9 @@ export function mailAgentTools(
     untrusted: true,
     input: getMailInput,
     execute: async (input) => {
+      // 🔒 T10.18: AI 금지 폴더의 메일은 본문을 읽지 않는다
+      if (!(await ctx.aiPolicy.check({ kind: "mail", id: input.id })).allowed)
+        return { id: input.id, ...aiBlockedResult("메일") };
       const { row, parsed } = await s.svc.parsed(input.id);
       const text =
         parsed.text.length > 30_000 ? `${parsed.text.slice(0, 30_000)}\n…(잘림)` : parsed.text;

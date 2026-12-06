@@ -1,6 +1,7 @@
 import path from "node:path";
+import { checkAiPath } from "@desk/module-files/ai-policy";
 import { validateNewName } from "@desk/module-files/shared/paths";
-import type { AgentToolDef, ModuleContext } from "@desk/module-sdk/server";
+import { aiBlockedResult, type AgentToolDef, type ModuleContext } from "@desk/module-sdk/server";
 import { unifiedDiff } from "@desk/shared";
 import { z } from "zod";
 import { MAX_NOTE_BYTES, NOTE_EXT, type Vault, vaultVirtual } from "./vault.ts";
@@ -82,6 +83,10 @@ export function notesAgentTools(
     input: readInput,
     execute: async (input) => {
       const s = await settings();
+      // 🔒 T10.18: AI 금지 폴더의 메모는 내용을 읽지 않는다
+      const virtual = vaultVirtual(s.vaultPath, input.path);
+      if (!(await checkAiPath(ctx, vault.root, virtual, "note")).allowed)
+        return { path: input.path, ...aiBlockedResult("메모") };
       const n = await vault.read(s.vaultPath, input.path);
       const content =
         n.content.length > MAX_READ_CHARS
