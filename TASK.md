@@ -17,7 +17,7 @@
 - [x] Q2. 사용할 외부 서비스 목록 (Gmail, Outlook, Google Calendar, 회사 계정 여부) → 3단계 전까지
 - [x] Q3. Mailgun 사용 방식: Gmail 별칭 경유 유지 vs 직접 발송 전환 → 4단계 전까지
 - [x] Q4. 메일 변경(읽음/삭제)을 원본 서버에 반드시 반영해야 하는지 → 4단계 전까지
-- [ ] Q5. 할 일을 폰 할 일 앱(DAVx⁵ + tasks.org 등)과 동기화해야 하는지 (R21 저장소 결정) → 10단계 전까지
+- [x] Q5. 할 일을 폰 할 일 앱(DAVx⁵ + tasks.org 등)과 동기화해야 하는지 (R21 저장소 결정) → 10단계 전까지 (답: 하지 않음, Postgres만)
 - [ ] Q6. 백업 저장 위치 (별도 디스크, NAS(SFTP), S3 호환 등) → 14단계 전까지
 - [ ] Q7. 공유 링크를 사설망 밖에서 받게 할 계획이 있는지 (공유 경로 허용 대역) → 11단계 전까지
 - [ ] Q8. 사용하는 폰 종류 (안드로이드 공유 타깃 / iOS 단축어 중 먼저 검증할 것) → 13단계 전까지
@@ -48,7 +48,7 @@
 | R18 ✅ | 문서 생성 한국어 글꼴: reportlab TTF(Pretendard) 등록, LibreOffice 렌더링 글꼴 (ADR 033: 방식 확정, 실제 렌더링은 구현 시 테스트). TS `docx`/`pdfmake` 안은 폐기 (ADR 037: reportlab Pretendard TTF, LibreOffice Noto CJK 렌더링/추출 확인. PDF 양식 필드 한글은 불가) | 7.10.4 | 6단계 |
 | R20 ✅ | Hermes `microsoft-office`/`pdf` 스크립트 구조, 의존성/라이선스 (ADR 033: 확인됨), 스크립트별 CLI/JSON 스펙 → zod 매핑 (구현 시) (ADR 037: Hermes 2ce45c3, 30개 도구 계약 `tools.json`) | 7.10.4 | 6단계 |
 | R19 ✅ | Hindsight: OSS API 인증, LLM 프록시에 필요한 OpenAI API 범위, RAM/이미지 크기, 오프라인 모델, pgvector 이미지/백업, 한국어 품질 (ADR 032) (ADR 036: API 키 인증, chat/completions json_object/json_schema만, 이미지 1.84GB/RAM 2.2GB, hs-embed-1 첫 기동 다운로드, pgvector 0.8.7-pg18) | 7.10.5 | 6단계 |
-| R21 | 할 일 저장소: Postgres 원본 vs Radicale VTODO(폰 동기화), 하위 작업/칸반 순서 표현 (Q5 답변 반영) | 7.16 | 10단계 |
+| R21 ✅ | 할 일 저장소: Postgres 원본 vs Radicale VTODO(폰 동기화), 하위 작업/칸반 순서 표현 (Q5 답변 반영) (ADR 043: Postgres 원본, 폰 동기화 없음, 실수 position, 깊이 3) | 7.16 | 10단계 |
 | R22 | 버전 저장소: 전체 파일 해시 vs 청크 중복 제거(FastCDC), 압축 방식(zstd 등), diff 라이브러리 | 7.18 | 11단계 |
 | R23 | 자동화: pg-boss 스케줄의 cron/시간대 처리 범위, 웹훅 서명 방식(HMAC 헤더 형식) | 7.20 | 12단계 |
 | R24 | 대시보드 그리드 라이브러리 (터치, 리사이즈, 유지보수 상태) | 7.21 | 12단계 |
@@ -499,30 +499,30 @@
 **선행**: Q5, R21
 
 ### tasks (7.16)
-- [ ] T10.1 🔍 ADR: 할 일 저장소 (Postgres 원본 vs Radicale VTODO, R21, Q5)
-- [ ] T10.2 `tasks`, `task_projects`, `task_links` 테이블과 마이그레이션 (상태, 마감/시작일/시간대, 우선순위, 태그, 부모 ID, 정렬 순서, RRULE)
-- [ ] T10.3 할 일 CRUD API (zod), 하위 작업 깊이 제한, 순서 변경
-- [ ] T10.4 반복: ical.js `Recur`로 다음 회차 계산, 완료 시 다음 회차 생성, 완료일/마감일 기준. 시간대/DST 테스트
-- [ ] T10.5 🔒 링크: 메일/노트/일정/파일 식별자를 각 모듈 검증 함수로 확인, 끊긴 링크 표시, 각 모듈 화면에 연결된 할 일 표시
-- [ ] T10.6 할 일 앱 UI: 오늘/예정/전체 보기, 필터(프로젝트/태그/우선순위/상태), 상세 편집, 하위 작업
-- [ ] T10.7 칸반 보드 (`dnd-kit`, 상태 열, 드래그로 상태/순서 변경)
-- [ ] T10.8 빠른 추가: 자연어 마감(ADR 028 파서), `#태그`, `+프로젝트`, `!우선순위`. 스포트라이트 `>` 액션
-- [ ] T10.9 calendar 마감 레이어 (켜기/끄기, 클릭 시 할 일 열기, 드래그로 마감 변경)
-- [ ] T10.10 `tasks.due` 알림 (pg-boss 스케줄, 미리 알림 설정, 알림 액션 "완료"/"내일로 미루기"), 마감 변경 시 재예약
-- [ ] T10.11 mail 읽기 화면 "할 일로 만들기" (링크 포함)
-- [ ] T10.12 에이전트 도구: `list_tasks`, `get_task`(read) / `create_task`, `update_task`, `complete_task`(write, 미리보기) / `delete_task`(destructive)
-- [ ] T10.13 검색 커넥터 `task` (`IndexDoc.source`에 추가)
+- [x] T10.1 🔍 ADR: 할 일 저장소 (Postgres 원본 vs Radicale VTODO, R21, Q5) (ADR 043: Postgres 원본, 폰 동기화 없음)
+- [x] T10.2 `tasks`, `task_projects`, `task_links` 테이블과 마이그레이션 (상태, 마감/시작일/시간대, 우선순위, 태그, 부모 ID, 정렬 순서, RRULE) (0007, `@desk/db/tasks`)
+- [x] T10.3 할 일 CRUD API (zod), 하위 작업 깊이 제한, 순서 변경 (깊이 3, 순환 금지, 실수 position)
+- [x] T10.4 반복: ical.js `Recur`로 다음 회차 계산, 완료 시 다음 회차 생성, 완료일/마감일 기준. 시간대/DST 테스트
+- [x] T10.5 🔒 링크: 메일/노트/일정/파일 식별자를 각 모듈 검증 함수로 확인, 끊긴 링크 표시, 각 모듈 화면에 연결된 할 일 표시 (모듈 SDK v7 항목 제공자, ADR 044. 메일/메모 화면에 표시)
+- [x] T10.6 할 일 앱 UI: 오늘/예정/전체 보기, 필터(프로젝트/태그/우선순위/상태), 상세 편집, 하위 작업
+- [x] T10.7 칸반 보드 (`dnd-kit`, 상태 열, 드래그로 상태/순서 변경)
+- [x] T10.8 빠른 추가: 자연어 마감(ADR 028 파서), `#태그`, `+프로젝트`, `!우선순위`. 스포트라이트 `>` 액션 (`> 할 일 …`, 반복 "매주 금요일"/"평일"도. 파서는 `@desk/shared/nl-date`로 옮김)
+- [x] T10.9 calendar 마감 레이어 (켜기/끄기, 클릭 시 할 일 열기, 드래그로 마감 변경)
+- [x] T10.10 `tasks.due` 알림 (pg-boss 스케줄, 미리 알림 설정, 알림 액션 "완료"/"내일로 미루기"), 마감 변경 시 재예약 (startAfter 작업 + 5분 보조 확인, `ctx.onNotificationAction`)
+- [x] T10.11 mail 읽기 화면 "할 일로 만들기" (링크 포함)
+- [x] T10.12 에이전트 도구: `list_tasks`, `get_task`(read) / `create_task`, `update_task`, `complete_task`(write, 미리보기) / `delete_task`(destructive)
+- [x] T10.13 검색 커넥터 `task` (`IndexDoc.source`에 추가)
 
 ### AI 액션 (7.17)
-- [ ] T10.14 `modules/ai-actions` 골격, 액션 레지스트리 (요약, 번역, 답장 초안, 분류, 할 일/일정 추출, 교정), 액션별 `getModel` 용도와 프롬프트 버전
-- [ ] T10.15 🔒 `POST /api/ai-actions/run`: 서버가 대상 내용을 직접 읽음(메일은 정화 텍스트), `<untrusted_content>` 래핑, 도구 없음, SSE 스트리밍, usage 용도 `ai_action:<id>`, 예산 차단
-- [ ] T10.16 구조화 결과(추출, 분류) zod 검증, 실패 시 재시도/오류 표시
-- [ ] T10.17 `ai_action_cache`: 키 = 액션/옵션/모델/프롬프트 버전/입력 해시, TTL, "다시 생성", 전체 비우기, 대상 삭제 시 같이 삭제
-- [ ] T10.18 🔒 `ai_policies` AI 금지 폴더(메일 폴더, 노트/파일 폴더, 상속)와 `aiPolicy.check()` 한 함수. AI 액션, 에이전트 읽기 도구, 검색 RAG 청크, 메모리 자동 저장에 적용하고 테스트 (자동화는 T12.11에서 같은 함수 사용)
-- [ ] T10.19 mail UI: AI 액션 메뉴, 결과 패널, 적용(답장 초안 → 작성 창, 분류 → 라벨/이동, 추출 → 항목 선택 후 할 일/일정 생성)
-- [ ] T10.20 notes UI: AI 액션 메뉴, 교정/번역 diff 적용(etag 충돌 시 실패), 추출 적용
-- [ ] T10.21 🔒 적용 전에는 저장/발송이 없음을 테스트 (run API가 어떤 쓰기도 하지 않음)
-- [ ] T10.22 AI 금지 폴더 설정 UI (메일 폴더 메뉴, 파일/노트 폴더 메뉴, 설정 앱 목록)
+- [x] T10.14 `modules/ai-actions` 골격, 액션 레지스트리 (요약, 번역, 답장 초안, 분류, 할 일/일정 추출, 교정), 액션별 `getModel` 용도와 프롬프트 버전 (실행기는 gateway 코어, ADR 045)
+- [x] T10.15 🔒 `POST /api/ai-actions/run`: 서버가 대상 내용을 직접 읽음(메일은 정화 텍스트), `<untrusted_content>` 래핑, 도구 없음, SSE 스트리밍, usage 용도 `ai_action:<id>`, 예산 차단
+- [x] T10.16 구조화 결과(추출, 분류) zod 검증, 실패 시 재시도/오류 표시
+- [x] T10.17 `ai_action_cache`: 키 = 액션/옵션/모델/프롬프트 버전/입력 해시, TTL, "다시 생성", 전체 비우기, 대상 삭제 시 같이 삭제
+- [x] T10.18 🔒 `ai_policies` AI 금지 폴더(메일 폴더, 노트/파일 폴더, 상속)와 `aiPolicy.check()` 한 함수. AI 액션, 에이전트 읽기 도구, 검색 RAG 청크, 메모리 자동 저장에 적용하고 테스트 (자동화는 T12.11에서 같은 함수 사용)
+- [x] T10.19 mail UI: AI 액션 메뉴, 결과 패널, 적용(답장 초안 → 작성 창, 분류 → 라벨/이동, 추출 → 항목 선택 후 할 일/일정 생성) (메일에 라벨이 없어 분류는 폴더 이동)
+- [x] T10.20 notes UI: AI 액션 메뉴, 교정/번역 diff 적용(etag 충돌 시 실패), 추출 적용 (분류는 태그 덧붙이기)
+- [x] T10.21 🔒 적용 전에는 저장/발송이 없음을 테스트 (run API가 어떤 쓰기도 하지 않음)
+- [x] T10.22 AI 금지 폴더 설정 UI (메일 폴더 메뉴, 파일/노트 폴더 메뉴, 설정 앱 목록)
 
 ---
 
@@ -562,8 +562,8 @@
 **완료 기준**: "매일 아침 8시 브리핑" 규칙이 돌고, "메일이 오면 일정 등록 제안"이 승인 알림으로 오며, 드라이런으로 미리 확인한다. 허용 목록 밖의 쓰기와 `destructive`/`external` 동작은 자동 실행되지 않는다. 대시보드 위젯 배치가 기기별로 저장된다.
 **선행**: R23, R24
 
-### 모듈 SDK v7
-- [ ] T12.1 ADR: 모듈 SDK v7 (`widgets`, `automation.triggers`/`actions`, 매니페스트 변경)
+### 모듈 SDK v8
+- [ ] T12.1 ADR: 모듈 SDK v8 (`widgets`, `automation.triggers`/`actions`, 매니페스트 변경) (10단계에서 v7을 썼다, ADR 044)
 - [ ] T12.2 `WidgetDef`, `AutomationTriggerDef`, `AutomationActionDef` 타입과 로더 등록, `GET /api/modules` 직렬화
 
 ### automation (7.20)
@@ -595,8 +595,8 @@
 **완료 기준**: 폰에서 앱을 전체 화면으로 쓰고 하단 내비게이션으로 전환한다. 안드로이드 "공유"로 링크/텍스트/이미지를 노트, 파일, 할 일, 에이전트에 저장하고, iOS 단축어로 `/api/capture`에 메모를 보낸다.
 **선행**: T9.1, Q8, R25
 
-### 모듈 SDK v8
-- [ ] T13.1 ADR: 모듈 SDK v8 (`app.mobile`, `shareTargets`, 매니페스트 변경)
+### 모듈 SDK v9
+- [ ] T13.1 ADR: 모듈 SDK v9 (`app.mobile`, `shareTargets`, 매니페스트 변경)
 
 ### 모바일 셸 (7.15.1)
 - [ ] T13.2 셸 전환: 화면 폭/터치 기준 자동 선택, `device` 설정으로 강제
