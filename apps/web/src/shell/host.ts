@@ -2,6 +2,7 @@ import { ApiRequestError, type HostApi } from "@desk/module-sdk/web";
 import { toast } from "sonner";
 import { getDeviceId } from "../lib/device.ts";
 import { disablePush, enablePush, getPushState, shownNotifications } from "../lib/push.ts";
+import { applyUpdate, getPwaState, promptInstall, subscribePwa } from "../lib/pwa.ts";
 import { useThemeStore } from "../lib/theme.ts";
 import { registerPasskey } from "../lib/webauthn.ts";
 import { webModuleMap } from "../modules/registry.ts";
@@ -74,6 +75,12 @@ export const hostApi: HostApi = {
     open: (q) => useSpotlightStore.getState().show(q),
     hotkeys: () => useSpotlightStore.getState().hotkeys,
     setHotkeys: (k) => useSpotlightStore.getState().setHotkeys(k),
+  },
+  pwa: {
+    state: getPwaState,
+    subscribe: subscribePwa,
+    install: promptInstall,
+    applyUpdate,
   },
 };
 

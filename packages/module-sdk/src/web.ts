@@ -44,6 +44,22 @@ export interface PushState {
   standalone: boolean;
 }
 
+/** PWA 설치/업데이트 상태 (T9.1, ADR 042) */
+export interface PwaState {
+  secureContext: boolean;
+  ios: boolean;
+  /** 설치한 앱(standalone)으로 실행 중인가 */
+  standalone: boolean;
+  /** 브라우저 설치 프롬프트를 띄울 수 있는가 (Chrome/Edge의 beforeinstallprompt) */
+  canInstall: boolean;
+  /** 이 브라우저에서 설치를 마쳤다 (appinstalled) */
+  installed: boolean;
+  /** Service Worker가 이 페이지를 제어하고 앱 셸을 캐시해 두었다 (오프라인으로 열 수 있음) */
+  offlineReady: boolean;
+  /** 새 버전 Service Worker가 설치되어 기다리는 중 */
+  updateReady: boolean;
+}
+
 /** 셸이 앱에 주는 기능 */
 export interface HostApi {
   deviceId: string;
@@ -77,6 +93,16 @@ export interface HostApi {
     open: (query?: string) => void;
     hotkeys: () => SpotlightHotkey[];
     setHotkeys: (keys: SpotlightHotkey[]) => void;
+  };
+  // ── PWA (ADR 042) ──
+  pwa: {
+    /** 바뀌기 전까지 같은 객체를 돌려준다 (useSyncExternalStore용) */
+    state: () => PwaState;
+    subscribe: (fn: () => void) => () => void;
+    /** 브라우저 설치 프롬프트. 띄울 수 없으면 "unavailable" */
+    install: () => Promise<"accepted" | "dismissed" | "unavailable">;
+    /** 기다리는 새 버전으로 바꾸고 새로고침한다 */
+    applyUpdate: () => void;
   };
 }
 

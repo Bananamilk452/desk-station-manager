@@ -24,8 +24,8 @@ export interface InstantItem {
 const SETTINGS: Array<{ tab: string; title: string; keywords: string[] }> = [
   {
     tab: "general",
-    title: "일반 (테마, 스포트라이트 단축키)",
-    keywords: ["테마", "다크", "라이트", "단축키", "theme"],
+    title: "일반 (앱 설치, 테마, 스포트라이트 단축키)",
+    keywords: ["테마", "다크", "라이트", "단축키", "theme", "설치", "PWA", "홈 화면", "install"],
   },
   { tab: "modules", title: "앱 설정", keywords: ["모듈", "앱", "settings"] },
   {

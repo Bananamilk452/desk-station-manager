@@ -2,11 +2,23 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { bundleReport } from "./build/bundle-report.ts";
+import { precompress } from "./build/precompress.ts";
+import { swPrecache } from "./build/sw-precache.ts";
 
 const gatewayUrl = process.env["GATEWAY_URL"] ?? "http://localhost:8080";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    bundleReport({ initialGzipBudgetKb: 160 }),
+    swPrecache({
+      shellModules: ["src/auth/LoginPage.tsx", "src/shell/Desktop.tsx"],
+      staticFiles: ["favicon.svg", "manifest.webmanifest", "icons/icon-192.png"],
+    }),
+    precompress(),
+  ],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

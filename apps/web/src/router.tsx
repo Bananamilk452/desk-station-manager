@@ -3,19 +3,17 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   redirect,
-  useLocation,
-  useSearch,
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { meQuery, statusQuery } from "./api/queries.ts";
-import { LoginPage } from "./auth/LoginPage.tsx";
-import { OAuthCallback } from "./auth/OAuthCallback.tsx";
-import { SetupWizard } from "./setup/SetupWizard.tsx";
-import { Desktop } from "./shell/Desktop.tsx";
+import { RouteError } from "./shell/RouteError.tsx";
 
 // 라우팅 (T1.14): 설치 전에는 마법사만, 로그인 전에는 로그인 화면만 열린다.
+// 화면 코드는 경로마다 따로 로드한다 (T9.2): 로그인 화면이 바탕화면/스포트라이트 코드를 받지 않는다.
+// lazyRouteComponent는 beforeLoad 다음 로드 단계에서 청크를 미리 받아 두므로 Suspense 깜빡임이 없다.
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -30,7 +28,7 @@ const setupRoute = createRoute({
     const status = await context.queryClient.fetchQuery(statusQuery);
     if (status.installed) throw redirect({ to: "/login" });
   },
-  component: SetupWizard,
+  component: lazyRouteComponent(() => import("./setup/SetupWizard.tsx"), "SetupWizard"),
 });
 
 const loginRoute = createRoute({
@@ -43,17 +41,14 @@ const loginRoute = createRoute({
     const me = await context.queryClient.fetchQuery(meQuery);
     if (me !== null) throw redirect({ to: "/" });
   },
-  component: function Login() {
-    const search = useSearch({ from: "/login" });
-    return <LoginPage redirect={search.redirect} />;
-  },
+  component: lazyRouteComponent(() => import("./auth/LoginPage.tsx"), "LoginRoute"),
 });
 
 /** OAuth 리디렉션 도착 (T3.3). 셸 밖에서 열리고, 세션은 API 요청에서 확인한다 */
 const oauthCallbackRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/oauth/callback",
-  component: OAuthCallback,
+  component: lazyRouteComponent(() => import("./auth/OAuthCallback.tsx"), "OAuthCallback"),
 });
 
 /** 바탕화면 레이아웃: 하위 경로(/, /app/$appId)가 바뀌어도 셸은 다시 마운트되지 않는다 */
@@ -71,11 +66,7 @@ const shellRoute = createRoute({
       });
     }
   },
-  component: function Shell() {
-    const location = useLocation();
-    const link = location.pathname.startsWith("/app/") ? location.href : undefined;
-    return <Desktop initialLink={link} />;
-  },
+  component: lazyRouteComponent(() => import("./shell/Desktop.tsx"), "ShellRoute"),
 });
 
 const desktopRoute = createRoute({
@@ -98,7 +89,12 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {
-  return createRouter({ routeTree, context: { queryClient }, defaultPreload: false });
+  return createRouter({
+    routeTree,
+    context: { queryClient },
+    defaultPreload: false,
+    defaultErrorComponent: RouteError,
+  });
 }
 
 declare module "@tanstack/react-router" {

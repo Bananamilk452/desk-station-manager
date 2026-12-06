@@ -9,9 +9,9 @@ import {
 } from "@desk/ui/components/tooltip";
 import { cn } from "@desk/ui/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { MoonIcon, SearchIcon, SunIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useShallow } from "zustand/react/shallow";
 import { fetchHealth } from "../api/client.ts";
@@ -19,10 +19,10 @@ import { modulesQuery } from "../api/queries.ts";
 import { resolveTheme, useThemeStore } from "../lib/theme.ts";
 import { webModuleMap } from "../modules/registry.ts";
 import { HttpBanner } from "./HttpBanner.tsx";
+import { OfflineBanner, useUpdateToast } from "./PwaStatus.tsx";
 import { openApp } from "./host.ts";
 import { Launcher } from "./Launcher.tsx";
 import { parseAppLink } from "./links.ts";
-import { Spotlight } from "./spotlight/Spotlight.tsx";
 import { useSpotlightStore } from "./spotlight/store.ts";
 import { useShellLayout } from "./layout.ts";
 import { NotificationCenter } from "./notifications/NotificationCenter.tsx";
@@ -31,6 +31,30 @@ import { ReauthDialog } from "./reauth.tsx";
 import { rectForZone, type SnapZone } from "./windows/geometry.ts";
 import { useWindowStore } from "./windows/store.ts";
 import { WindowFrame } from "./windows/WindowFrame.tsx";
+
+// 스포트라이트는 처음 열 때 로드한다 (T9.2): 자연어 날짜 파서, 퍼지 검색, 계산기가 첫 화면 번들에서 빠진다.
+const Spotlight = lazy(() =>
+  import("./spotlight/Spotlight.tsx").then((m) => ({ default: m.Spotlight })),
+);
+
+function LazySpotlight({ onLogout }: { onLogout: () => void }) {
+  const open = useSpotlightStore((s) => s.open);
+  const [loaded, setLoaded] = useState(open);
+  if (open && !loaded) setLoaded(true);
+  if (!loaded) return null;
+  return (
+    <Suspense fallback={null}>
+      <Spotlight onLogout={onLogout} />
+    </Suspense>
+  );
+}
+
+/** 셸 경로 컴포넌트 (router.tsx에서 lazyRouteComponent로 로드) */
+export function ShellRoute() {
+  const location = useLocation();
+  const link = location.pathname.startsWith("/app/") ? location.href : undefined;
+  return <Desktop initialLink={link} />;
+}
 
 export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
   const navigate = useNavigate();
@@ -61,6 +85,7 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
   }, [navigate, queryClient]);
 
   useNotificationStream({ onOpenLink: openLink, onLogout: logout });
+  useUpdateToast();
 
   // 스포트라이트 단축키 (T5.13): 기본 Ctrl+K / Alt+Space, 설정 > 일반에서 바꾼다. 입력 칸 안에서도 동작한다
   const hotkeys = useSpotlightStore((s) => s.hotkeys);
@@ -101,6 +126,7 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
     <TooltipProvider delayDuration={200}>
       <div className="flex h-full flex-col bg-gradient-to-br from-desktop-from via-desktop-via to-desktop-to text-foreground">
         <HttpBanner />
+        <OfflineBanner />
         <main ref={areaRef} data-testid="desktop" className="relative flex-1 overflow-hidden">
           <SakuraPetals />
           {preview !== null && (
@@ -199,7 +225,7 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
           <Clock />
         </footer>
         <ReauthDialog />
-        <Spotlight onLogout={() => void doLogout()} />
+        <LazySpotlight onLogout={() => void doLogout()} />
         <Toaster theme={theme} position="bottom-right" richColors={false} offset={{ bottom: 60 }} />
       </div>
     </TooltipProvider>
