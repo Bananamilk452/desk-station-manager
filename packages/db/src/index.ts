@@ -55,9 +55,11 @@ export {
   inArray,
   isNotNull,
   isNull,
+  like,
   lt,
   lte,
   ne,
   or,
   sql,
+  sum,
 } from "drizzle-orm";
