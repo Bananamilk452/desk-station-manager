@@ -23,6 +23,8 @@ import { setupRoutes } from "./routes/setup.ts";
 import { shareRoutes } from "./routes/shares.ts";
 import { versionRoutes } from "./routes/versions.ts";
 import { sharePublicRoutes } from "./share/public.ts";
+import { hookRoutes } from "./automation/hooks.ts";
+import { automationRoutes } from "./routes/automation.ts";
 import { auditRoutes, moduleRoutes, systemRoutes } from "./routes/system.ts";
 
 export interface AppDeps {
@@ -78,7 +80,8 @@ function apiRoutes(deps: AppDeps, core: Core, upgradeWebSocket: NodeUpgradeWebSo
       .route("/ai-actions", aiActionRoutes(core))
       .route("/ai-policies", aiPolicyRoutes(core))
       .route("/versions", versionRoutes(core))
-      .route("/shares", shareRoutes(core)),
+      .route("/shares", shareRoutes(core))
+      .route("/automation", automationRoutes(core)),
   );
 }
 
@@ -139,6 +142,8 @@ export function createAppWithWs(deps: AppDeps): {
     );
     // 공개 공유 경로 (T11.15): 인증 미들웨어(/api/*) 밖. 앱 셸을 싣지 않는 최소 페이지
     app.route("/s", sharePublicRoutes(core));
+    // 자동화 웹훅 (T12.5): 규칙별 시크릿으로만 인증한다. 아래 세션/Origin 미들웨어보다 먼저 등록해 그 밖에 둔다
+    app.route("/api/hooks", hookRoutes(core));
     app.use("/api/*", originCheck(core));
     app.use("/api/*", setupAndAuth(core));
     app.route("/", apiRoutes(deps, core, nodeWs.upgradeWebSocket));

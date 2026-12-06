@@ -135,6 +135,8 @@ export function createKdeconnectService(deps: {
   filesRoot: string;
   inboxDir: string | null;
   now?: () => number;
+  /** 자동화 트리거 이벤트 (12단계, ADR 050): 배터리 변화, 폰 알림 */
+  emit?: (triggerId: string, event: { data: Record<string, unknown>; summary?: string }) => void;
 }): KdeconnectService {
   const { client, logger } = deps;
   const now = deps.now ?? Date.now;
@@ -156,8 +158,35 @@ export function createKdeconnectService(deps: {
     return client;
   };
 
+  /** 배터리 값이 바뀌면 자동화에 알린다 (규칙마다 기준이 달라 판단은 트리거가 한다) */
+  const emitBattery = (prev: KdeBridgeStatus | null, next: KdeBridgeStatus) => {
+    if (deps.emit === undefined) return;
+    for (const d of next.devices) {
+      if (!d.paired || d.battery === null) continue;
+      const before = prev?.devices.find((x) => x.id === d.id)?.battery ?? null;
+      if (
+        before !== null &&
+        before.charge === d.battery.charge &&
+        before.charging === d.battery.charging
+      )
+        continue;
+      deps.emit("kdeconnect.battery_low", {
+        data: {
+          phone: {
+            device: d.name,
+            charge: d.battery.charge,
+            charging: d.battery.charging,
+            previousCharge: before?.charge ?? null,
+          },
+        },
+        summary: `${d.name} 배터리 ${d.battery.charge}%`,
+      });
+    }
+  };
+
   const bridgeStatus = async (): Promise<KdeBridgeStatus> => {
     const s = await need().status().catch(mapBridgeError);
+    emitBattery(lastStatus, s);
     lastStatus = s;
     return s;
   };
@@ -295,6 +324,18 @@ export function createKdeconnectService(deps: {
         map.set(e.notification.id, e.notification);
         notifs.set(e.deviceId, map);
         publish("notification", { deviceId: e.deviceId, notification: e.notification });
+        if (isNew)
+          deps.emit?.("kdeconnect.notification", {
+            data: {
+              phone: {
+                device: deviceName(e.deviceId) ?? e.deviceId,
+                app: e.notification.appName,
+                title: e.notification.title,
+                text: e.notification.text || e.notification.ticker,
+              },
+            },
+            summary: `${e.notification.appName} 알림`,
+          });
         const s = await settings();
         if (isNew && s.mirrorNotifications) {
           const n = e.notification;

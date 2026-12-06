@@ -23,12 +23,18 @@ export interface GateInput {
   /** 도구가 원래 선언한 위험도 (MCP는 external) */
   baseRisk: AgentToolRisk;
   tainted: boolean;
+  /**
+   * 자동화 허용 목록에 있는 도구 (ADR 050). write만 승인 없이 실행한다.
+   * destructive/external(원래 위험도 포함)은 이 값과 상관없이 승인 + 재인증이다.
+   */
+  autoAllowed?: boolean;
 }
 
 export function gateFor(i: GateInput): ApprovalGate {
   if (i.risk === "destructive" || i.risk === "external") return "approve_reauth";
   if (i.tainted && i.baseRisk === "external") return "approve_reauth";
-  if (i.risk === "write") return "approve";
+  if (i.risk === "write")
+    return i.autoAllowed === true && i.baseRisk === "write" ? "auto" : "approve";
   return "auto";
 }
 

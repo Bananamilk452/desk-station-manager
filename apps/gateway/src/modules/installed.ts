@@ -1,6 +1,7 @@
 import { serverModule as accounts } from "@desk/module-accounts/server";
 import { serverModule as agent } from "@desk/module-agent/server";
 import { serverModule as aiActions } from "@desk/module-ai-actions/server";
+import { serverModule as automation } from "@desk/module-automation/server";
 import { serverModule as calendar } from "@desk/module-calendar/server";
 import { serverModule as contacts } from "@desk/module-contacts/server";
 import type { ServerModule } from "@desk/module-sdk/server";
@@ -28,6 +29,7 @@ export const installedModules: ServerModule[] = [
   tasks,
   agent,
   aiActions,
+  automation,
   llmSettings,
   terminal,
   monitor,

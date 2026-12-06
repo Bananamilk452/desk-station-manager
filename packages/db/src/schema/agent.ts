@@ -35,6 +35,12 @@ export const agentRuns = pgTable(
     error: text("error"),
     /** 이번 turn이 시작된 시각 (실행 시간 제한) */
     turnStartedAt: timestamp("turn_started_at", { withTimezone: true }),
+    /** 자동화가 시작한 run (ADR 050): `{ kind: "automation", ruleId, runId }` */
+    origin: jsonb("origin").$type<Record<string, unknown>>(),
+    /** 쓸 수 있는 도구 이름 (없으면 전체) */
+    toolScope: jsonb("tool_scope").$type<string[]>(),
+    /** 승인 없이 실행할 write 도구 (자동화 허용 목록) */
+    autoAllow: jsonb("auto_allow").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
