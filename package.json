@@ -13,7 +13,7 @@
     "format:check": "oxfmt --check",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test --project=chromium",
+    "test:e2e": "playwright test --project=chromium --project=chromium-late",
     "test:e2e:core": "playwright test --project=core",
     "cli": "pnpm --filter @desk/gateway cli",
     "db:generate": "pnpm --filter @desk/db generate"

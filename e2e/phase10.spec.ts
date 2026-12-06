@@ -341,11 +341,15 @@ test("스포트라이트 `> 할 일 …`로 빠르게 추가한다 (T10.8)", asy
 
 test("캘린더 마감 레이어: 켜고 끄고, 누르면 할 일을 연다 (T10.9)", async () => {
   await closeWindows(page);
-  await openApp(page, "calendar");
+  // 내일 하루 보기 (월 보기는 일정이 많으면 "+N개 더보기"로 접힌다)
+  await openApp(page, "calendar", { date: kstDate(1) });
   const w = win(page, "calendar");
+  await w.getByRole("tab", { name: "일", exact: true }).click();
   const ev = w.locator(".desk-task-event").filter({ hasText: "분기 보고서 제출" });
   await expect(ev.first()).toBeVisible();
+  await w.getByRole("tab", { name: "월", exact: true }).click();
   await shot(page, "03-calendar-task-layer");
+  await w.getByRole("tab", { name: "일", exact: true }).click();
   await w.getByLabel("할 일 마감 표시").click();
   await expect(w.locator(".desk-task-event")).toHaveCount(0);
   await w.getByLabel("할 일 마감 표시").click();
