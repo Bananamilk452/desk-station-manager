@@ -3,6 +3,7 @@ export * from "./agent.ts";
 export * from "./api.ts";
 export * from "./diff.ts";
 export * from "./errors.ts";
+export * from "./history.ts";
 export * from "./kdeconnect.ts";
 export * from "./llm.ts";
 export * from "./schemas.ts";

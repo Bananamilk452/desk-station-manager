@@ -194,6 +194,8 @@ export {
 } from "./agent.ts";
 export { aiActionCache, aiPolicies } from "./ai.ts";
 export { taskLinks, taskProjects, tasks } from "./tasks.ts";
+export { fileVersions, versionBlobs } from "./versions.ts";
+export { shareAccessLog, shareLinks } from "./shares.ts";
 
 /** DAV 전용 앱 비밀번호 (T3.12). 원문은 저장하지 않고 HMAC만 둔다. */
 export const davAppPasswords = pgTable("dav_app_passwords", {
