@@ -27,6 +27,47 @@ const textOf = (c: unknown): string =>
           .join("")
       : "";
 
+function addDays(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** AI 액션 응답 (e2e/phase10). 입력 본문은 <untrusted_content> 안에 있다 */
+function aiActionReply(action: string, prompt: string): string {
+  const body = (
+    /<untrusted_content[^>]*>\n([\s\S]*?)\n<\/untrusted_content>/.exec(prompt)?.[1] ?? ""
+  ).replace(/^\[(메일|메모) 제목\][^\n]*\n\n?/, "");
+  const today =
+    /오늘: (\d{4}-\d{2}-\d{2})/.exec(prompt)?.[1] ?? new Date().toISOString().slice(0, 10);
+  switch (action) {
+    case "summarize":
+      return "- 거래처가 2027년 상반기 견적서를 요청했다\n- 회신 마감은 금요일\n- 다음 주 화요일 오후 2시에 미팅 제안";
+    case "translate":
+      return body.includes("견적")
+        ? "Hello, please send us the quote for the first half of 2027 by Friday."
+        : "Translated text";
+    case "reply_draft":
+      return "안녕하세요.\n\n견적 요청 잘 받았습니다. 금요일까지 견적서를 보내 드리겠습니다.\n\n감사합니다.";
+    case "classify": {
+      const labels = JSON.parse(/라벨 목록: (\[.*\])/.exec(prompt)?.[1] ?? "[]") as string[];
+      const label = labels.find((l) => l.includes("업무")) ?? labels[0] ?? "업무";
+      return JSON.stringify({ label, confidence: 0.92, reason: "거래처 견적 요청이다" });
+    }
+    case "extract":
+      return `\`\`\`json\n${JSON.stringify({
+        items: [
+          { type: "task", title: "견적서 회신", due: addDays(today, 3) },
+          { type: "event", title: "견적 미팅", start: `${addDays(today, 8)}T14:00` },
+        ],
+      })}\n\`\`\``;
+    case "proofread":
+      return body.replace(/됬/g, "됐").replace(/할께/g, "할게").replace(/몇일/g, "며칠");
+    default:
+      return "알 수 없는 AI 액션";
+  }
+}
+
 /** 시나리오: 마지막 user 발화 → 첫 도구 호출. 도구 결과를 받으면 다음 단계 또는 마지막 답변 */
 function plan(
   messages: ChatMessage[],
@@ -41,6 +82,10 @@ function plan(
   const toolResults = after.filter((m) => m.role === "tool").map((m) => textOf(m.content));
   const called = after.flatMap((m) => (m.tool_calls ?? []).map((t) => t.function.name));
   const has = (n: string) => toolNames.includes(n);
+
+  // 10단계: AI 액션 (도구 없음, 결과만). 프롬프트 첫 줄의 `[AI 액션: <id>]`로 고른다
+  const aiAction = /^\[AI 액션: ([a-z_]+)/.exec(user)?.[1];
+  if (aiAction !== undefined) return { text: aiActionReply(aiAction, user) };
 
   if (/기억해/.test(user) && has("remember")) {
     if (!called.includes("remember"))

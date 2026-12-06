@@ -296,7 +296,7 @@ function Calendar({ params }: AppProps) {
             allDay: t.dueTime === null,
             color: "transparent",
             textColor: "var(--foreground)",
-            classNames: ["desk-task-event", ...(t.status === "done" ? ["is-done"] : [])],
+            className: t.status === "done" ? "desk-task-event is-done" : "desk-task-event",
             editable: t.status !== "done",
             durationEditable: false,
           }))

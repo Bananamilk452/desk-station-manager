@@ -12,13 +12,10 @@ export const manifest = defineModule({
   settings: {
     scope: "system",
     schema: z.object({
-      remindersEnabled: z
-        .boolean()
-        .default(true)
-        .meta({
-          title: "마감 알림",
-          description: "마감이 되면 알림을 보낸다 (할 일마다 끌 수 있다)",
-        }),
+      remindersEnabled: z.boolean().default(true).meta({
+        title: "마감 알림",
+        description: "마감이 되면 알림을 보낸다 (할 일마다 끌 수 있다)",
+      }),
       defaultReminder: z
         .number()
         .int()
