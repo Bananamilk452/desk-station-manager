@@ -1,6 +1,12 @@
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { defineServerModule, type ModuleContext, type ResourceInfo } from "@desk/module-sdk/server";
+import {
+  defineServerModule,
+  type AutomationEvent,
+  type ModuleContext,
+  type ResourceInfo,
+} from "@desk/module-sdk/server";
+import { fileEventsOf, filesAutomation } from "./automation.ts";
 import { manifest } from "../manifest.ts";
 import { parentPath } from "../shared/paths.ts";
 import type { ChangedEvent, TaskInfo } from "../shared/types.ts";
@@ -52,15 +58,22 @@ export function createFilesServices(ctx: ModuleContext): FilesServices {
   };
 }
 
+const RECENT_EVENTS = 50;
+
 const state = new WeakMap<
   ModuleContext,
-  { svc: FilesServices; watcher: FileWatcher | null; timer: NodeJS.Timeout | null }
+  {
+    svc: FilesServices;
+    watcher: FileWatcher | null;
+    timer: NodeJS.Timeout | null;
+    recent: AutomationEvent[];
+  }
 >();
 
 function servicesOf(ctx: ModuleContext) {
   let s = state.get(ctx);
   if (s === undefined) {
-    s = { svc: createFilesServices(ctx), watcher: null, timer: null };
+    s = { svc: createFilesServices(ctx), watcher: null, timer: null, recent: [] };
     state.set(ctx, s);
   }
   return s;
@@ -79,6 +92,12 @@ async function startWatcher(ctx: ModuleContext) {
       ctx.publish("changed", batch);
       // 외부(SMB 등) 변경의 버전 기록 (T11.6). gateway가 경로별로 디바운스한다
       ctx.versions.changed(batch.paths);
+      // 자동화 트리거 "파일 변경" (SDK v9). 최근 이벤트는 드라이런 샘플로 남긴다
+      for (const e of fileEventsOf(batch)) {
+        s.recent.unshift(e);
+        ctx.automation.emit("files.changed", e);
+      }
+      s.recent.splice(RECENT_EVENTS);
       // 검색 인덱싱 (T5.7): gateway 인덱서가 작업 큐에서 처리한다. `.md`는 notes 커넥터에도 알린다.
       void notifySearch(ctx, batch).catch((err: unknown) => {
         ctx.logger.warn({ err: String(err) }, "failed to enqueue search indexing");
@@ -165,6 +184,8 @@ export const serverModule = defineServerModule({
     ...docsAgentTools(ctx, { root: filesRoot(ctx), trash: servicesOf(ctx).svc.trash }),
   ],
   resources: (ctx) => [{ kind: "file", describe: (id) => describeFile(ctx, id) }],
+  // 모듈 SDK v9: 자동화 트리거 (ADR 049)
+  automation: (ctx) => filesAutomation(() => servicesOf(ctx).recent),
   stop: async (ctx) => {
     const s = servicesOf(ctx);
     if (s.timer !== null) clearInterval(s.timer);

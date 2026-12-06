@@ -2,6 +2,7 @@ import { aiBlockedResult, defineServerModule, type ModuleContext } from "@desk/m
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
 import { mailAgentTools } from "./agent-tools.ts";
+import { mailAutomation } from "./automation.ts";
 import { errorText } from "./connect.ts";
 import { DraftService } from "./drafts.ts";
 import { IdentityService } from "./identities.ts";
@@ -89,12 +90,21 @@ export const serverModule = defineServerModule({
       input: z.object({
         query: z.string().max(200).default(""),
         limit: z.number().int().min(1).max(20).default(10),
+        unread: z.boolean().default(false).describe("안 읽은 메일만"),
       }),
       execute: async (input: unknown) => {
         const q = z
-          .object({ query: z.string().default(""), limit: z.number().default(10) })
+          .object({
+            query: z.string().default(""),
+            limit: z.number().default(10),
+            unread: z.boolean().default(false),
+          })
           .parse(input);
-        const res = await servicesOf(ctx).svc.list({ q: q.query, limit: q.limit });
+        const res = await servicesOf(ctx).svc.list({
+          limit: q.limit,
+          ...(q.query === "" ? {} : { q: q.query }),
+          ...(q.unread ? { unread: true } : {}),
+        });
         // 🔒 T10.18: AI 금지 폴더의 메일은 제목/미리보기 대신 표시만 남긴다
         return Promise.all(
           res.items.map(async (m) =>
@@ -107,6 +117,8 @@ export const serverModule = defineServerModule({
     },
   ],
   resources: (ctx) => mailResources(servicesOf(ctx).svc),
+  // 모듈 SDK v9: 자동화 트리거/동작 (ADR 049)
+  automation: (ctx) => mailAutomation(servicesOf(ctx).svc),
   health: async (ctx) => {
     const { accounts } = await servicesOf(ctx).svc.overview();
     const failing = accounts.filter(
