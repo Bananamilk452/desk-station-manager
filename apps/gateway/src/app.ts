@@ -20,6 +20,9 @@ import { notificationRoutes } from "./routes/notifications.ts";
 import { searchRoutes } from "./routes/search.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { setupRoutes } from "./routes/setup.ts";
+import { shareRoutes } from "./routes/shares.ts";
+import { versionRoutes } from "./routes/versions.ts";
+import { sharePublicRoutes } from "./share/public.ts";
 import { auditRoutes, moduleRoutes, systemRoutes } from "./routes/system.ts";
 
 export interface AppDeps {
@@ -73,7 +76,9 @@ function apiRoutes(deps: AppDeps, core: Core, upgradeWebSocket: NodeUpgradeWebSo
       .route("/monitor", monitorRoutes(core))
       .route("/kdeconnect", kdeconnectRoutes(core))
       .route("/ai-actions", aiActionRoutes(core))
-      .route("/ai-policies", aiPolicyRoutes(core)),
+      .route("/ai-policies", aiPolicyRoutes(core))
+      .route("/versions", versionRoutes(core))
+      .route("/shares", shareRoutes(core)),
   );
 }
 
@@ -132,6 +137,8 @@ export function createAppWithWs(deps: AppDeps): {
         },
       }),
     );
+    // 공개 공유 경로 (T11.15): 인증 미들웨어(/api/*) 밖. 앱 셸을 싣지 않는 최소 페이지
+    app.route("/s", sharePublicRoutes(core));
     app.use("/api/*", originCheck(core));
     app.use("/api/*", setupAndAuth(core));
     app.route("/", apiRoutes(deps, core, nodeWs.upgradeWebSocket));

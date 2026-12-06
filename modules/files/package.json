@@ -11,6 +11,8 @@
     "./ai-policy": "./server/ai-policy.ts",
     "./fs-utils": "./server/fs-utils.ts",
     "./archive": "./server/archive.ts",
+    "./download": "./server/download.ts",
+    "./streams": "./server/streams.ts",
     "./docs-tools": "./server/docs-tools.ts",
     "./http": "./server/http.ts",
     "./test-ctx": "./server/test-ctx.ts",
