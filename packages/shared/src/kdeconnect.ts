@@ -38,8 +38,13 @@ export const kdeconnectSettingsSchema = z.object({
     description: "폰에서 복사한 글을 폰 앱에 보여 준다 (서버에 저장하지 않고 메모리에만 둔다)",
   }),
   agentTools: z.boolean().default(true).meta({
-    title: "에이전트 send_phone_file",
-    description: "에이전트가 파일을 폰으로 보내는 도구. 호출마다 승인 + 본인 확인이 필요하다",
+    title: "에이전트 폰 도구",
+    description:
+      "에이전트가 파일을 폰으로 보내는 send_phone_file, 문자를 보내는 send_sms. 호출마다 승인 + 본인 확인이 필요하다",
+  }),
+  sms: z.boolean().default(true).meta({
+    title: "문자",
+    description: "폰 문자 대화를 보고 보낸다. 끄면 문자 API와 send_sms가 막힌다",
   }),
 });
 export type KdeconnectSettings = z.infer<typeof kdeconnectSettingsSchema>;
@@ -88,6 +93,40 @@ export const kdeBridgeStatusSchema = z.object({
 });
 export type KdeBridgeStatus = z.infer<typeof kdeBridgeStatusSchema>;
 
+// ── 문자 (ADR 041) ──
+
+/** 안드로이드 문자 종류: 1 받은 문자, 2 보낸 문자, 3 임시, 4 보낼 편지함, 5 실패, 6 대기 */
+export const SMS_OUTGOING_TYPES: readonly number[] = [2, 3, 4, 5, 6];
+
+export const kdeSmsMessageSchema = z.object({
+  threadId: z.number().int(),
+  id: z.number().int(),
+  body: z.string().max(20_000),
+  addresses: z.array(z.string().max(64)).max(32),
+  /** ms epoch */
+  date: z.number(),
+  type: z.number().int(),
+  read: z.boolean(),
+  outgoing: z.boolean(),
+});
+export type KdeSmsMessage = z.infer<typeof kdeSmsMessageSchema>;
+
+/** 문자 받는 사람: 전화번호(숫자, +, 공백, -, 괄호) 또는 단축 번호. 숫자 3~20자리 🔒 */
+export const smsAddressSchema = z
+  .string()
+  .trim()
+  .max(32)
+  .refine((v) => {
+    if (!/^\+?[0-9 ()-]+$/.test(v)) return false;
+    const digits = v.replace(/\D/g, "").length;
+    return digits >= 3 && digits <= 20;
+  }, "전화번호 형식이 아닙니다");
+
+export const smsSendSchema = z.object({
+  addresses: z.array(smsAddressSchema).min(1).max(10),
+  text: z.string().min(1).max(2000),
+});
+
 /** 브리지 → gateway 이벤트 (WS /events, JSON 텍스트 프레임) */
 export const kdeBridgeEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("devices") }),
@@ -110,6 +149,12 @@ export const kdeBridgeEventSchema = z.discriminatedUnion("type", [
   }),
   /** 폰에서 온 클립보드 (데스크가 넣은 값은 보내지 않는다) */
   z.object({ type: z.literal("clipboard"), text: z.string().max(1_000_000) }),
+  /** 문자 대화가 생기거나 바뀜 (새 문자, 보낸 문자, 기록 불러오기) */
+  z.object({
+    type: z.literal("sms"),
+    deviceId: z.string().regex(KDE_DEVICE_ID),
+    message: kdeSmsMessageSchema,
+  }),
 ]);
 export type KdeBridgeEvent = z.infer<typeof kdeBridgeEventSchema>;
 

@@ -10,12 +10,17 @@ import { WebSocket } from "ws";
 import type { Clipboard } from "./clipboard.ts";
 import { watchClipboard } from "./clipboard.ts";
 import type { DbusCall, DbusClient, DbusSignal } from "./dbus.ts";
-import { createKdeBridge, inboxName, parseSignalPath, resolveInside } from "./kde.ts";
+import { createKdeBridge, inboxName, parseSignalPath, parseSms, resolveInside } from "./kde.ts";
 import { bearerMatches, createBridgeServer, fromTailnet } from "./server.ts";
 
 const TOKEN = "k".repeat(43);
 const PHONE = "desk_e2e_fake_phone_00000000000001";
 const DP = `/modules/kdeconnect/devices/${PHONE}`;
+/** dbus-native가 주는 ConversationMessage variant: [[타입], [(event, body, a(s), date, type, read, thread, uid, sub, a(xsss))]] */
+const SMS_STRUCT = [
+  [{ type: "(" }],
+  [[1, "택배 도착", [["+82 10-3333-4444"]], 1700000000000, 1, 0, 2, 1008, 1, []]],
+];
 
 /** 가짜 kdeconnectd: 기기 하나, 호출 기록 */
 function fakeDbus() {
@@ -30,6 +35,7 @@ function fakeDbus() {
       "kdeconnect_share",
       "kdeconnect_notifications",
       "kdeconnect_contacts",
+      "kdeconnect_sms",
       "kdeconnect_runcommand",
     ],
     addresses: [] as string[],
@@ -43,6 +49,7 @@ function fakeDbus() {
       if (c.member === "announcedName") return Promise.resolve("데스크");
       if (c.member === "loadedPlugins") return Promise.resolve(state.plugins);
       if (c.member === "activeNotifications") return Promise.resolve(["1", "x/../2"]);
+      if (c.member === "activeConversations") return Promise.resolve([SMS_STRUCT]);
       return Promise.resolve(null);
     },
     getAll: (p, iface) => {
@@ -423,5 +430,90 @@ describe("클립보드", () => {
     expect(r.status).toBe(200);
     expect(s.cb.value).toBe("안녕");
     expect(s.db.calls.some((c) => c.member === "sendClipboard")).toBe(true);
+  });
+});
+
+describe("문자 (ADR 041)", () => {
+  it("ConversationMessage 구조체를 문자로 바꾸고 형식이 틀리면 버린다", () => {
+    expect(parseSms(SMS_STRUCT)).toEqual({
+      threadId: 2,
+      id: 1008,
+      body: "택배 도착",
+      addresses: ["+82 10-3333-4444"],
+      date: 1700000000000,
+      type: 1,
+      read: false,
+      outgoing: false,
+    });
+    expect(parseSms([[{}], [[1, "보냄", [["010"]], 1, 2, 1, 3, 4, -1, []]]])?.outgoing).toBe(true);
+    expect(parseSms([[{}], [["x", 1]]])).toBeNull();
+    expect(parseSms("nope")).toBeNull();
+  });
+  it("시그널로 받은 문자를 캐시에 넣고 이벤트로 보낸다. 대화를 읽으면 오래된 순", async () => {
+    const b = bridge();
+    const events: KdeBridgeEvent[] = [];
+    b.kde.subscribe((e) => events.push(e));
+    const iface = "org.kde.kdeconnect.device.conversations";
+    b.db.signal({
+      path: DP,
+      iface,
+      member: "conversationCreated",
+      body: [[[{}], [[1, "첫째", [["010"]], 100, 1, 1, 7, 1, -1, []]]]],
+    });
+    b.db.signal({
+      path: DP,
+      iface,
+      member: "conversationUpdated",
+      body: [[[{}], [[1, "둘째", [["010"]], 200, 2, 1, 7, 2, -1, []]]]],
+    });
+    expect(events.filter((e) => e.type === "sms")).toHaveLength(2);
+    // 대화를 다시 읽을 때 kdeconnectd가 같은 문자를 다시 보내도 이벤트는 다시 보내지 않는다 (새로 고침 고리 방지)
+    b.db.signal({
+      path: DP,
+      iface,
+      member: "conversationUpdated",
+      body: [[[{}], [[1, "둘째", [["010"]], 200, 2, 1, 7, 2, -1, []]]]],
+    });
+    expect(events.filter((e) => e.type === "sms")).toHaveLength(2);
+    setTimeout(
+      () => b.db.signal({ path: DP, iface, member: "conversationLoaded", body: [7, 2] }),
+      20,
+    );
+    const thread = await b.kde.smsThread(PHONE, 7, 50);
+    expect(thread.map((m) => m.body)).toEqual(["첫째", "둘째"]);
+    expect(b.db.calls.find((c) => c.member === "requestConversation")?.body).toEqual([7, 0, 50]);
+  });
+  it("대화 목록: 스레드마다 최근 문자 하나", async () => {
+    const s = await start();
+    const r = (await (await s.req(`/devices/${PHONE}/sms`)).json()) as {
+      items: Array<{ body: string }>;
+    };
+    expect(r.items.map((m) => m.body)).toEqual(["택배 도착"]);
+    expect(s.db.calls.some((c) => c.member === "requestAllConversationThreads")).toBe(true);
+  });
+  it("보내기: 번호/본문 검증 후 sendSms(avsavx)로 보낸다", async () => {
+    const s = await start();
+    const ok = await s.req(`/devices/${PHONE}/sms`, {
+      method: "POST",
+      body: JSON.stringify({ addresses: ["010-5555-6666"], text: "안녕" }),
+    });
+    expect(ok.status).toBe(200);
+    const sent = s.db.calls.find((c) => c.member === "sendSms");
+    expect(sent?.signature).toBe("avsavx");
+    expect(sent?.body).toEqual([[["(s)", ["010-5555-6666"]]], "안녕", [], -1]);
+    for (const bad of [
+      { addresses: ["abc"], text: "x" },
+      { addresses: ["010-1"], text: "" },
+      { addresses: [], text: "x" },
+    ]) {
+      const r = await s.req(`/devices/${PHONE}/sms`, { method: "POST", body: JSON.stringify(bad) });
+      expect(r.status).toBe(400);
+    }
+    expect((await s.req(`/devices/${PHONE}/sms/1;2`)).status).toBe(400);
+  });
+  it("문자 플러그인이 없으면 409", async () => {
+    const s = await start();
+    s.db.state.plugins = ["kdeconnect_share"];
+    expect((await s.req(`/devices/${PHONE}/sms`)).status).toBe(409);
   });
 });

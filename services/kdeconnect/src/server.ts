@@ -6,6 +6,7 @@ import {
   KDE_DEVICE_ID,
   KDE_NOTIFICATION_ID,
   phoneAddressSchema,
+  smsSendSchema,
 } from "@desk/shared";
 import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
@@ -142,6 +143,22 @@ export function createBridgeServer(opts: {
     }
     if (method === "POST" && op === "contacts" && m[3] === undefined)
       return [200, await kde.contacts(id)];
+    // 문자 (ADR 041)
+    if (method === "GET" && op === "sms" && m[3] === undefined)
+      return [200, { items: await kde.smsConversations(id) }];
+    if (method === "GET" && op === "sms" && m[3] !== undefined && m[4] === undefined) {
+      if (!/^[0-9]{1,18}$/.test(m[3])) return [400, { error: "대화 ID 형식 오류" }];
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      return [
+        200,
+        { items: await kde.smsThread(id, Number(m[3]), Number.isFinite(limit) ? limit : 50) },
+      ];
+    }
+    if (method === "POST" && op === "sms" && m[3] === undefined) {
+      const b = parse(smsSendSchema, await readJson(req));
+      await kde.sendSms(id, b.addresses, b.text);
+      return [200, { ok: true }];
+    }
     return [404, { error: "not found" }];
   };
 

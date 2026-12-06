@@ -31,12 +31,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        kdeconnect=${KDECONNECT_VERSION} dbus dbus-x11 xvfb xclip tini ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-# 플러그인 허용 목록 (ADR 040): 배터리/클립보드/연락처/알림/핑/공유만 남긴다.
+# 플러그인 허용 목록 (ADR 040, 041): 배터리/클립보드/연락처/알림/핑/공유/문자만 남긴다.
 # 원격 명령(runcommand), 원격 입력(mousepad), sftp, 화면 잠금 등은 지워서 폰이 요청해도 동작할 코드가 없게 한다.
 RUN set -eu; dir=/usr/lib/x86_64-linux-gnu/qt6/plugins/kdeconnect; \
     for f in "$dir"/kdeconnect_*.so; do \
       case "$(basename "$f" .so)" in \
-        kdeconnect_battery|kdeconnect_clipboard|kdeconnect_contacts|kdeconnect_notifications|kdeconnect_ping|kdeconnect_share) ;; \
+        kdeconnect_battery|kdeconnect_clipboard|kdeconnect_contacts|kdeconnect_notifications|kdeconnect_ping|kdeconnect_share|kdeconnect_sms) ;; \
         *) rm -f "$f" ;; \
       esac; \
     done; \

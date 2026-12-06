@@ -10,9 +10,11 @@ import {
   type KdeContacts,
   type KdeDevice,
   type KdeNotification,
+  type KdeSmsMessage,
+  SMS_OUTGOING_TYPES,
 } from "@desk/shared";
 import type { Clipboard } from "./clipboard.ts";
-import type { DbusClient, DbusSignal } from "./dbus.ts";
+import { variantValue, type DbusClient, type DbusSignal } from "./dbus.ts";
 
 // kdeconnectd D-Bus 인터페이스를 브리지 동작으로 감싼다 (T8.4, ADR 040). 경로/ID는 모두 다시 검증한다 🔒
 
@@ -22,6 +24,9 @@ const DEVICE = "org.kde.kdeconnect.device";
 const BATTERY = "org.kde.kdeconnect.device.battery";
 const NOTIFS = "org.kde.kdeconnect.device.notifications";
 const NOTIF = "org.kde.kdeconnect.device.notifications.notification";
+const CONVERSATIONS = "org.kde.kdeconnect.device.conversations";
+const SMS = "org.kde.kdeconnect.device.sms";
+const MAX_THREAD_MESSAGES = 500;
 
 /** 이미지에 남긴 플러그인 (나머지 .so는 Dockerfile에서 지운다) */
 export const ALLOWED_PLUGINS = [
@@ -31,6 +36,8 @@ export const ALLOWED_PLUGINS = [
   "kdeconnect_notifications",
   "kdeconnect_ping",
   "kdeconnect_share",
+  // ADR 041: 문자(SMS) 읽기/보내기
+  "kdeconnect_sms",
 ] as const;
 
 const MAX_VCARD_BYTES = 200_000;
@@ -109,6 +116,11 @@ export interface KdeBridge {
   share: (id: string, virtualPath: string) => Promise<{ name: string; size: number }>;
   sendClipboard: (id: string, text: string) => Promise<void>;
   contacts: (id: string) => Promise<KdeContacts>;
+  /** 문자 대화 목록 (스레드마다 최근 문자 하나, 최신순) */
+  smsConversations: (id: string) => Promise<KdeSmsMessage[]>;
+  /** 문자 대화 하나 (오래된 순, 최근 limit개) */
+  smsThread: (id: string, threadId: number, limit: number) => Promise<KdeSmsMessage[]>;
+  sendSms: (id: string, addresses: string[], text: string) => Promise<void>;
   /** 브리지 이벤트 구독 */
   subscribe: (fn: (e: KdeBridgeEvent) => void) => () => void;
   /** 페어링된 기기의 허용 목록 밖 플러그인을 끈다 (이미지에서 지웠지만 한 번 더) */
@@ -134,6 +146,50 @@ export function createKdeBridge(opts: KdeBridgeOptions): KdeBridge {
     }
   };
   const contactWaiters = new Map<string, Set<() => void>>();
+  /** 문자 캐시: 기기 → 스레드 → 문자 ID → 문자 (kdeconnectd 시그널로 채운다) */
+  const sms = new Map<string, Map<number, Map<number, KdeSmsMessage>>>();
+  const smsWaiters = new Set<{ deviceId: string; threadId: number | null; done: () => void }>();
+  /** 캐시에 넣는다. 처음 보거나 바뀐 문자면 true */
+  const storeSms = (deviceId: string, m: KdeSmsMessage): boolean => {
+    const threads = sms.get(deviceId) ?? new Map<number, Map<number, KdeSmsMessage>>();
+    const t = threads.get(m.threadId) ?? new Map<number, KdeSmsMessage>();
+    const prev = t.get(m.id);
+    const changed =
+      prev === undefined || prev.body !== m.body || prev.read !== m.read || prev.type !== m.type;
+    t.set(m.id, m);
+    if (t.size > MAX_THREAD_MESSAGES) {
+      const oldest = [...t.values()].toSorted((a, b) => a.date - b.date)[0];
+      if (oldest !== undefined) t.delete(oldest.id);
+    }
+    threads.set(m.threadId, t);
+    sms.set(deviceId, threads);
+    return changed;
+  };
+  const notifySms = (deviceId: string, threadId: number | null) => {
+    for (const w of smsWaiters)
+      if (w.deviceId === deviceId && (w.threadId === null || w.threadId === threadId)) w.done();
+  };
+  /** 시그널이 잠잠해질 때까지(또는 최대 시간) 기다린다 */
+  const waitSms = (deviceId: string, threadId: number | null, quietMs: number, maxMs: number) =>
+    new Promise<void>((resolve) => {
+      let quiet: NodeJS.Timeout | null = null;
+      const finish = () => {
+        if (quiet !== null) clearTimeout(quiet);
+        clearTimeout(max);
+        smsWaiters.delete(w);
+        resolve();
+      };
+      const w = {
+        deviceId,
+        threadId,
+        done: () => {
+          if (quiet !== null) clearTimeout(quiet);
+          quiet = setTimeout(finish, quietMs);
+        },
+      };
+      const max = setTimeout(finish, maxMs);
+      smsWaiters.add(w);
+    });
   let pairing = new Set<string>();
   let clipboardWritten: (text: string) => void = noop;
 
@@ -239,6 +295,19 @@ export function createKdeBridge(opts: KdeBridgeOptions): KdeBridge {
     const target = parseSignalPath(s.path);
     if (target === null) return;
     const { deviceId, sub } = target;
+    if (sub === null && s.iface === CONVERSATIONS) {
+      if (s.member === "conversationCreated" || s.member === "conversationUpdated") {
+        const m = parseSms(s.body[0]);
+        if (m === null) return;
+        // 대화를 읽을 때(requestConversation)도 kdeconnectd가 캐시의 문자마다 conversationUpdated를 다시 보낸다.
+        // 새 문자만 이벤트로 보낸다 (안 그러면 화면 새로 고침 → 다시 읽기 → 이벤트가 끝없이 돈다)
+        if (storeSms(deviceId, m)) emit({ type: "sms", deviceId, message: m });
+        notifySms(deviceId, m.threadId);
+      } else if (s.member === "conversationLoaded") {
+        notifySms(deviceId, typeof s.body[0] === "number" ? s.body[0] : null);
+      }
+      return;
+    }
     if (sub === null) {
       if (s.member === "pairStateChanged" && s.body[0] === 3)
         void enforcePlugins(deviceId).catch(() => undefined);
@@ -427,6 +496,51 @@ export function createKdeBridge(opts: KdeBridgeOptions): KdeBridge {
       const ok = await synced;
       return { vcards: await readVcards(id), stale: !ok };
     },
+    smsConversations: async (id) => {
+      const d = await requirePaired(id);
+      if (!d.plugins.includes("kdeconnect_sms"))
+        throw new BridgeError(409, "이 기기는 문자를 지원하지 않습니다");
+      const dp = devicePath(id);
+      const waiting = waitSms(id, null, 700, 4000);
+      await call(dp, CONVERSATIONS, "requestAllConversationThreads");
+      await waiting;
+      const active = await call(dp, CONVERSATIONS, "activeConversations").catch(() => []);
+      if (Array.isArray(active))
+        for (const v of active) {
+          const m = parseSms(v);
+          if (m !== null) storeSms(id, m);
+        }
+      const latest: KdeSmsMessage[] = [];
+      for (const t of sms.get(id)?.values() ?? []) {
+        const last = [...t.values()].toSorted((a, b) => b.date - a.date)[0];
+        if (last !== undefined) latest.push(last);
+      }
+      return latest.toSorted((a, b) => b.date - a.date);
+    },
+    smsThread: async (id, threadId, limit) => {
+      const d = await requirePaired(id);
+      if (!d.plugins.includes("kdeconnect_sms"))
+        throw new BridgeError(409, "이 기기는 문자를 지원하지 않습니다");
+      const n = Math.max(1, Math.min(200, Math.trunc(limit)));
+      const waiting = waitSms(id, threadId, 700, 4000);
+      await call(devicePath(id), CONVERSATIONS, "requestConversation", "xii", [threadId, 0, n]);
+      await waiting;
+      const t = sms.get(id)?.get(threadId);
+      if (t === undefined) return [];
+      return [...t.values()].toSorted((a, b) => a.date - b.date).slice(-n);
+    },
+    sendSms: async (id, addresses, text) => {
+      const d = await requirePaired(id);
+      if (!d.plugins.includes("kdeconnect_sms"))
+        throw new BridgeError(409, "이 기기는 문자를 지원하지 않습니다");
+      // sendSms(av addresses(ConversationAddress = (s)), s text, av attachments, x subID)
+      await call(`${devicePath(id)}/sms`, SMS, "sendSms", "avsavx", [
+        addresses.map((a) => ["(s)", [a]]),
+        text,
+        [],
+        -1,
+      ]);
+    },
     subscribe: (fn) => {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -437,6 +551,43 @@ export function createKdeBridge(opts: KdeBridgeOptions): KdeBridge {
       clipboardWritten = fn;
     },
     stop: () => unsubscribe(),
+  };
+}
+
+/**
+ * kdeconnectd ConversationMessage D-Bus 구조체 → 문자 (ADR 041). 형식이 틀리면 null.
+ * `(i event, s body, a(s) addresses, x date, i type, i read, x threadID, i uID, x subID, a(xsss) attachments)`
+ */
+const finiteOrNull = (x: unknown): number | null =>
+  typeof x === "number" && Number.isFinite(x) ? x : null;
+
+export function parseSms(raw: unknown): KdeSmsMessage | null {
+  const num = finiteOrNull;
+  const v = variantValue(raw);
+  if (!Array.isArray(v) || v.length < 9) return null;
+  const [, body, addrs, date, type, read, threadId, uid] = v;
+  const t = num(type);
+  const th = num(threadId);
+  const id = num(uid);
+  const dt = num(date);
+  if (typeof body !== "string" || t === null || th === null || id === null || dt === null)
+    return null;
+  const addresses = Array.isArray(addrs)
+    ? addrs
+        .map((a) => (Array.isArray(a) && typeof a[0] === "string" ? a[0] : null))
+        .filter((a): a is string => a !== null)
+        .map((a) => a.slice(0, 64))
+        .slice(0, 32)
+    : [];
+  return {
+    threadId: Math.trunc(th),
+    id: Math.trunc(id),
+    body: body.slice(0, 20_000),
+    addresses,
+    date: dt,
+    type: Math.trunc(t),
+    read: num(read) === 1,
+    outgoing: SMS_OUTGOING_TYPES.includes(Math.trunc(t)),
   };
 }
 
