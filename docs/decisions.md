@@ -11,6 +11,7 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 | Q3  | Mailgun 사용 방식: Gmail 별칭 경유 유지 vs 직접 발송 전환                 | 4단계 전    | **Gmail 별칭 경유 유지 (방식 A)**                                                                                                                             |
 | Q4  | 메일 변경(읽음/삭제)을 원본 서버에 반드시 반영해야 하는지                 | 4단계 전    | **반드시 양방향 반영** (읽음/별표/이동/삭제)                                                                                                                  |
 | Q5  | 할 일을 폰 할 일 앱(DAVx⁵ + tasks.org 등)과 동기화해야 하는지             | 10단계 전   | **동기화하지 않음, Postgres만** (2026-12-06 답변, ADR 043)                                                                                                    |
+| Q7  | 공유 링크를 인터넷(사설망 밖)에서 받게 할 계획이 있는지                   | 11단계 전   | **인터넷 공개를 기본으로** (2026-12-07 답변, ADR 048). 공유 경로(`/s/*`)만 별도 허용 대역 기본 `0.0.0.0/0`, `::/0`, 메인 화면/API는 사설망 그대로             |
 
 ### 답변에 따른 후속 작업
 
@@ -21,52 +22,56 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 - **Q3**: 4단계 T4.16(방식 A)을 기본으로 구현한다. API/SMTP로 보낼 때 별칭 SMTP 라우팅과 보낸편지함 저장(R9)은 **테스트 계정으로 실제 확인**하고, 안 되면 다시 묻는다. 방식 B/C(T4.17~T4.19)는 대비책으로 둔다.
   → 4단계에서 Gmail API 문서(`sendAs.smtpMsa`)와 목 Gmail E2E로 확인했다 (ADR 025). 사용자의 테스트 Gmail로 하는 최종 확인은 `docs/mail.md` 절차로 남겼다.
 - **Q5**: R21은 Postgres 원본으로 정했다(ADR 043). 칸반 순서, 하위 작업, 링크, 완료일 기준 반복을 VTODO에 맞추지 않아도 된다. 나중에 필요하면 읽기 전용 VTODO 내보내기를 별도 ADR로 더한다.
+- **Q7**: SPEC 7.19는 공유 경로 허용 대역의 기본값을 "메인 allowlist와 같음"으로 적었지만, 답변에 따라 공유 경로만 인터넷을 기본으로 한다. 기능 자체는 여전히 기본 꺼짐(켜기는 재인증)이고, 설정 화면은 허용 대역이 사설망 밖을 포함하면 경고를 보여 준다. 리버스 프록시(Caddy) 뒤에서는 `TRUST_PROXY=true`여야 접근 기록의 IP가 맞다.
 - **Q4**: R8(mbsync vs ImapFlow) 결정에서 양방향 플래그 동기화가 필수 조건이다. T4.11은 원본 서버 반영을 기본 동작으로 한다 (삭제는 확인 단계, SPEC 10절 8항).
 
 ## 결정됨
 
-| 날짜       | 결정                                                                                  | 근거        |
-| ---------- | ------------------------------------------------------------------------------------- | ----------- |
-| 2026-12-02 | 검색 엔진은 Meilisearch만 쓴다. pg_bigm과 커스텀 Postgres 이미지는 쓰지 않는다.       | ADR 002     |
-| 2026-12-02 | 패키지 매니저는 pnpm 12를 쓴다 (로컬 corepack 업그레이드).                            | ADR 004     |
-| 2026-12-02 | UI 컴포넌트는 shadcn/ui(Radix, `radix-nova`)를 `packages/ui`에 설치해 쓴다.           | ADR 008     |
-| 2026-12-02 | 기본 테마는 사쿠라(벚꽃) 색 기반 (라이트/다크 모두).                                  | ADR 008     |
-| 2026-12-02 | 기본 글꼴은 Pretendard (자체 호스팅).                                                 | ADR 008     |
-| 2026-12-02 | 인증은 better-auth 대신 자체 구현을 유지한다.                                         | ADR 007     |
-| 2026-12-03 | 모듈 SDK v2: kv/이벤트/작업 큐/경로/재인증 헤더/`app.opens`를 추가한다.               | ADR 012     |
-| 2026-12-03 | 업로드는 tus 대신 자체 청크 프로토콜, 파일 작업은 인프로세스 작업으로 처리한다.       | ADR 013     |
-| 2026-12-03 | SMB 계정은 gateway가 쓰는 smbpasswd 공유 파일(NT 해시)로 관리한다.                    | ADR 016     |
-| 2026-12-03 | 연결된 계정은 gateway 코어 서비스로 두고 모듈 SDK v3(`ctx.accounts` 등)로 연다.       | ADR 017     |
-| 2026-12-03 | OAuth는 사용자가 등록한 클라이언트 + PKCE, HTTPS/localhost에서만 켠다.                | ADR 018     |
-| 2026-12-03 | 반복 일정은 ical.js로만 계산한다 (`rrule` 미채택). 캘린더 UI는 FullCalendar v7.       | ADR 019     |
-| 2026-12-03 | Radicale은 내부 전용, 폰은 `/dav` + DAV 전용 앱 비밀번호로 동기화한다.                | ADR 020     |
-| 2026-12-03 | KDE Connect 연락처 조사(R7)는 8단계로 미룬다.                                         | ADR 021     |
-| 2026-12-03 | 공개 주소는 도메인 + Caddy 자동 HTTPS로 한다.                                         | Q1          |
-| 2026-12-03 | Outlook 캘린더는 Graph calendarView delta로 회차 단위 동기화한다.                     | ADR 022     |
-| 2026-12-03 | Mailgun 별칭은 Gmail 별칭 경유(방식 A)로 보낸다.                                      | Q3          |
-| 2026-12-03 | 메일 상태 변경은 원본 서버에 반드시 양방향으로 반영한다.                              | Q4          |
-| 2026-12-03 | 메일 동기화는 mbsync 대신 ImapFlow로 직접 구현한다. 모듈 SDK v4(`ctx.db`).            | ADR 023     |
-| 2026-12-03 | HTML 메일은 서버 DOMPurify로 정화하고 원격 이미지는 서명 프록시로만 연다.             | ADR 024     |
-| 2026-12-03 | 발송은 MailSender 뒤에서, Gmail 별칭은 Gmail API `messages.send`(방식 A).             | ADR 025     |
-| 2026-12-03 | Meilisearch 공식 이미지의 한국어 분석(ko-dic)을 쓰고 부분 일치/초성으로 보완한다.     | ADR 026     |
-| 2026-12-03 | 검색 인덱서는 커넥터 `load` + 해시 비교로 멱등 처리한다. 모듈 SDK v5(`ctx.search`).   | ADR 027     |
-| 2026-12-03 | 자연어 일정은 자체 한국어 파서 + chrono-node(en). chrono-node ko는 미릴리스.          | ADR 028     |
-| 2026-12-03 | 에이전트에 메일/문서/일정 쓰기 도구를 넣는다. 문서 형식은 md, DOCX, PDF 모두.         | ADR 029     |
-| 2026-12-03 | 에이전트 스킬은 agentskills.io 형식, Hermes 지시문형 스킬 몇 개만 이식한다.           | ADR 030     |
-| 2026-12-03 | MCP 클라이언트는 원격 + stdio를 지원한다 (stdio는 terminal 컨테이너에서 실행).        | ADR 031     |
-| 2026-12-03 | 장기 메모리는 Hindsight를 기본 내장하고 자동 저장한다. 비목표의 임베딩 제외를 좁힘.   | ADR 032     |
-| 2026-12-03 | Hermes `microsoft-office`/`pdf` 스크립트를 docrunner 컨테이너에서 타입 도구로 쓴다.   | ADR 033     |
-| 2026-12-03 | 문서 범위는 Word, PDF 기본, Excel·PowerPoint. PDF OCR(AGPL/GPL)은 넣지 않는다.        | ADR 033     |
-| 2026-12-03 | 위 건들은 우선 문서화만 하고 구현은 6단계(일부 7단계)에서 한다.                       | 사용자      |
-| 2026-12-03 | AI SDK v7, provider 레지스트리(공식 21 + 호환 + 커뮤니티 2), 단가는 models.dev.       | ADR 034     |
-| 2026-12-03 | 에이전트는 gateway 코어 + 얇은 모듈, 내장 승인 + 서버 재확인(해시 고정).              | ADR 035     |
-| 2026-12-03 | Hindsight 1.3.1 API 이미지 + API 키 + memory 네트워크, `memory` 프로필로 켠다.        | ADR 036     |
-| 2026-12-03 | docrunner는 Hermes 2ce45c3 고정, 계약 `tools.json`, LibreOffice 매크로 잠금.          | ADR 037     |
-| 2026-12-03 | 터미널은 재인증 + 1회용 티켓 WS, stdio MCP는 terminal 브리지가 등록값만 실행한다.     | ADR 038     |
-| 2026-12-03 | monitor는 읽기 전용 docker-socket-proxy + fetch/zod, 호스트 지표는 /proc 직접.        | ADR 039     |
-| 2026-12-06 | 폰 연결은 kdeconnectd 25.04(헤드리스) + D-Bus 브리지, 플러그인 6개만, `phone` 프로필. | ADR 040     |
-| 2026-12-06 | KDE Connect 연락처는 kpeoplevcard 캐시를 읽어 연락처 가져오기 흐름에 넣는다(R7).      | ADR 040     |
-| 2026-12-06 | D-Bus 라이브러리는 `dbus-next` 대신 유지보수 중인 `@homebridge/dbus-native`.          | ADR 040     |
-| 2026-12-06 | 할 일은 Postgres 원본, 폰 할 일 앱 동기화(VTODO)는 하지 않는다.                       | Q5, ADR 043 |
-| 2026-12-06 | 모듈 SDK v7: 항목 제공자와 `ctx.resources`/`ctx.aiPolicy`/`ctx.onNotificationAction`. | ADR 044     |
-| 2026-12-06 | AI 액션과 AI 금지 폴더는 gateway 코어, 금지 판단은 `aiPolicy.check()` 한 함수.        | ADR 045     |
+| 날짜       | 결정                                                                                   | 근거         |
+| ---------- | -------------------------------------------------------------------------------------- | ------------ |
+| 2026-12-02 | 검색 엔진은 Meilisearch만 쓴다. pg_bigm과 커스텀 Postgres 이미지는 쓰지 않는다.        | ADR 002      |
+| 2026-12-02 | 패키지 매니저는 pnpm 12를 쓴다 (로컬 corepack 업그레이드).                             | ADR 004      |
+| 2026-12-02 | UI 컴포넌트는 shadcn/ui(Radix, `radix-nova`)를 `packages/ui`에 설치해 쓴다.            | ADR 008      |
+| 2026-12-02 | 기본 테마는 사쿠라(벚꽃) 색 기반 (라이트/다크 모두).                                   | ADR 008      |
+| 2026-12-02 | 기본 글꼴은 Pretendard (자체 호스팅).                                                  | ADR 008      |
+| 2026-12-02 | 인증은 better-auth 대신 자체 구현을 유지한다.                                          | ADR 007      |
+| 2026-12-03 | 모듈 SDK v2: kv/이벤트/작업 큐/경로/재인증 헤더/`app.opens`를 추가한다.                | ADR 012      |
+| 2026-12-03 | 업로드는 tus 대신 자체 청크 프로토콜, 파일 작업은 인프로세스 작업으로 처리한다.        | ADR 013      |
+| 2026-12-03 | SMB 계정은 gateway가 쓰는 smbpasswd 공유 파일(NT 해시)로 관리한다.                     | ADR 016      |
+| 2026-12-03 | 연결된 계정은 gateway 코어 서비스로 두고 모듈 SDK v3(`ctx.accounts` 등)로 연다.        | ADR 017      |
+| 2026-12-03 | OAuth는 사용자가 등록한 클라이언트 + PKCE, HTTPS/localhost에서만 켠다.                 | ADR 018      |
+| 2026-12-03 | 반복 일정은 ical.js로만 계산한다 (`rrule` 미채택). 캘린더 UI는 FullCalendar v7.        | ADR 019      |
+| 2026-12-03 | Radicale은 내부 전용, 폰은 `/dav` + DAV 전용 앱 비밀번호로 동기화한다.                 | ADR 020      |
+| 2026-12-03 | KDE Connect 연락처 조사(R7)는 8단계로 미룬다.                                          | ADR 021      |
+| 2026-12-03 | 공개 주소는 도메인 + Caddy 자동 HTTPS로 한다.                                          | Q1           |
+| 2026-12-03 | Outlook 캘린더는 Graph calendarView delta로 회차 단위 동기화한다.                      | ADR 022      |
+| 2026-12-03 | Mailgun 별칭은 Gmail 별칭 경유(방식 A)로 보낸다.                                       | Q3           |
+| 2026-12-03 | 메일 상태 변경은 원본 서버에 반드시 양방향으로 반영한다.                               | Q4           |
+| 2026-12-03 | 메일 동기화는 mbsync 대신 ImapFlow로 직접 구현한다. 모듈 SDK v4(`ctx.db`).             | ADR 023      |
+| 2026-12-03 | HTML 메일은 서버 DOMPurify로 정화하고 원격 이미지는 서명 프록시로만 연다.              | ADR 024      |
+| 2026-12-03 | 발송은 MailSender 뒤에서, Gmail 별칭은 Gmail API `messages.send`(방식 A).              | ADR 025      |
+| 2026-12-03 | Meilisearch 공식 이미지의 한국어 분석(ko-dic)을 쓰고 부분 일치/초성으로 보완한다.      | ADR 026      |
+| 2026-12-03 | 검색 인덱서는 커넥터 `load` + 해시 비교로 멱등 처리한다. 모듈 SDK v5(`ctx.search`).    | ADR 027      |
+| 2026-12-03 | 자연어 일정은 자체 한국어 파서 + chrono-node(en). chrono-node ko는 미릴리스.           | ADR 028      |
+| 2026-12-03 | 에이전트에 메일/문서/일정 쓰기 도구를 넣는다. 문서 형식은 md, DOCX, PDF 모두.          | ADR 029      |
+| 2026-12-03 | 에이전트 스킬은 agentskills.io 형식, Hermes 지시문형 스킬 몇 개만 이식한다.            | ADR 030      |
+| 2026-12-03 | MCP 클라이언트는 원격 + stdio를 지원한다 (stdio는 terminal 컨테이너에서 실행).         | ADR 031      |
+| 2026-12-03 | 장기 메모리는 Hindsight를 기본 내장하고 자동 저장한다. 비목표의 임베딩 제외를 좁힘.    | ADR 032      |
+| 2026-12-03 | Hermes `microsoft-office`/`pdf` 스크립트를 docrunner 컨테이너에서 타입 도구로 쓴다.    | ADR 033      |
+| 2026-12-03 | 문서 범위는 Word, PDF 기본, Excel·PowerPoint. PDF OCR(AGPL/GPL)은 넣지 않는다.         | ADR 033      |
+| 2026-12-03 | 위 건들은 우선 문서화만 하고 구현은 6단계(일부 7단계)에서 한다.                        | 사용자       |
+| 2026-12-03 | AI SDK v7, provider 레지스트리(공식 21 + 호환 + 커뮤니티 2), 단가는 models.dev.        | ADR 034      |
+| 2026-12-03 | 에이전트는 gateway 코어 + 얇은 모듈, 내장 승인 + 서버 재확인(해시 고정).               | ADR 035      |
+| 2026-12-03 | Hindsight 1.3.1 API 이미지 + API 키 + memory 네트워크, `memory` 프로필로 켠다.         | ADR 036      |
+| 2026-12-03 | docrunner는 Hermes 2ce45c3 고정, 계약 `tools.json`, LibreOffice 매크로 잠금.           | ADR 037      |
+| 2026-12-03 | 터미널은 재인증 + 1회용 티켓 WS, stdio MCP는 terminal 브리지가 등록값만 실행한다.      | ADR 038      |
+| 2026-12-03 | monitor는 읽기 전용 docker-socket-proxy + fetch/zod, 호스트 지표는 /proc 직접.         | ADR 039      |
+| 2026-12-06 | 폰 연결은 kdeconnectd 25.04(헤드리스) + D-Bus 브리지, 플러그인 6개만, `phone` 프로필.  | ADR 040      |
+| 2026-12-06 | KDE Connect 연락처는 kpeoplevcard 캐시를 읽어 연락처 가져오기 흐름에 넣는다(R7).       | ADR 040      |
+| 2026-12-06 | D-Bus 라이브러리는 `dbus-next` 대신 유지보수 중인 `@homebridge/dbus-native`.           | ADR 040      |
+| 2026-12-06 | 할 일은 Postgres 원본, 폰 할 일 앱 동기화(VTODO)는 하지 않는다.                        | Q5, ADR 043  |
+| 2026-12-06 | 모듈 SDK v7: 항목 제공자와 `ctx.resources`/`ctx.aiPolicy`/`ctx.onNotificationAction`.  | ADR 044      |
+| 2026-12-06 | AI 액션과 AI 금지 폴더는 gateway 코어, 금지 판단은 `aiPolicy.check()` 한 함수.         | ADR 045      |
+| 2026-12-07 | 버전 저장소는 파일 단위 SHA-256 + zstd(node:zlib), diff는 자체 줄 diff를 재사용한다.   | R22, ADR 046 |
+| 2026-12-07 | 모듈 SDK v8: `ctx.versions`(쓰기 전/후 스냅샷, 이동, 외부 변경). 저장소는 코어.        | ADR 047      |
+| 2026-12-07 | 공유 링크는 코어 공개 경로 `/s/:token`, 생성은 재인증 세션만, 공유 경로는 인터넷 기본. | Q7, ADR 048  |
