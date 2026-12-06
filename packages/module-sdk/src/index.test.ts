@@ -52,6 +52,48 @@ describe("defineModule", () => {
   });
 });
 
+describe("widgets (API v9)", () => {
+  const widget = { name: "오늘", size: { w: 4, h: 3, minW: 2, minH: 2 } };
+  it("모듈 id 접두사와 1~12칸 크기를 검사한다", () => {
+    expect(() =>
+      defineModule({ ...base, id: "demo", widgets: [{ ...widget, id: "other.today" }] }),
+    ).toThrow(/demo\./);
+    expect(() =>
+      defineModule({
+        ...base,
+        id: "demo",
+        widgets: [{ ...widget, id: "demo.today", size: { w: 13, h: 3 } }],
+      }),
+    ).toThrow(ManifestError);
+    expect(() =>
+      defineModule({
+        ...base,
+        id: "demo",
+        widgets: [{ ...widget, id: "demo.today", size: { w: 2, h: 3, minW: 3 } }],
+      }),
+    ).toThrow(/범위/);
+    expect(() =>
+      defineModule({
+        ...base,
+        id: "demo",
+        widgets: [{ ...widget, id: "demo.t", link: "https://x" }],
+      }),
+    ).toThrow(/link/);
+  });
+
+  it("직렬화에 들어간다", () => {
+    const m = defineModule({
+      ...base,
+      id: "demo",
+      widgets: [{ ...widget, id: "demo.today", refreshSec: 30, link: "/app/demo" }],
+    });
+    const s = serializeManifest(m);
+    expect(serializedModuleSchema.parse(JSON.parse(JSON.stringify(s))).widgets).toEqual([
+      { ...widget, id: "demo.today", refreshSec: 30, link: "/app/demo" },
+    ]);
+  });
+});
+
 describe("serializeManifest", () => {
   it("설정 zod 스키마를 JSON Schema로 바꾸고 직렬화 스키마를 통과한다", () => {
     const m = defineModule({

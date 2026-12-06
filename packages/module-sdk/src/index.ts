@@ -3,7 +3,7 @@ import { z } from "zod";
 // 모듈 매니페스트 (SPEC 5.2, ADR 006). 매니페스트는 안정 계약이다. 필드를 바꿀 때는 ADR을 남긴다.
 // 이 파일은 서버와 웹이 함께 import하는 공통 부분이다. 서버 전용 필드는 ./server, 웹 전용 필드는 ./web에 있다.
 
-export const MODULE_SDK_API_VERSION = 8;
+export const MODULE_SDK_API_VERSION = 9;
 
 export const MODULE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 /** 알림 카테고리, 액션 ID: `<moduleId>.<name>` */
@@ -113,6 +113,25 @@ export interface HealthStatus {
   message?: string;
 }
 
+/** 대시보드 그리드 열 수 (API v9, ADR 049) */
+export const WIDGET_GRID_COLS = 12;
+
+/**
+ * 대시보드 위젯 (API v9, ADR 049). 컴포넌트는 웹 모듈의 `widgets[id]`가 lazy로 준다.
+ * 크기는 그리드 칸(12열, 행 높이는 셸이 정한다)이다.
+ */
+export interface WidgetDef {
+  /** `<moduleId>.<name>` */
+  id: string;
+  name: string;
+  description?: string;
+  size: { w: number; h: number; minW?: number; minH?: number; maxW?: number; maxH?: number };
+  /** 새로고침 주기(초). 기본 60. 보이는 위젯만 갱신한다 */
+  refreshSec?: number;
+  /** 위젯을 누르면 여는 앱 딥링크 (`/app/<appId>?...`) */
+  link?: string;
+}
+
 export interface ModuleManifest {
   id: string;
   name: string;
@@ -124,10 +143,16 @@ export interface ModuleManifest {
   settings?: ModuleSettingsDef;
   actions?: ActionDef[];
   notifications?: NotificationCategoryDef[];
+  /** API v9 */
+  widgets?: WidgetDef[];
 }
 
 export class ManifestError extends Error {
   override name = "ManifestError";
+}
+
+function cell(v: number | undefined): boolean {
+  return v === undefined || (Number.isInteger(v) && v >= 1 && v <= WIDGET_GRID_COLS);
 }
 
 /** 매니페스트 형식을 검사한다. 틀리면 ManifestError. */
@@ -160,6 +185,19 @@ export function validateManifest(m: ModuleManifest): void {
     for (const s of m.settings.secrets ?? []) {
       if (!keys.includes(s)) fail(`settings.secrets의 '${s}'가 스키마에 없습니다`);
     }
+  }
+  for (const w of m.widgets ?? []) {
+    if (!QUALIFIED_ID_PATTERN.test(w.id) || !w.id.startsWith(`${m.id}.`))
+      fail(`위젯 '${w.id}'는 '${m.id}.'으로 시작해야 합니다`);
+    const s = w.size;
+    if (![s.w, s.h, s.minW, s.minH, s.maxW, s.maxH].every(cell))
+      fail(`위젯 '${w.id}'의 크기는 1~${WIDGET_GRID_COLS} 칸이어야 합니다`);
+    if ((s.minW ?? 1) > s.w || (s.minH ?? 1) > s.h || s.w > (s.maxW ?? 12) || s.h > (s.maxH ?? 12))
+      fail(`위젯 '${w.id}'의 기본 크기가 최소/최대 범위 밖입니다`);
+    if (w.refreshSec !== undefined && !(w.refreshSec >= 5 && w.refreshSec <= 86_400))
+      fail(`위젯 '${w.id}'의 refreshSec는 5~86400초여야 합니다`);
+    if (w.link !== undefined && !w.link.startsWith("/app/"))
+      fail(`위젯 '${w.id}'의 link는 /app/으로 시작해야 합니다`);
   }
 }
 
@@ -227,6 +265,25 @@ export const serializedModuleSchema = z.object({
       }),
     )
     .optional(),
+  widgets: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        description: z.string().optional(),
+        size: z.object({
+          w: z.number(),
+          h: z.number(),
+          minW: z.number().optional(),
+          minH: z.number().optional(),
+          maxW: z.number().optional(),
+          maxH: z.number().optional(),
+        }),
+        refreshSec: z.number().optional(),
+        link: z.string().optional(),
+      }),
+    )
+    .optional(),
   health: z
     .object({ status: z.enum(["ok", "degraded", "down"]), message: z.string().optional() })
     .optional(),
@@ -261,5 +318,6 @@ export function serializeManifest(m: ModuleManifest): SerializedModule {
       ...(n.description === undefined ? {} : { description: n.description }),
     }));
   }
+  if (m.widgets !== undefined) out.widgets = m.widgets.map((w) => ({ ...w, size: { ...w.size } }));
   return out;
 }

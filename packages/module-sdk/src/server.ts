@@ -183,6 +183,80 @@ export interface ModuleContext {
   // ── API v8 (ADR 047) ──
   /** 버전 히스토리 (SPEC 7.18). 저장소는 gateway 코어에 있고 모듈은 "언제"만 알린다 */
   versions: ModuleVersions;
+  // ── API v9 (ADR 049) ──
+  /** 자동화 트리거 이벤트 (SPEC 7.20) */
+  automation: ModuleAutomation;
+}
+
+// ── 자동화 (API v9, ADR 049, 050) ──
+
+/** 템플릿 변수 설명 (`trigger.<path>`). 규칙 편집기와 저장 시 검사에 쓴다 */
+export interface AutomationVariable {
+  /** `trigger.` 뒤의 경로 (예: `mail.subject`) */
+  path: string;
+  label: string;
+}
+
+/** 트리거 이벤트. `data`는 템플릿에서 `{{trigger.<path>}}`로 읽는다 */
+export interface AutomationEvent {
+  data: Record<string, unknown>;
+  /** 이 이벤트의 항목 (AI 금지 판단, 화면 링크) */
+  resource?: ResourceRef;
+  /** 실행 기록에 남길 한 줄 요약 (외부 콘텐츠면 짧게) */
+  summary?: string;
+}
+
+/**
+ * 자동화 트리거 (API v9). 모듈이 선언하고 `ctx.automation.emit(id, event)`로 알린다.
+ * 메서드 문법으로 둔 것은 설정 타입(`C`)이 다른 정의를 한 목록에 담기 위해서다.
+ */
+export interface AutomationTriggerDef<C extends z.ZodObject = z.ZodObject> {
+  /** `<moduleId>.<name>` */
+  id: string;
+  name: string;
+  description?: string;
+  /** 규칙마다 고르는 조건 (계정, 폴더, 경로 등) */
+  config: C;
+  variables: AutomationVariable[];
+  /** 메일/웹훅/파일처럼 외부에서 온 내용이면 true. 실행이 "외부 콘텐츠를 읽음"이 된다 */
+  untrusted: boolean;
+  /** 이 이벤트가 규칙 조건에 맞는가. 없으면 모두 맞는다 */
+  matches?(config: z.infer<C>, event: AutomationEvent): boolean;
+  /** 같은 키의 이벤트를 ms 동안 모아 마지막 것만 실행한다 */
+  debounce?(config: z.infer<C>, event: AutomationEvent): { key: string; ms: number } | null;
+  /** 드라이런용 최근 실제 이벤트 (최신 먼저) */
+  samples?(config: z.infer<C>, opts: { limit: number }): Promise<AutomationEvent[]>;
+}
+
+/**
+ * 자동화 동작 (API v9). 같은 모듈의 에이전트 도구를 가리키고, 입력 스키마/위험도/미리보기/실행을 그 도구에서
+ * 가져온다 (SPEC 7.20 "동작의 위험도는 대응하는 에이전트 도구의 등급을 그대로 쓴다").
+ */
+export interface AutomationActionDef {
+  /** `<moduleId>.<name>` */
+  id: string;
+  name: string;
+  description?: string;
+  /** 에이전트 도구 이름 */
+  tool: string;
+}
+
+export interface ModuleAutomation {
+  /** 트리거 이벤트를 알린다. 맞는 규칙 찾기와 실행은 작업 큐에서 하므로 바로 돌아온다 */
+  emit: (triggerId: string, event: AutomationEvent) => void;
+}
+
+/** 자동화 정의 묶음 (`ServerModule.automation`) */
+export interface ModuleAutomationDefs {
+  triggers?: AutomationTriggerDef[];
+  actions?: AutomationActionDef[];
+}
+
+/** 트리거 정의 (타입 추론용) */
+export function defineTrigger<C extends z.ZodObject>(
+  def: AutomationTriggerDef<C>,
+): AutomationTriggerDef {
+  return def;
 }
 
 /** 모듈이 남길 수 있는 버전 출처 (API v8). 코어는 `restore`, `baseline`도 쓴다 */
@@ -353,6 +427,13 @@ export interface AgentToolContext {
    * gateway는 저장하거나 로그에 남기지 않는다.
    */
   userInput?: Record<string, string>;
+  /**
+   * 누가 부르는가 (API v9). 자동화 동작/자동화 안의 에이전트면 `automation`이다. 버전 출처 등에 쓴다.
+   * 없으면 `agent`.
+   */
+  actor?: "agent" | "automation";
+  /** 드라이런 (API v9). read 도구만 이 값으로 불린다 */
+  dryRun?: boolean;
 }
 
 export interface AgentToolDef<I extends z.ZodType = z.ZodType> {
@@ -428,6 +509,8 @@ export interface ServerModule<M extends ModuleManifest = ModuleManifest> {
   agentTools?: (ctx: ModuleContext) => AgentToolDef[];
   /** 다른 모듈에 보여 줄 항목 종류 (API v7, ADR 044). 종류마다 한 모듈만 */
   resources?: (ctx: ModuleContext) => ResourceProviderDef[];
+  /** 자동화 트리거/동작 (API v9, ADR 049) */
+  automation?: (ctx: ModuleContext) => ModuleAutomationDefs;
   /** 모듈이 함께 배포하는 에이전트 스킬 디렉터리 (API v6, ADR 030). `<dir>/<name>/SKILL.md` */
   agentSkills?: { dir: string };
   health?: (ctx: ModuleContext) => Promise<HealthStatus>;
