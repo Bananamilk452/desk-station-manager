@@ -25,7 +25,7 @@ import type { z } from "zod";
 import type { importPreviewSchema } from "../shared/types.ts";
 import { contactsApi, errorMessage, nameOf } from "./api.ts";
 
-// 가져오기 (T3.28~T3.32): .vcf / CSV(구글) / Google People / CardDAV 계정 → 중복 감지 → 병합 미리보기 → 반영
+// 가져오기 (T3.28~T3.32, T8.11): .vcf / CSV(구글) / Google People / CardDAV 계정 / 폰(KDE Connect) → 중복 감지 → 병합 미리보기 → 반영
 
 type Preview = z.infer<typeof importPreviewSchema>;
 type Action = "create" | "merge" | "skip";
@@ -35,10 +35,16 @@ const ACTION: Record<Action, string> = { create: "새로 추가", merge: "합치
 
 export function ImportDialog({
   initialFile,
+  initialPhone,
+  onShown,
   onClose,
   onDone,
 }: {
   initialFile: { name: string; text: string } | null;
+  /** 폰 탭으로 연다 (null이면 기기는 직접 고른다) */
+  initialPhone?: string | null | undefined;
+  /** 창이 실제로 뜬 뒤 한 번 (요청 사용 표시) */
+  onShown?: () => void;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -48,6 +54,31 @@ export function ImportDialog({
   const [actions, setActions] = useState<Record<number, Action>>({});
   const [accountId, setAccountId] = useState("");
   const accounts = useQuery({ queryKey: ["contact-accounts"], queryFn: contactsApi.accounts });
+  const phones = useQuery({ queryKey: ["contact-phones"], queryFn: contactsApi.phoneDevices });
+  const [phoneId, setPhoneId] = useState(initialPhone ?? "");
+  const phoneId2 =
+    phoneId !== "" ? phoneId : phones.data?.length === 1 ? (phones.data[0]?.id ?? "") : "";
+  const fromPhone = useMutation({
+    mutationFn: contactsApi.phoneContacts,
+    onSuccess: (r) => {
+      if (r.stale)
+        host.toast({
+          title: "폰이 제때 답하지 않아 마지막으로 받은 연락처를 씁니다",
+          severity: "warning",
+        });
+      if (r.count === 0) {
+        host.toast({ title: "폰에서 받은 연락처가 없습니다", severity: "warning" });
+        return;
+      }
+      load.mutate({ format: "vcf", text: r.vcf });
+    },
+    onError: (err) =>
+      host.toast({
+        title: "폰 연락처를 받지 못했습니다",
+        body: errorMessage(err),
+        severity: "error",
+      }),
+  });
 
   const load = useMutation({
     mutationFn: contactsApi.preview,
@@ -90,6 +121,10 @@ export function ImportDialog({
         : { format: "vcf", text },
     );
 
+  const shown = useRef(onShown);
+  useEffect(() => {
+    shown.current?.();
+  }, []);
   const started = useRef(false);
   useEffect(() => {
     if (initialFile !== null && !started.current) {
@@ -115,11 +150,42 @@ export function ImportDialog({
           </DialogDescription>
         </DialogHeader>
         {preview === null ? (
-          <Tabs defaultValue="file">
+          <Tabs defaultValue={initialPhone === undefined ? "file" : "phone"}>
             <TabsList>
               <TabsTrigger value="file">파일 (.vcf, .csv)</TabsTrigger>
               <TabsTrigger value="account">연결된 계정</TabsTrigger>
+              <TabsTrigger value="phone">폰 (KDE Connect)</TabsTrigger>
             </TabsList>
+            <TabsContent value="phone" className="space-y-3 py-4" data-testid="import-phone">
+              <Select value={phoneId2} onValueChange={setPhoneId}>
+                <SelectTrigger className="w-full" aria-label="폰">
+                  <SelectValue placeholder="페어링한 폰" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(phones.data ?? []).map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                      {d.reachable ? "" : " (연결 안 됨)"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {phones.data?.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  페어링한 폰이 없습니다. 폰 연결 앱에서 폰을 페어링하고, 폰 KDE Connect 앱에서
+                  연락처 공유를 켜세요.
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                폰 연락처 전체를 받아 옵니다. 다시 가져오면 폰의 최신 내용으로 다시 비교합니다.
+              </p>
+              <Button
+                disabled={phoneId2 === "" || fromPhone.isPending || load.isPending}
+                onClick={() => fromPhone.mutate(phoneId2)}
+              >
+                {fromPhone.isPending || load.isPending ? "폰에서 받는 중…" : "폰에서 불러오기"}
+              </Button>
+            </TabsContent>
             <TabsContent value="file" className="py-4">
               <input
                 ref={fileRef}

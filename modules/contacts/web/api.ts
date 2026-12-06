@@ -1,5 +1,5 @@
 import { apiRequest, ApiRequestError } from "@desk/module-sdk/web";
-import { accountInfoSchema } from "@desk/shared";
+import { accountInfoSchema, kdeconnectStatusSchema } from "@desk/shared";
 import { z } from "zod";
 import {
   contactSchema,
@@ -12,6 +12,19 @@ import {
 const BASE = "/api/modules/contacts";
 
 export const contactsApi = {
+  /** 폰 연결(KDE Connect)로 페어링된 기기 (T8.11). 서비스가 없으면 빈 목록 */
+  phoneDevices: async () => {
+    const s = await apiRequest("/api/kdeconnect/status", { schema: kdeconnectStatusSchema }).catch(
+      () => null,
+    );
+    return (s?.devices ?? []).filter((d) => d.paired);
+  },
+  /** 폰 연락처를 vCard 묶음으로 받는다 (폰이 응답하지 않으면 마지막으로 받은 캐시, stale) */
+  phoneContacts: (deviceId: string) =>
+    apiRequest(`/api/kdeconnect/devices/${encodeURIComponent(deviceId)}/contacts`, {
+      method: "POST",
+      schema: z.object({ vcf: z.string(), count: z.number(), stale: z.boolean() }),
+    }),
   list: () =>
     apiRequest(`${BASE}/contacts`, { schema: z.object({ items: z.array(contactSchema) }) }),
   sync: () =>
