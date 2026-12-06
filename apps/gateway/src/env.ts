@@ -140,6 +140,12 @@ export const envSchema = z
       .string()
       .regex(/^[a-z0-9][a-z0-9_-]{0,62}$/)
       .default("desk-station"),
+    // 8단계: 폰 연결 (ADR 040). kdeconnect 브리지 주소 (tailscale 컨테이너 네트워크 경유). 비우면 기능이 꺼진다
+    KDECONNECT_URL: optionalUrl,
+    /** kdeconnect 컨테이너와 공유하는 내부 토큰 파일 */
+    KDECONNECT_TOKEN_FILE: optionalString,
+    /** kdeconnect가 받은 파일을 두는 inbox 볼륨 (gateway가 파일 볼륨으로 옮긴다) */
+    KDECONNECT_INBOX_DIR: optionalString,
     /** E2E 전용: 목 LLM/MCP 서버처럼 내부 호스트명을 허용한다 (쉼표 구분). 운영에서는 비워 둔다 */
     LLM_ALLOW_INTERNAL_HOSTS: optionalString.pipe(
       z
