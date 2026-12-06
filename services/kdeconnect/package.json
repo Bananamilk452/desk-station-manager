@@ -1,0 +1,19 @@
+{
+  "name": "@desk/kdeconnect",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@desk/shared": "workspace:*",
+    "@homebridge/dbus-native": "0.7.9",
+    "ws": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
+  }
+}
