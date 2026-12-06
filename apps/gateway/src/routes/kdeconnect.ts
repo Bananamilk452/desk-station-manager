@@ -1,4 +1,9 @@
-import { KDE_DEVICE_ID, KDE_NOTIFICATION_ID, phoneAddressSchema } from "@desk/shared";
+import {
+  KDE_DEVICE_ID,
+  KDE_NOTIFICATION_ID,
+  phoneAddressSchema,
+  smsSendSchema,
+} from "@desk/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../context.ts";
@@ -101,6 +106,34 @@ export function kdeconnectRoutes(core: Core) {
       )
       .post("/devices/:id/contacts", validate("param", idParam), async (c) =>
         c.json(await k.contacts(c.req.valid("param").id, c.var.req)),
+      )
+      // 문자 (ADR 041). 보내기는 화면의 보내기 버튼(새 대화는 확인 창)이 확인 단계다. 감사 로그에 본문은 없다
+      .get("/devices/:id/sms", validate("param", idParam), async (c) =>
+        c.json({ items: await k.smsConversations(c.req.valid("param").id) }),
+      )
+      .get(
+        "/devices/:id/sms/:thread",
+        validate(
+          "param",
+          z.object({
+            id: z.string().regex(KDE_DEVICE_ID),
+            thread: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+          }),
+        ),
+        validate("query", z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) })),
+        async (c) => {
+          const p = c.req.valid("param");
+          return c.json({ items: await k.smsThread(p.id, p.thread, c.req.valid("query").limit) });
+        },
+      )
+      .post(
+        "/devices/:id/sms",
+        validate("param", idParam),
+        validate("json", smsSendSchema),
+        async (c) => {
+          const b = c.req.valid("json");
+          return c.json(await k.sendSms(c.req.valid("param").id, b.addresses, b.text, c.var.req));
+        },
       )
   );
 }

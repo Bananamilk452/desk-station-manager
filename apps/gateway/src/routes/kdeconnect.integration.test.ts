@@ -52,6 +52,9 @@ function fake() {
     share: () => Promise.resolve({ name: "a", size: 1 }),
     sendClipboard: () => Promise.resolve(),
     contacts: () => Promise.resolve({ vcards: [], stale: false }),
+    smsConversations: () => Promise.resolve([]),
+    smsThread: () => Promise.resolve([]),
+    sendSms: () => Promise.resolve(),
     events: () => () => undefined,
   };
   return { client, pairs, addresses };
@@ -110,6 +113,17 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("kdeconnect API", () => {
       (await client.req("PUT", "/api/kdeconnect/addresses", { addresses: ["100.64.1.2"] })).status,
     ).toBe(200);
     expect(f.addresses).toEqual([["100.64.1.2"]]);
+  });
+
+  it("문자: 번호가 아닌 받는 사람과 빈 본문은 400", async () => {
+    for (const body of [
+      { addresses: ["not a number"], text: "x" },
+      { addresses: ["010-1234-5678"], text: "" },
+      { addresses: [], text: "x" },
+    ])
+      expect((await client.req("POST", `/api/kdeconnect/devices/${PHONE}/sms`, body)).status).toBe(
+        400,
+      );
   });
 
   it("기기 ID 형식이 틀리면 400", async () => {

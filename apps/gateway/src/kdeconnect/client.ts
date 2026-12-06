@@ -3,10 +3,12 @@ import {
   kdeBridgeStatusSchema,
   kdeContactsSchema,
   kdeNotificationSchema,
+  kdeSmsMessageSchema,
   type KdeBridgeEvent,
   type KdeBridgeStatus,
   type KdeContacts,
   type KdeNotification,
+  type KdeSmsMessage,
 } from "@desk/shared";
 import { WebSocket } from "ws";
 import { z } from "zod";
@@ -38,6 +40,9 @@ export interface KdeconnectClient {
   share: (id: string, path: string) => Promise<{ name: string; size: number }>;
   sendClipboard: (id: string, text: string) => Promise<void>;
   contacts: (id: string) => Promise<KdeContacts>;
+  smsConversations: (id: string) => Promise<KdeSmsMessage[]>;
+  smsThread: (id: string, threadId: number, limit: number) => Promise<KdeSmsMessage[]>;
+  sendSms: (id: string, addresses: string[], text: string) => Promise<void>;
   /** 이벤트 WS. 끊기면 다시 붙는다. 돌려준 함수로 멈춘다 */
   events: (handlers: {
     onEvent: (e: KdeBridgeEvent) => void;
@@ -46,6 +51,7 @@ export interface KdeconnectClient {
 }
 
 const okSchema = z.object({ ok: z.literal(true) });
+const smsList = z.object({ items: z.array(kdeSmsMessageSchema).max(1000) });
 const dev = (id: string) => `/devices/${encodeURIComponent(id)}`;
 
 export function createKdeconnectClient(cfg: {
@@ -151,6 +157,14 @@ export function createKdeconnectClient(cfg: {
       await req("POST", `${dev(id)}/clipboard`, okSchema, { text });
     },
     contacts: (id) => req("POST", `${dev(id)}/contacts`, kdeContactsSchema, {}, 30_000),
+    smsConversations: async (id) =>
+      (await req("GET", `${dev(id)}/sms`, smsList, undefined, 15_000)).items,
+    smsThread: async (id, threadId, limit) =>
+      (await req("GET", `${dev(id)}/sms/${threadId}?limit=${limit}`, smsList, undefined, 15_000))
+        .items,
+    sendSms: async (id, addresses, text) => {
+      await req("POST", `${dev(id)}/sms`, okSchema, { addresses, text });
+    },
     events: ({ onEvent, onState }) => {
       let stopped = false;
       let ws: WebSocket | null = null;

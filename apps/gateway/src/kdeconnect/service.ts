@@ -2,6 +2,7 @@ import { chmod, copyFile, lstat, mkdir, readdir, rename, rm } from "node:fs/prom
 import path from "node:path";
 import { resolveConflict } from "@desk/module-files/fs-utils";
 import { resolveSafePath } from "@desk/module-files/safe-path";
+import { PathError } from "@desk/module-files/shared/paths";
 import type { ModuleSearch } from "@desk/module-sdk/server";
 import {
   AppError,
@@ -15,6 +16,7 @@ import {
   type KdeDevice,
   type KdeNotification,
   type KdeReceivedFile,
+  type KdeSmsMessage,
 } from "@desk/shared";
 import type { RequestInfo } from "../context.ts";
 import type { AuditService } from "../core/audit.ts";
@@ -59,6 +61,18 @@ export interface KdeconnectService {
     id: string,
     req?: RequestInfo | null,
   ) => Promise<{ vcf: string; count: number; stale: boolean }>;
+  /** 문자 (ADR 041) */
+  smsConversations: (id: string) => Promise<KdeSmsMessage[]>;
+  smsThread: (id: string, threadId: number, limit: number) => Promise<KdeSmsMessage[]>;
+  sendSms: (
+    id: string | null,
+    addresses: string[],
+    text: string,
+    req?: RequestInfo | null,
+    by?: "user" | "agent",
+  ) => Promise<{ device: string }>;
+  /** 문자를 보낼 기기 (에이전트 승인 카드) */
+  smsDevice: (id: string | null) => Promise<KdeDevice>;
   /** 받은 파일을 파일 볼륨으로 옮긴다 (이벤트/시작 시 정리) */
   ingest: (name: string, deviceId: string | null) => Promise<KdeReceivedFile | null>;
   /** 이벤트 처리 (테스트에서 직접 부른다) */
@@ -73,6 +87,24 @@ export function safeInboxName(name: string): string | null {
   if (name === "." || name === ".." || name.includes("/") || name.includes("\\")) return null;
   if (hasControlChar(name)) return null;
   return name.normalize("NFC");
+}
+
+/** 사용자/에이전트가 준 파일 경로를 검증한다. 경로 오류는 4xx로 바꾼다 (500 대신) */
+async function resolveUserFile(root: string, virtualPath: string) {
+  try {
+    return await resolveSafePath(root, virtualPath, { mustExist: true });
+  } catch (err) {
+    if (err instanceof PathError)
+      throw new AppError(
+        err.code === "NOT_FOUND"
+          ? ErrorCode.NotFound
+          : err.code === "INVALID"
+            ? ErrorCode.ValidationFailed
+            : ErrorCode.Forbidden,
+        err.message,
+      );
+    throw err;
+  }
 }
 
 function mapBridgeError(err: unknown): never {
@@ -113,6 +145,7 @@ export function createKdeconnectService(deps: {
   let lastStatus: KdeBridgeStatus | null = null;
   let stopEvents: (() => void) | null = null;
   let refreshTimer: NodeJS.Timeout | null = null;
+  const smsTimers = new Map<string, NodeJS.Timeout>();
 
   const publish = (type: string, data: unknown = {}) =>
     deps.bus.broadcast({ event: "module", data: { moduleId: KDECONNECT_MODULE_ID, type, data } });
@@ -173,6 +206,16 @@ export function createKdeconnectService(deps: {
         .finally(() => publish("changed"));
     }, 300);
     refreshTimer.unref();
+  };
+
+  /** 문자 기능이 켜져 있고 기기가 문자 플러그인을 쓸 수 있는가 */
+  const requireSms = async (id: string | null): Promise<KdeDevice> => {
+    const s = await settings();
+    if (!s.sms) throw new AppError(ErrorCode.Forbidden, "문자 기능이 꺼져 있습니다 (설정)");
+    const d = await findDevice(id);
+    if (!d.plugins.includes("kdeconnect_sms"))
+      throw new AppError(ErrorCode.Conflict, "이 기기는 문자를 지원하지 않습니다");
+    return d;
   };
 
   const ingest = async (
@@ -296,6 +339,21 @@ export function createKdeconnectService(deps: {
           ),
         );
         return;
+      case "sms": {
+        // 짧은 시간에 몰려 오는 문자(대화 불러오기)는 대화마다 한 번만 알린다
+        const k = `${e.deviceId}:${e.message.threadId}`;
+        if (!smsTimers.has(k)) {
+          const deviceId = e.deviceId;
+          const threadId = e.message.threadId;
+          const t = setTimeout(() => {
+            smsTimers.delete(k);
+            publish("sms", { deviceId, threadId });
+          }, 300);
+          t.unref();
+          smsTimers.set(k, t);
+        }
+        return;
+      }
       case "clipboard": {
         const s = await settings();
         if (!s.clipboardFromPhone) return;
@@ -400,14 +458,14 @@ export function createKdeconnectService(deps: {
       publish("notification", { deviceId: id, removed: nid });
     },
     describeShare: async (virtualPath, deviceId) => {
-      const target = await resolveSafePath(deps.filesRoot, virtualPath, { mustExist: true });
+      const target = await resolveUserFile(deps.filesRoot, virtualPath);
       const st = await lstat(target.real);
       if (!st.isFile()) throw new AppError(ErrorCode.ValidationFailed, "파일만 보낼 수 있습니다");
       const device = await findDevice(deviceId);
       return { virtual: target.virtual, size: st.size, device };
     },
     share: async (id, virtualPath, req, by = "user") => {
-      const target = await resolveSafePath(deps.filesRoot, virtualPath, { mustExist: true });
+      const target = await resolveUserFile(deps.filesRoot, virtualPath);
       const st = await lstat(target.real);
       if (!st.isFile()) throw new AppError(ErrorCode.ValidationFailed, "파일만 보낼 수 있습니다");
       const device = await findDevice(id);
@@ -446,6 +504,27 @@ export function createKdeconnectService(deps: {
         .join("\r\n");
       return { vcf, count: r.vcards.length, stale: r.stale };
     },
+    smsConversations: async (id) => {
+      await requireSms(id);
+      return need().smsConversations(id).catch(mapBridgeError);
+    },
+    smsThread: async (id, threadId, limit) => {
+      await requireSms(id);
+      return need().smsThread(id, threadId, limit).catch(mapBridgeError);
+    },
+    smsDevice: (id) => requireSms(id),
+    sendSms: async (id, addresses, text, req, by = "user") => {
+      const device = await requireSms(id);
+      await need().sendSms(device.id, addresses, text).catch(mapBridgeError);
+      // 본문은 남기지 않는다 (받는 사람과 길이만)
+      await deps.audit.record({
+        action: "kdeconnect.sms.send",
+        target: addresses.join(", ").slice(0, 300),
+        meta: { device: device.name, length: text.length, by },
+        req: req ?? null,
+      });
+      return { device: device.name };
+    },
     ingest,
     handleEvent,
     start: () => {
@@ -464,6 +543,8 @@ export function createKdeconnectService(deps: {
       stopEvents?.();
       stopEvents = null;
       if (refreshTimer !== null) clearTimeout(refreshTimer);
+      for (const t of smsTimers.values()) clearTimeout(t);
+      smsTimers.clear();
     },
   };
 }

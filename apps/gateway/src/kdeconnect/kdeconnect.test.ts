@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { KdeBridgeStatus, KdeDevice } from "@desk/shared";
+import { AppError, type KdeBridgeStatus, type KdeDevice } from "@desk/shared";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { kdeconnectTools } from "../agent/kdeconnect-tools.ts";
@@ -24,7 +24,7 @@ const device = (over: Partial<KdeDevice> = {}): KdeDevice => ({
   verificationKey: "025EC549",
   addresses: [],
   battery: { charge: 87, charging: true },
-  plugins: ["kdeconnect_share", "kdeconnect_contacts"],
+  plugins: ["kdeconnect_share", "kdeconnect_contacts", "kdeconnect_sms"],
   ...over,
 });
 
@@ -69,6 +69,24 @@ function fakeClient(devices: KdeDevice[] = [device()]) {
         ],
         stale: false,
       }),
+    smsConversations: () =>
+      Promise.resolve([
+        {
+          threadId: 1,
+          id: 10,
+          body: "택배 도착",
+          addresses: ["010-3333-4444"],
+          date: 1,
+          type: 1,
+          read: false,
+          outgoing: false,
+        },
+      ]),
+    smsThread: () => Promise.resolve([]),
+    sendSms: (id, addresses, text) => {
+      calls.push({ op: "sms", args: [id, addresses, text] });
+      return Promise.resolve();
+    },
     events: () => () => undefined,
   };
   return { client, calls, status };
@@ -258,6 +276,9 @@ describe("보내기/클립보드/연락처 🔒", () => {
     expect(r.device).toBe("테스트 폰");
     expect(fc.calls).toContainEqual({ op: "share", args: [PHONE, "/docs/a.txt"] });
     await expect(svc.share(PHONE, "/../outside.txt")).rejects.toThrow(/\.\./);
+    // 경로 오류는 500이 아니라 4xx
+    await expect(svc.share(PHONE, "/../outside.txt")).rejects.toBeInstanceOf(AppError);
+    await expect(svc.share(PHONE, "/nope.txt")).rejects.toMatchObject({ status: 404 });
     await expect(svc.share(PHONE, "/docs")).rejects.toThrow("파일만");
     await expect(svc.share(PHONE, "/nope.txt")).rejects.toThrow(/찾을 수 없/);
     await expect(svc.share(PHONE, "/.desk/x")).rejects.toThrow(/내부 폴더/);
@@ -291,18 +312,90 @@ describe("보내기/클립보드/연락처 🔒", () => {
   });
 });
 
+describe("문자 (ADR 041) 🔒", () => {
+  const settings = {
+    mirrorNotifications: true,
+    receiveDir: "/x",
+    clipboardFromPhone: true,
+    agentTools: true,
+    sms: true,
+  };
+  it("감사 로그에는 받는 사람과 길이만 남기고 본문은 남기지 않는다", async () => {
+    const { svc, fc } = service();
+    await svc.sendSms(PHONE, ["010-1234-5678"], "인증번호 482913 입니다");
+    expect(fc.calls).toContainEqual({
+      op: "sms",
+      args: [PHONE, ["010-1234-5678"], "인증번호 482913 입니다"],
+    });
+    const a = audits.find((x) => x.action === "kdeconnect.sms.send");
+    expect(a?.target).toBe("010-1234-5678");
+    expect(JSON.stringify(a)).not.toContain("482913");
+  });
+  it("설정에서 끄면 문자 API와 send_sms가 막힌다", async () => {
+    settingsValue = { sms: false };
+    const { svc } = service();
+    await expect(svc.smsConversations(PHONE)).rejects.toThrow(/꺼져/);
+    await expect(svc.sendSms(PHONE, ["010-1234-5678"], "x")).rejects.toThrow(/꺼져/);
+    expect(
+      kdeconnectTools({ service: svc, settings: { ...settings, sms: false } }).map((t) => t.name),
+    ).toEqual(["send_phone_file"]);
+  });
+  it("문자 플러그인이 없는 기기는 거부한다", async () => {
+    const { svc } = service(fakeClient([device({ plugins: ["kdeconnect_share"] })]));
+    await expect(svc.smsConversations(PHONE)).rejects.toThrow(/지원하지/);
+  });
+  it("send_sms는 external이고 승인 카드에 받는 사람/본문/기기를 보여 준다", async () => {
+    const { svc, fc } = service();
+    const tool = kdeconnectTools({ service: svc, settings }).find((t) => t.name === "send_sms");
+    expect(tool?.risk).toBe("external");
+    const input = { to: ["010-1234-5678"], text: "회의 10분 늦어요" };
+    const p = await tool?.preview?.(input, { signal: new AbortController().signal });
+    expect(p?.diff).toBe("회의 10분 늦어요");
+    expect(p?.fields).toContainEqual({ label: "받는 사람", value: "010-1234-5678" });
+    await tool?.execute(input, { signal: new AbortController().signal });
+    expect(fc.calls.some((c) => c.op === "sms")).toBe(true);
+    expect(audits.find((x) => x.action === "kdeconnect.sms.send")?.meta).toMatchObject({
+      by: "agent",
+    });
+    // 번호가 아닌 받는 사람은 입력 검증에서 막힌다
+    await expect(
+      tool?.execute({ to: ["evil; rm -rf"], text: "x" }, { signal: new AbortController().signal }),
+    ).rejects.toThrow(/전화번호/);
+  });
+  it("새 문자 이벤트를 브라우저에 알린다", async () => {
+    const { svc } = service();
+    await expect(
+      svc.handleEvent({
+        type: "sms",
+        deviceId: PHONE,
+        message: {
+          threadId: 1,
+          id: 1,
+          body: "x",
+          addresses: ["010"],
+          date: 1,
+          type: 1,
+          read: false,
+          outgoing: false,
+        },
+      }),
+    ).resolves.toBeUndefined();
+  });
+});
+
 describe("에이전트 send_phone_file 🔒", () => {
   it("external 위험도이고 승인 카드에 파일/크기/기기를 보여 준다", async () => {
     const { svc, fc } = service();
-    const [tool] = kdeconnectTools({
+    const tool = kdeconnectTools({
       service: svc,
       settings: {
         mirrorNotifications: true,
         receiveDir: "/x",
         clipboardFromPhone: true,
         agentTools: true,
+        sms: true,
       },
-    });
+    }).find((t) => t.name === "send_phone_file");
     expect(tool?.risk).toBe("external");
     const p = await tool?.preview?.(
       { path: "/docs/a.txt" },
@@ -333,6 +426,7 @@ describe("에이전트 send_phone_file 🔒", () => {
           receiveDir: "/x",
           clipboardFromPhone: true,
           agentTools: false,
+          sms: true,
         },
       }),
     ).toEqual([]);
