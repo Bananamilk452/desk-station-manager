@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
@@ -94,9 +95,17 @@ export const mailMessages = pgTable(
     stored: boolean("stored").notNull().default(false),
     createdAt: createdAt(),
   },
+  // 목록은 `ORDER BY date DESC, id DESC`(기본 NULLS FIRST)라 인덱스도 NULLS FIRST로 맞춘다
   (t) => [
     unique("mail_messages_folder_uid").on(t.folderId, t.uid),
-    index("mail_messages_folder_date_idx").on(t.folderId, t.date),
+    index("mail_messages_folder_date_idx").on(
+      t.folderId,
+      t.date.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
+    index("mail_messages_folder_unread_idx")
+      .on(t.folderId, t.date.desc().nullsFirst(), t.id.desc().nullsFirst())
+      .where(sql`${t.seen} = false`),
     index("mail_messages_account_date_idx").on(t.accountId, t.date),
     index("mail_messages_message_id_idx").on(t.messageId),
   ],
@@ -133,21 +142,26 @@ export const mailIdentities = pgTable(
   (t) => [index("mail_identities_send_account_idx").on(t.sendAccountId)],
 );
 
-export const mailDrafts = pgTable("mail_drafts", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  identityId: uuid("identity_id").references(() => mailIdentities.id, { onDelete: "set null" }),
-  /** new | reply | replyAll | forward */
-  mode: text("mode").notNull().default("new"),
-  /** 답장/전달 원본 */
-  sourceMessageId: uuid("source_message_id").references(() => mailMessages.id, {
-    onDelete: "set null",
-  }),
-  to: jsonb("to").$type<MailAddress[]>().notNull().default([]),
-  cc: jsonb("cc").$type<MailAddress[]>().notNull().default([]),
-  bcc: jsonb("bcc").$type<MailAddress[]>().notNull().default([]),
-  subject: text("subject").notNull().default(""),
-  html: text("html").notNull().default(""),
-  attachments: jsonb("attachments").$type<DraftAttachment[]>().notNull().default([]),
-  createdAt: createdAt(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const mailDrafts = pgTable(
+  "mail_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    identityId: uuid("identity_id").references(() => mailIdentities.id, { onDelete: "set null" }),
+    /** new | reply | replyAll | forward */
+    mode: text("mode").notNull().default("new"),
+    /** 답장/전달 원본 */
+    sourceMessageId: uuid("source_message_id").references(() => mailMessages.id, {
+      onDelete: "set null",
+    }),
+    to: jsonb("to").$type<MailAddress[]>().notNull().default([]),
+    cc: jsonb("cc").$type<MailAddress[]>().notNull().default([]),
+    bcc: jsonb("bcc").$type<MailAddress[]>().notNull().default([]),
+    subject: text("subject").notNull().default(""),
+    html: text("html").notNull().default(""),
+    attachments: jsonb("attachments").$type<DraftAttachment[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  // 메시지 삭제 시 ON DELETE SET NULL이 초안을 찾는 데 쓴다
+  (t) => [index("mail_drafts_source_message_idx").on(t.sourceMessageId)],
+);

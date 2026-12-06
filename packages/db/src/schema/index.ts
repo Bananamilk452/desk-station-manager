@@ -118,7 +118,10 @@ export const auditLog = pgTable(
     sessionId: text("session_id"),
     meta: jsonb("meta").$type<Record<string, unknown>>(),
   },
-  (t) => [index("audit_log_at_idx").on(t.at), index("audit_log_action_idx").on(t.action)],
+  (t) => [
+    index("audit_log_at_idx").on(t.at),
+    index("audit_log_action_id_idx").on(t.action, t.id.desc().nullsFirst()),
+  ],
 );
 
 export const notifications = pgTable(
@@ -139,8 +142,15 @@ export const notifications = pgTable(
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
+  // 목록은 `ORDER BY updated_at DESC, id DESC`(기본 NULLS FIRST)라 인덱스도 NULLS FIRST로 맞춘다
   (t) => [
-    index("notifications_created_idx").on(t.createdAt),
+    index("notifications_updated_idx").on(
+      t.updatedAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
+    index("notifications_unread_idx")
+      .on(t.updatedAt.desc().nullsFirst(), t.id.desc().nullsFirst())
+      .where(sql`${t.readAt} is null`),
     index("notifications_tag_idx").on(t.tag),
   ],
 );

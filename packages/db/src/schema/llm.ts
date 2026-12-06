@@ -103,5 +103,6 @@ export const llmUsage = pgTable(
     /** `ok` | `aborted` | `error` */
     status: text("status").notNull().default("ok"),
   },
-  (t) => [index("llm_usage_at_idx").on(t.at), index("llm_usage_run_idx").on(t.runId)],
+  // 월 비용 합계(호출마다 예산 확인)를 인덱스만으로 계산하도록 cost를 포함한다
+  (t) => [index("llm_usage_at_cost_idx").on(t.at, t.cost), index("llm_usage_run_idx").on(t.runId)],
 );
