@@ -70,6 +70,11 @@ jobs:
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm test
+      # 9단계: 첫 화면 JS 예산 (T9.2). 넘으면 BUNDLE_REPORT=1로 원인을 본다
+      - name: Web bundle budget
+        run: pnpm --filter @desk/web build
+        env:
+          BUNDLE_BUDGET: "1"
 
   image:
     name: image build + e2e smoke
@@ -162,6 +167,19 @@ jobs:
       - run: echo "npm_config_nodedir=$(dirname "$(dirname "$(which node)")")" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      # 9단계: 핵심 흐름(마법사 → 로그인 → PWA → 창 → 업로드 → 에이전트 승인)은 새 인스턴스에서 먼저 돌린다 (T9.6)
+      - name: E2E core flows
+        run: pnpm test:e2e:core
+        env:
+          E2E_BASE_URL: http://localhost:8080
+          E2E_SETUP_TOKEN: e2e-setup-token-0123456789abcdef
+      - name: Reset stack for phase specs
+        working-directory: infra
+        env:
+          DESK_SETUP_TOKEN: e2e-setup-token-0123456789abcdef
+        run: |
+          docker compose -f compose.yaml -f compose.e2e.yaml --profile phone down -v
+          docker compose -f compose.yaml -f compose.e2e.yaml --profile phone up -d --no-build --wait --wait-timeout 180
       - name: E2E smoke
         run: pnpm test:e2e
         env:
