@@ -1,4 +1,5 @@
 import ICAL from "ical.js";
+import { normalizeVcards } from "./vcard21.ts";
 import type { ContactInput } from "../shared/types.ts";
 
 // vCard ↔ 내부 JSON (T3.25). 읽기는 ical.js(jCal), 쓰기는 vCard 3.0 (안드로이드/DAVx⁵ 호환이 가장 좋다).
@@ -64,7 +65,7 @@ function birthday(v: unknown): string | null {
   return null;
 }
 
-function cards(input: string): unknown[][] {
+function parseOne(input: string): unknown[][] {
   let parsed: unknown;
   try {
     parsed = ICAL.parse(input);
@@ -74,6 +75,13 @@ function cards(input: string): unknown[][] {
   if (!Array.isArray(parsed)) return [];
   if (parsed[0] === "vcard") return [parsed];
   return parsed.filter((c): c is unknown[] => Array.isArray(c) && c[0] === "vcard");
+}
+
+/** 카드별로 파싱한다. 2.1 카드는 3.0으로 정리하고(T8.11), 깨진 카드 하나 때문에 전체를 버리지 않는다 */
+function cards(input: string): unknown[][] {
+  const split = normalizeVcards(input);
+  if (split.length === 0) return parseOne(input);
+  return split.flatMap(parseOne);
 }
 
 export function emptyContact(): ContactInput {

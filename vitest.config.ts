@@ -8,6 +8,7 @@ export default defineConfig({
       "apps/*",
       "modules/*",
       "services/terminal",
+      "services/kdeconnect",
       { test: { name: "repo", include: ["scripts/**/*.test.ts"] } },
     ],
     passWithNoTests: true,

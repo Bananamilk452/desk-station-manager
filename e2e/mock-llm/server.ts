@@ -77,6 +77,14 @@ function plan(
       text: "메모를 만들었습니다: [할 일](/app/notes?path=%2FNotes%2F%EC%97%90%EC%9D%B4%EC%A0%84%ED%8A%B8%2F%ED%95%A0%20%EC%9D%BC.md)",
     };
   }
+  // 8단계: 폰 문자 보내기 (external → 승인 + 본인 확인, ADR 041)
+  if (/문자/.test(user) && has("send_sms")) {
+    if (!called.includes("send_sms"))
+      return {
+        tool: { name: "send_sms", args: { to: ["010-1234-5678"], text: "회의가 10분 늦어집니다" } },
+      };
+    return { text: `문자 전송 결과: ${toolResults.join(" ").slice(0, 300)}` };
+  }
   if (/메일 초안/.test(user) && has("draft_mail")) {
     if (!called.includes("draft_mail"))
       return {
@@ -122,6 +130,12 @@ function plan(
         },
       };
     return { text: `터미널 결과: ${toolResults.join(" ").slice(0, 300)}` };
+  }
+  // 8단계: 폰으로 파일 보내기 (external → 승인 + 본인 확인)
+  if (/폰으로/.test(user) && has("send_phone_file")) {
+    if (!called.includes("send_phone_file"))
+      return { tool: { name: "send_phone_file", args: { path: "/phase8/에이전트 메모.txt" } } };
+    return { text: `폰 전송 결과: ${toolResults.join(" ").slice(0, 300)}` };
   }
   if (/stdio/.test(user)) {
     const t = toolNames.find((n) => n.startsWith("mcp__local__greet"));

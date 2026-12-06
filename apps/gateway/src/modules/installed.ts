@@ -6,6 +6,7 @@ import type { ServerModule } from "@desk/module-sdk/server";
 import { serverModule as demoClock } from "@desk/module-demo-clock/server";
 import { serverModule as demoNotepad } from "@desk/module-demo-notepad/server";
 import { serverModule as files } from "@desk/module-files/server";
+import { serverModule as kdeconnect } from "@desk/module-kdeconnect/server";
 import { serverModule as llmSettings } from "@desk/module-llm-settings/server";
 import { serverModule as mail } from "@desk/module-mail/server";
 import { serverModule as monitor } from "@desk/module-monitor/server";
@@ -26,6 +27,7 @@ export const installedModules: ServerModule[] = [
   llmSettings,
   terminal,
   monitor,
+  kdeconnect,
   demoClock,
   demoNotepad,
 ];

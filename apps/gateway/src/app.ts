@@ -11,6 +11,7 @@ import { davRoutes } from "./dav/proxy.ts";
 import { accountRoutes, davApiRoutes } from "./routes/accounts.ts";
 import { agentRoutes } from "./routes/agent.ts";
 import { llmRoutes } from "./routes/llm.ts";
+import { kdeconnectRoutes } from "./routes/kdeconnect.ts";
 import { monitorRoutes } from "./routes/monitor.ts";
 import { terminalRoutes, type NodeUpgradeWebSocket } from "./routes/terminal.ts";
 import { authRoutes } from "./routes/auth.ts";
@@ -68,7 +69,8 @@ function apiRoutes(deps: AppDeps, core: Core, upgradeWebSocket: NodeUpgradeWebSo
       .route("/llm", llmRoutes(core))
       .route("/agent", agentRoutes(core))
       .route("/terminal", terminalRoutes(core, upgradeWebSocket))
-      .route("/monitor", monitorRoutes(core)),
+      .route("/monitor", monitorRoutes(core))
+      .route("/kdeconnect", kdeconnectRoutes(core)),
   );
 }
 

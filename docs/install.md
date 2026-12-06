@@ -62,6 +62,23 @@ docker compose logs gateway | grep "설정 토큰"   # 설치 마법사 토큰
 - 모니터(`docker-proxy` 서비스, ADR 039): Docker 소켓은 읽기 전용 docker-socket-proxy(GET만)에만 마운트한다. rootless Docker면 `.env`의 `DOCKER_SOCKET`을 바꾼다.
   컨테이너 로그를 보려면 본인 확인이 필요하고, 등록된 시크릿 값은 가려진다.
 
+## 폰 연결 (8단계)
+
+KDE Connect로 폰 알림·배터리·파일·클립보드·연락처를 주고받는다(ADR 040). Tailscale은 **이 기능 전용**이고 웹 패널/SMB 공개에는 쓰지 않는다.
+
+1. Tailscale 관리 콘솔에서 인증 키(재사용 불가, 태그 권장)를 만든다. `.env`에 `COMPOSE_PROFILES=phone`(메모리도 쓰면 `memory,phone`)과 `TS_AUTHKEY=...`를 넣고 `docker compose up -d`.
+   - `tailscale` 사이드카는 커널 TUN 모드라 호스트에 `/dev/net/tun`이 있어야 하고 `NET_ADMIN` 권한을 쓴다. 노드 키는 `ts-state` 볼륨에 남으므로 키는 처음 한 번만 필요하다.
+   - Tailscale ACL로 이 노드에는 폰만 1714~1764(TCP/UDP)로 닿게 하는 것을 권장한다.
+2. 폰에 Tailscale과 KDE Connect 앱을 설치하고 같은 tailnet에 로그인한다.
+3. 웹의 **폰 연결** 앱에서 폰의 tailnet IP(100.x.y.z)를 추가한다(본인 확인). tailnet/사설망 IP만 받는다. 브로드캐스트 탐색이 안 되므로 IP를 직접 적는다.
+4. 폰이 보이면 페어링을 요청하거나 폰에서 요청한 것을 수락한다(본인 확인). 양쪽 화면의 **확인 코드(8자리)가 같은지** 보고 수락한다.
+
+- 폰 알림은 알림 센터의 "폰 알림"(`kdeconnect.phone`)으로 함께 뜬다(설정 → 앱 설정 → 폰 연결에서 끌 수 있다).
+- 폰에서 공유한 파일은 `/폰에서 받은 파일`(설정에서 변경)로 옮겨진다. 폰으로는 파일 볼륨의 파일만 보낼 수 있다(에이전트 `send_phone_file`은 승인 + 본인 확인).
+- 연락처는 폰 연결 앱 → 연락처 → "연락처 가져오기"로 연락처 앱 가져오기 화면(중복 감지, 병합 미리보기)에서 반영한다.
+- 문자: 폰 연결 앱 → 문자 탭에서 대화를 보고 답장한다. 새 번호로 보낼 때는 확인 창을 거치고, 감사 로그에는 받는 사람과 길이만 남는다(본문 없음). 끄려면 설정 → 앱 설정 → 폰 연결 → 문자 (ADR 041).
+- 원격 명령, 원격 입력, SFTP 등의 플러그인은 이미지에서 지워서 쓰지 않는다. 원격 입력은 후속이다.
+
 ## 백업
 
-`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본), `mail-data`(메일 원문 복제본, 메타는 `pg-data`), `terminal-home`(터미널 홈)을 백업한다. 메모리를 켰다면 `hindsight-pg`(에이전트 기억, 원본 데이터)도 백업한다(`docker compose exec hindsight-postgres pg_dump -U hindsight -Fc hindsight`). `cache`, `samba-auth`, `hindsight-models`, `docrunner-scratch`, `terminal-token`은 백업하지 않아도 된다(9단계에서 restic 서비스 추가).
+`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본), `mail-data`(메일 원문 복제본, 메타는 `pg-data`), `terminal-home`(터미널 홈)을 백업한다. 폰 연결을 쓰면 `kdeconnect-state`(페어링 인증서, 없으면 폰과 다시 페어링)와 `ts-state`(없으면 Tailscale 다시 로그인)도 백업하면 편하다. 메모리를 켰다면 `hindsight-pg`(에이전트 기억, 원본 데이터)도 백업한다(`docker compose exec hindsight-postgres pg_dump -U hindsight -Fc hindsight`). `cache`, `samba-auth`, `hindsight-models`, `docrunner-scratch`, `terminal-token`, `kdeconnect-token`, `kdeconnect-inbox`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).

@@ -72,6 +72,11 @@ async function main(): Promise<void> {
         dockerProxyUrl: env.DOCKER_PROXY_URL ?? null,
         project: env.MONITOR_COMPOSE_PROJECT,
       },
+      kdeconnect: {
+        url: env.KDECONNECT_URL ?? null,
+        tokenFile: env.KDECONNECT_TOKEN_FILE ?? null,
+        inboxDir: env.KDECONNECT_INBOX_DIR ?? null,
+      },
     },
     db: dbHandle.db,
     box: await createSecretBox(masterKey.key),
@@ -180,6 +185,7 @@ async function main(): Promise<void> {
     proxyServer?.close();
     callbackServer?.close();
     core.terminal.closeAll();
+    core.kdeconnect.stop();
     await core.mcp.closeAll().catch(() => undefined);
     core.search.stop();
     await core.modules.stop();

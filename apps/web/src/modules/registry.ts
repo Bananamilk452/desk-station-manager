@@ -6,6 +6,7 @@ import type { WebModule } from "@desk/module-sdk/web";
 import { webModule as demoClock } from "@desk/module-demo-clock/web";
 import { webModule as demoNotepad } from "@desk/module-demo-notepad/web";
 import { webModule as files } from "@desk/module-files/web";
+import { webModule as kdeconnect } from "@desk/module-kdeconnect/web";
 import { webModule as llmSettings } from "@desk/module-llm-settings/web";
 import { webModule as mail } from "@desk/module-mail/web";
 import { webModule as monitor } from "@desk/module-monitor/web";
@@ -24,6 +25,7 @@ export const webModules: WebModule[] = [
   agent,
   terminal,
   monitor,
+  kdeconnect,
   accounts,
   llmSettings,
   settings,

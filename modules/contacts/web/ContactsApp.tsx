@@ -71,6 +71,23 @@ export default function ContactsApp(props: AppProps) {
 
 type Mode = { type: "view" } | { type: "edit" } | { type: "new" };
 
+const USED_IMPORTS_KEY = "desk.contacts.usedImports";
+
+function usedImports(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(USED_IMPORTS_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function markImportUsed(rid: string) {
+  const used = usedImports();
+  if (!used.includes(rid))
+    localStorage.setItem(USED_IMPORTS_KEY, JSON.stringify([...used, rid].slice(-50)));
+}
+
 function Contacts({ params }: AppProps) {
   const host = useHost();
   const qc = useQueryClient();
@@ -80,6 +97,8 @@ function Contacts({ params }: AppProps) {
   const [mode, setMode] = useState<Mode>({ type: "view" });
   const [importing, setImporting] = useState<{
     file: { name: string; text: string } | null;
+    phone?: string | null;
+    rid?: string;
   } | null>(null);
   const [dupes, setDupes] = useState(false);
   const [removing, setRemoving] = useState<Contact | null>(null);
@@ -103,6 +122,18 @@ function Contacts({ params }: AppProps) {
             severity: "error",
           }),
         );
+  }
+  // 폰 연결 앱에서 "연락처 가져오기" (T8.11): KDE Connect 탭을 고른 채로 연다.
+  // 같은 요청(rid)은 한 번만 연다 (창 배치 복원 시 다시 뜨지 않게)
+  // 사용 표시는 가져오기 창이 실제로 뜬 뒤에 한다 (렌더가 버려져도 요청이 사라지지 않게)
+  const rid = params["import"] === "kdeconnect" ? (params["rid"] ?? null) : null;
+  const [lastRid, setLastRid] = useState<string | null>(null);
+  if (rid !== lastRid) {
+    setLastRid(rid);
+    if (rid !== null && !usedImports().includes(rid)) {
+      const device = params["device"] ?? "";
+      setImporting({ file: null, phone: device === "" ? null : device, rid });
+    }
   }
   const [lastUid, setLastUid] = useState(params["uid"]);
   if (params["uid"] !== lastUid) {
@@ -295,6 +326,10 @@ function Contacts({ params }: AppProps) {
       {importing !== null && (
         <ImportDialog
           initialFile={importing.file}
+          initialPhone={importing.phone}
+          onShown={() => {
+            if (importing.rid !== undefined) markImportUsed(importing.rid);
+          }}
           onClose={() => setImporting(null)}
           onDone={refresh}
         />

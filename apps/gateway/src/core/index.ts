@@ -76,6 +76,13 @@ import { createDockerClient, type DockerClient } from "../monitor/docker.ts";
 import { createMonitorService, type MonitorService } from "../monitor/service.ts";
 import { createTerminalClient, type TerminalClient } from "../terminal/client.ts";
 import { createWsMcpTransport } from "../terminal/mcp-transport.ts";
+import { kdeconnectTools } from "../agent/kdeconnect-tools.ts";
+import { createKdeconnectClient, type KdeconnectClient } from "../kdeconnect/client.ts";
+import {
+  createKdeconnectService,
+  KDECONNECT_MODULE_ID,
+  type KdeconnectService,
+} from "../kdeconnect/service.ts";
 import {
   createTerminalService,
   TERMINAL_MODULE_ID,
@@ -152,6 +159,8 @@ export interface CoreConfig {
   terminal?: { url: string | null; tokenFile: string | null };
   /** monitor (7단계, ADR 039) */
   monitor?: { dockerProxyUrl: string | null; project: string };
+  /** 폰 연결 (8단계, ADR 040). url이 없으면 kdeconnect 기능이 꺼진다 */
+  kdeconnect?: { url: string | null; tokenFile: string | null; inboxDir: string | null };
 }
 
 export interface Core {
@@ -189,6 +198,8 @@ export interface Core {
   /** terminal 서비스와 공유하는 내부 토큰 (내부 콜백 확인용, 없으면 null) */
   terminalToken: string | null;
   monitor: MonitorService;
+  /** 폰 연결 (8단계) */
+  kdeconnect: KdeconnectService;
   /** 모듈 + 코어 서비스 상태 (`/api/modules/health`, monitor) */
   moduleHealth: () => Promise<Record<string, HealthStatus>>;
   /** 현재 적용 중인 IP allowlist */
@@ -217,6 +228,8 @@ export interface CreateCoreOptions {
   terminalClient?: TerminalClient;
   /** 테스트: Docker API 클라이언트 */
   dockerClient?: DockerClient;
+  /** 테스트: kdeconnect 브리지 클라이언트 */
+  kdeconnectClient?: KdeconnectClient;
 }
 
 export async function createCore(opts: CreateCoreOptions): Promise<Core> {
@@ -351,6 +364,29 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
       ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
     });
   }
+
+  // 폰 연결 (ADR 040): 브리지 토큰은 gateway가 만들어 kdeconnect와 공유하는 파일로 넘긴다 (같은 UID 1000, 0600)
+  let kdeClient: KdeconnectClient | null = opts.kdeconnectClient ?? null;
+  const kc = config.kdeconnect;
+  if (kdeClient === null && kc !== undefined && kc.url !== null) {
+    const tok = (await ensureInternalToken(secrets, "kdeconnect.token", kc.tokenFile)).token;
+    kdeClient = createKdeconnectClient({
+      url: kc.url,
+      token: () => tok,
+      ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+    });
+  }
+  const kdeconnect = createKdeconnectService({
+    client: kdeClient,
+    settings: () => settings.getValues(KDECONNECT_MODULE_ID),
+    audit,
+    notifications,
+    bus,
+    search: search.moduleApi(),
+    logger: logger.child({ svc: "kdeconnect" }),
+    filesRoot: path.join(config.dataDir, "files"),
+    inboxDir: kc?.inboxDir ?? null,
+  });
 
   // 장기 메모리 토큰 (ADR 036): LLM 프록시 토큰과 Hindsight API 키
   let llmProxyToken: string | null = null;
@@ -492,6 +528,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
             ...terminalTools({ client: terminalClient, settings: ts, catalog: skills, ctx }),
           );
       }
+      if (kdeconnect.configured) {
+        const ks = await kdeconnect.settings().catch(() => null);
+        if (ks !== null) entries.push(...kdeconnectTools({ service: kdeconnect, settings: ks }));
+      }
       const remote = await mcp.tools().catch(() => ({ entries: [], errors: [] }));
       for (const e of remote.entries) if (!entries.some((x) => x.name === e.name)) entries.push(e);
       return entries;
@@ -526,12 +566,13 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
 
   // 모듈 + 코어 서비스 상태 (monitor, T7.12). 검색/메모리/MCP/docrunner/terminal도 함께 (T5.11, T6.44, T6.55, T6.59)
   const moduleHealth = async (): Promise<Record<string, HealthStatus>> => {
-    const [mods, memH, mcpH, docsOk, termOk] = await Promise.all([
+    const [mods, memH, mcpH, docsOk, termOk, kdeOk] = await Promise.all([
       modules.health(),
       memory.health(),
       mcp.health(),
       docs === null ? Promise.resolve(null) : docs.health(),
       terminalClient === null ? Promise.resolve(null) : terminalClient.health(),
+      kdeconnect.configured ? kdeconnect.health() : Promise.resolve(null),
     ]);
     return {
       ...mods,
@@ -551,6 +592,18 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
             terminal: termOk
               ? { status: "ok" as const }
               : { status: "down" as const, message: "terminal 서비스가 응답하지 않습니다" },
+          }),
+      // 폰 연결은 선택 프로필(phone)이라 꺼져 있으면 degraded로만 표시한다
+      ...(kdeOk === null
+        ? {}
+        : {
+            kdeconnect: kdeOk
+              ? { status: "ok" as const }
+              : {
+                  status: "degraded" as const,
+                  message:
+                    "kdeconnect 서비스가 꺼져 있거나 응답하지 않습니다 (compose --profile phone)",
+                },
           }),
     };
   };
@@ -612,12 +665,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     terminal,
     terminalToken,
     monitor,
+    kdeconnect,
     moduleHealth,
     allowlist: () => allowlist,
     publicOrigin,
   };
   await modules.init();
   await search.start();
+  kdeconnect.start();
   await agent.recover().catch((err: unknown) => logger.warn({ err }, "agent recover failed"));
   return core;
 }

@@ -70,6 +70,34 @@ services:
     volumes:
       - ../e2e/mock-mcp-stdio:/opt/e2e-mcp:ro
 
+  # 8단계: 실제 Tailscale 대신 네트워크만 잡아 두는 자리 (인증 키 없이). kdeconnect는 이 네트워크를 그대로 공유하고,
+  # 가짜 폰(e2e/mock-phone)은 phone-lan의 고정 IP(172.31.250.10)에서 "tailnet IP"인 척한다 (`--profile phone`으로 띄운다).
+  tailscale:
+    image: node:24-alpine
+    entrypoint: ["sleep", "infinity"]
+    networks:
+      - phone
+      - phone-lan
+
+  mock-phone:
+    profiles: ["phone"]
+    image: node:24-alpine
+    command: ["node", "/app/server.ts"]
+    volumes:
+      - ../e2e/mock-phone:/app:ro
+    ports:
+      # 테스트가 폰 쪽 동작(알림/파일/클립보드/연락처)을 일으키는 제어 API
+      - "${MOCK_PHONE_PORT:-9200}:9200"
+    networks:
+      public: {}
+      phone-lan:
+        ipv4_address: 172.31.250.10
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9200/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   gateway:
     environment:
       # 목 LLM/MCP 서버(compose 내부 호스트명)를 provider/MCP 주소로 허용한다 (E2E 전용)
@@ -99,3 +127,11 @@ services:
         condition: service_healthy
       mock-llm:
         condition: service_healthy
+
+networks:
+  # 8단계: 가짜 폰과 kdeconnect(tailscale 자리)만 붙는 사설망
+  phone-lan:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24

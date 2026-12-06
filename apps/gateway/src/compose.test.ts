@@ -72,6 +72,47 @@ describe("compose: terminal (T7.6) 🔒", () => {
   });
 });
 
+describe("compose: tailscale + kdeconnect (T8.2, T8.3) 🔒", () => {
+  const ts = svc("tailscale");
+  const k = svc("kdeconnect");
+  it("tailscale: 커널 TUN 모드(NET_ADMIN + /dev/net/tun), 포트 비공개, 다이제스트 고정", () => {
+    expect(ts.environment?.["TS_USERSPACE"]).toBe("false");
+    expect(ts.cap_add).toEqual(["NET_ADMIN"]);
+    expect(ts.devices).toEqual(["/dev/net/tun:/dev/net/tun"]);
+    expect(ts.privileged).not.toBe(true);
+    expect(ts.ports).toBeUndefined();
+    expect(String(ts["image"])).toMatch(/^tailscale\/tailscale:v[\d.]+@sha256:[0-9a-f]{64}$/);
+    expect(ts.volumes).toEqual(["ts-state:/var/lib/tailscale"]);
+  });
+  it("tailscale은 internal(postgres 등)이 아닌 phone 네트워크에만 붙는다", () => {
+    expect(ts.networks).toEqual(["phone", "tailscale-egress"]);
+    expect(compose.networks["phone"]?.internal).toBe(true);
+    const onPhone = Object.entries(compose.services)
+      .filter(([, s]) => (s.networks ?? []).includes("phone"))
+      .map(([n]) => n)
+      .toSorted();
+    expect(onPhone).toEqual(["gateway", "tailscale"]);
+  });
+  it("kdeconnect: tailscale 네트워크 공유, 권한 없음, 루트 읽기 전용, 파일 볼륨은 읽기 전용", () => {
+    expect(k.network_mode).toBe("service:tailscale");
+    expect(k.networks).toBeUndefined();
+    expect(k.ports).toBeUndefined();
+    expect(k.cap_drop).toEqual(["ALL"]);
+    expect(k.cap_add).toBeUndefined();
+    expect(k.read_only).toBe(true);
+    expect(k.security_opt).toContain("no-new-privileges:true");
+    expect(k.volumes).toContain("files-data:/data/files:ro");
+    for (const v of k.volumes ?? []) {
+      expect(v).not.toMatch(/docker\.sock/);
+      expect(v.startsWith("/") || v.startsWith(".")).toBe(false);
+    }
+  });
+  it("둘 다 선택 프로필(phone)이다", () => {
+    expect(ts["profiles"]).toEqual(["phone"]);
+    expect(k["profiles"]).toEqual(["phone"]);
+  });
+});
+
 describe("compose: docker-proxy (T7.8) 🔒", () => {
   const p = svc("docker-proxy");
   it("소켓은 읽기 전용, POST 금지, 위험 섹션 닫힘", () => {

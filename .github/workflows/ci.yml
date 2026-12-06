@@ -137,12 +137,23 @@ jobs:
           load: true
           cache-from: type=gha,scope=terminal
           cache-to: type=gha,mode=max,scope=terminal
+      # 8단계: 폰 연결 (ADR 040). E2E는 실제 kdeconnectd + 가짜 폰(e2e/mock-phone)으로 돈다
+      - name: Build kdeconnect image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/kdeconnect/Dockerfile
+          target: runtime
+          tags: desk-station-kdeconnect:local
+          load: true
+          cache-from: type=gha,scope=kdeconnect
+          cache-to: type=gha,mode=max,scope=kdeconnect
       - name: Start stack
         working-directory: infra
         env:
           DESK_SETUP_TOKEN: e2e-setup-token-0123456789abcdef
         # 3~4단계: 가짜 Google(OAuth/Calendar/People/Gmail)과 테스트 메일 서버(GreenMail)를 함께 띄운다 (실제 계정 미사용)
-        run: docker compose -f compose.yaml -f compose.e2e.yaml up -d --no-build --wait --wait-timeout 180
+        run: docker compose -f compose.yaml -f compose.e2e.yaml --profile phone up -d --no-build --wait --wait-timeout 180
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -161,7 +172,7 @@ jobs:
       - name: Logs on failure
         if: failure()
         working-directory: infra
-        run: docker compose -f compose.yaml -f compose.e2e.yaml logs --no-color
+        run: docker compose -f compose.yaml -f compose.e2e.yaml --profile phone logs --no-color
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

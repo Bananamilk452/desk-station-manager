@@ -30,7 +30,7 @@
 | R4 ✅ | Web Push 브라우저/iOS 지원 현황, 내부망 HTTPS(Caddy DNS-01) 구성 (ADR 011) | 6.4, 7.11 | 1단계 |
 | R5 ✅ | 창 관리자 참고 구현(daedalOS, Puter) 라이선스 (ADR 009) | 7.15 | 1단계 |
 | R6 ✅ | Gmail/Outlook/Google Calendar OAuth scope, 개인용 앱 등록 절차, "테스트" 상태 리프레시 토큰 만료 정책 (ADR 018) | 7.3 | 3단계 |
-| R7 🔍 | KDE Connect 연락처 플러그인 접근 방법 (연락처 가져오기 경로 1). 3단계에서 8단계로 미룸 (ADR 021) | 7.5, 7.13 | 3단계(해당 경로는 8단계로 미뤄도 됨) |
+| R7 ✅ | KDE Connect 연락처 플러그인 접근 방법 (연락처 가져오기 경로 1). 3단계에서 8단계로 미룸 (ADR 021) (ADR 040: `synchronizeRemoteWithLocal` + `localCacheSynchronized`, 내용은 `~/.local/share/kpeoplevcard/kdeconnect-<id>/*.vcf` 캐시) | 7.5, 7.13 | 3단계(해당 경로는 8단계로 미뤄도 됨) |
 | R8 ✅ | mbsync 양방향 플래그 동기화 vs ImapFlow 직접 구현 → ImapFlow (ADR 023) | 7.6 | 4단계 |
 | R9 ✅ | Gmail API/SMTP로 별칭(Mailgun SMTP 연결) 발송 시 실제 라우팅과 보낸편지함 저장 여부, `sendAs.list` scope (ADR 025: 문서 + 목 E2E 확인, 실계정 최종 확인 절차는 `docs/mail.md`) | 7.6 | 4단계 |
 | R10 ✅ | Meilisearch 한국어 토크나이저 지원 범위, 공식 이미지 포함 여부 (ADR 026: 공식 이미지에 lindera + ko-dic 포함, 부분 일치/초성 보완) | 7.7 | 5단계 |
@@ -38,7 +38,7 @@
 | R12 ✅ | AI SDK 현재 provider 목록, 커뮤니티 provider 패키지명, usage/미들웨어 API (ADR 034: `ai` 7.0.188, 공식 21개 + openai-compatible + openrouter/ollama, V4 usage/미들웨어) | 7.9 | 6단계 |
 | R13 ✅ | LLM 모델 가격 데이터 출처와 라이선스 (ADR 034: models.dev MIT, 48개 모델 스냅샷) | 7.9 | 6단계 |
 | R14 ✅ | 호스트 지표 수집 방법 (`systeminformation` 등, 컨테이너 내부에서의 정확도) (ADR 039: /proc·statfs 직접 읽기, 호스트 커널 값·cgroup 미반영, 컨테이너별은 Docker stats) | 7.14 | 7단계 |
-| R15 🔍 | KDE Connect 헤드리스 구동, D-Bus 인터페이스 | 7.13 | 8단계 |
+| R15 ✅ | KDE Connect 헤드리스 구동, D-Bus 인터페이스 (ADR 040: Debian trixie 25.04.2를 `dbus-run-session`으로, 클립보드는 Xvfb + xclip, D-Bus 표, 실제 데몬 + 가짜 폰으로 확인) | 7.13 | 8단계 |
 | R16 ✅ | agentskills.io 사양, Hermes Agent 스킬 구조/라이선스/이식 후보 (ADR 030) | 7.10.2 | 6단계 |
 | R17 ✅ | (원격 6단계 완료: ADR 031/035, stdio 7단계 완료: ADR 038, WS 브리지 + 사용자 정의 transport 동작 확인) `@ai-sdk/mcp` 클라이언트 API (ADR 031: 확인됨), stdio를 terminal 컨테이너로 잇는 사용자 정의 transport 동작 (7단계 구현 전 확인) | 7.10.3 | 6단계(원격), 7단계(stdio) |
 | R18 ✅ | 문서 생성 한국어 글꼴: reportlab TTF(Pretendard) 등록, LibreOffice 렌더링 글꼴 (ADR 033: 방식 확정, 실제 렌더링은 구현 시 테스트). TS `docx`/`pdfmake` 안은 폐기 (ADR 037: reportlab Pretendard TTF, LibreOffice Noto CJK 렌더링/추출 확인. PDF 양식 필드 한글은 불가) | 7.10.4 | 6단계 |
@@ -264,7 +264,7 @@
 - [x] T3.31 가져오기: Google People API
 - [x] T3.32 중복 감지 (이름/전화/이메일)와 병합 미리보기 UI
 - [x] T3.33 다른 모듈용 연락처 조회 API (메일 자동완성, 참석자, 스포트라이트 `@`, 에이전트 도구)
-- [ ] (8단계) KDE Connect 연락처 가져오기 → T8.x
+- [x] (8단계) KDE Connect 연락처 가져오기 → T8.11
 
 ---
 
@@ -452,18 +452,18 @@
 **완료 기준**: 폰 알림/파일 전송/연락처 가져오기가 동작한다.
 **선행**: R15, R7 조사 ADR
 
-- [ ] T8.1 🔍 ADR: 헤드리스 구동, D-Bus 인터페이스, 연락처 플러그인 접근 (R15, R7)
-- [ ] T8.2 compose `tailscale` 사이드카 (`TS_USERSPACE=false`, `/dev/net/tun`, `NET_ADMIN`, `ts-state` 볼륨, internal 네트워크 연결)
-- [ ] T8.3 `services/kdeconnect` 이미지: `dbus-run-session`으로 kdeconnectd 구동, `network_mode: service:tailscale`
-- [ ] T8.4 D-Bus ↔ JSON/WebSocket 브리지 (`dbus-next`), 내부 인증
-- [ ] T8.5 페어링 정보/인증서 영속화 (`kdeconnect-state`)
-- [ ] T8.6 폰 tailnet IP 등록 UI, 페어링 흐름
-- [ ] T8.7 기기 상태/배터리, 핑
-- [ ] T8.8 폰 알림 보기 → 알림 센터 미러링 (`kdeconnect.phone`)
-- [ ] T8.9 파일 보내기/받기 (files 연동), 에이전트 도구 `send_phone_file`
-- [ ] T8.10 클립보드 동기화
-- [ ] T8.11 연락처 가져오기 (일회성 + 수동 재동기화), contacts 중복 병합 흐름 재사용
-- [ ] T8.12 (후순위) 문자, 원격 입력
+- [x] T8.1 🔍 ADR: 헤드리스 구동, D-Bus 인터페이스, 연락처 플러그인 접근 (R15, R7)
+- [x] T8.2 compose `tailscale` 사이드카 (`TS_USERSPACE=false`, `/dev/net/tun`, `NET_ADMIN`, `ts-state` 볼륨, internal 네트워크 연결) (internal 대신 gateway + tailscale만 있는 `phone` 네트워크, 프로필 `phone`, ADR 040)
+- [x] T8.3 `services/kdeconnect` 이미지: `dbus-run-session`으로 kdeconnectd 구동, `network_mode: service:tailscale` (플러그인 허용 목록 6개만 이미지에 남김)
+- [x] T8.4 D-Bus ↔ JSON/WebSocket 브리지 (`dbus-next`), 내부 인증 (`dbus-next` 대신 유지보수 중인 `@homebridge/dbus-native`, tailnet 쪽 연결 차단, ADR 040)
+- [x] T8.5 페어링 정보/인증서 영속화 (`kdeconnect-state`)
+- [x] T8.6 폰 tailnet IP 등록 UI, 페어링 흐름
+- [x] T8.7 기기 상태/배터리, 핑
+- [x] T8.8 폰 알림 보기 → 알림 센터 미러링 (`kdeconnect.phone`)
+- [x] T8.9 파일 보내기/받기 (files 연동), 에이전트 도구 `send_phone_file`
+- [x] T8.10 클립보드 동기화
+- [x] T8.11 연락처 가져오기 (일회성 + 수동 재동기화), contacts 중복 병합 흐름 재사용
+- [ ] T8.12 (후순위) 문자, 원격 입력 (문자 완료: 대화 읽기/보내기, 에이전트 `send_sms`, ADR 041. 원격 입력은 후속)
 
 ---
 
