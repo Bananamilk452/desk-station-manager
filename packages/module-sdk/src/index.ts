@@ -3,7 +3,7 @@ import { z } from "zod";
 // 모듈 매니페스트 (SPEC 5.2, ADR 006). 매니페스트는 안정 계약이다. 필드를 바꿀 때는 ADR을 남긴다.
 // 이 파일은 서버와 웹이 함께 import하는 공통 부분이다. 서버 전용 필드는 ./server, 웹 전용 필드는 ./web에 있다.
 
-export const MODULE_SDK_API_VERSION = 6;
+export const MODULE_SDK_API_VERSION = 7;
 
 export const MODULE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 /** 알림 카테고리, 액션 ID: `<moduleId>.<name>` */
@@ -94,6 +94,18 @@ export interface ToolPreview {
   fields?: Array<{ label: string; value: string }>;
   /** 앱 딥링크 (`/app/<appId>?...`) */
   links?: Array<{ label: string; uri: string }>;
+}
+
+/**
+ * 모듈 사이에 주고받는 항목 참조 (API v7, ADR 044). `id`는 각 모듈의 외부 식별자다:
+ * mail은 메시지 ID(uuid), note/file은 파일 볼륨 가상 경로(`/Notes/a.md`), event는 `<calendarId>|<uid>`(검색과 같다),
+ * task는 할 일 ID.
+ */
+export const RESOURCE_KINDS = ["mail", "note", "event", "file", "task"] as const;
+export type ResourceKind = (typeof RESOURCE_KINDS)[number];
+export interface ResourceRef {
+  kind: ResourceKind;
+  id: string;
 }
 
 export interface HealthStatus {

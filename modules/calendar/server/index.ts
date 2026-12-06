@@ -46,6 +46,30 @@ export const serverModule = defineServerModule({
     { id: "calendar", name: "일정", connector: calendarConnector(serviceOf(ctx)) },
   ],
   agentTools: (ctx) => calendarAgentTools(ctx, serviceOf(ctx)),
+  // 모듈 SDK v7: 일정 항목 (할 일 링크 검증). ID는 검색과 같은 `<calendarId>|<uid>`
+  resources: (ctx) => [
+    {
+      kind: "event",
+      describe: async (id) => {
+        const i = id.indexOf("|");
+        if (i <= 0 || id.length > 2000) return null;
+        const calId = id.slice(0, i);
+        const uid = id.slice(i + 1);
+        const svc = serviceOf(ctx);
+        if (!(await svc.calendars()).some((c) => c.id === calId)) return null;
+        const e = (await svc.events(calId)).find((x) => x.uid === uid && x.status !== "cancelled");
+        if (e === undefined) return null;
+        const recurring = e.rrule !== null || e.seriesId != null;
+        const q = new URLSearchParams({ date: e.start.slice(0, 10) });
+        if (!recurring) q.set("event", `${calId}|${e.uid}|`);
+        return {
+          ref: { kind: "event", id },
+          title: e.summary === "" ? "(제목 없음)" : e.summary,
+          uri: `/app/calendar?${q.toString()}`,
+        };
+      },
+    },
+  ],
   health: async (ctx) => {
     const cals = await serviceOf(ctx).calendars();
     const failing = cals.filter((c) => c.lastError !== null);

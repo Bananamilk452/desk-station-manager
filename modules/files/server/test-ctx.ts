@@ -7,6 +7,8 @@ import {
   DEFAULT_MAIL_ENDPOINTS,
   REAUTH_HEADER,
   type ModuleContext,
+  type NotificationActionHandler,
+  type RemovedResource,
 } from "@desk/module-sdk/server";
 
 // 테스트 전용 ModuleContext: DB 없이 메모리 kv, 이벤트 기록, 임시 데이터 디렉터리.
@@ -18,6 +20,10 @@ export interface FakeCtx extends ModuleContext {
   jobsSent: Array<{ name: string; data: Record<string, unknown> }>;
   /** ctx.search 호출 기록 (API v5) */
   searchCalls: Array<{ op: "changed" | "prefix" | "resync"; source: string; ids: string[] }>;
+  /** ctx.resources.removed 호출 기록 (API v7) */
+  removedResources: RemovedResource[];
+  /** ctx.onNotificationAction 등록 (API v7) */
+  actionHandlers: Map<string, NotificationActionHandler>;
   base: string;
   settings: Record<string, unknown>;
   cleanup: () => Promise<void>;
@@ -114,6 +120,20 @@ export async function createFakeCtx(
       generateText: () => Promise.reject(new Error("llm not configured")),
     },
     docs: null,
+    resources: {
+      describe: () => Promise.resolve(null),
+      read: () => Promise.resolve(null),
+      removed: (items) => {
+        ctx.removedResources.push(...items);
+        return Promise.resolve();
+      },
+    },
+    removedResources: [],
+    aiPolicy: { check: () => Promise.resolve({ allowed: true }) },
+    actionHandlers: new Map(),
+    onNotificationAction: (category, handler) => {
+      ctx.actionHandlers.set(category, handler);
+    },
     cleanup: () => rm(base, { recursive: true, force: true, maxRetries: 3 }),
     ...overrides,
   };

@@ -1,11 +1,17 @@
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
+import {
+  defineServerModule,
+  type ModuleContext,
+  type ResourceInfo,
+} from "@desk/module-sdk/server";
 import { manifest } from "../manifest.ts";
+import { parentPath } from "../shared/paths.ts";
 import type { ChangedEvent, TaskInfo } from "../shared/types.ts";
 import { filesAgentTools } from "./agent-tools.ts";
 import { docsAgentTools } from "./docs-tools.ts";
 import { createFilesApp, type FilesServices, type FilesSettings } from "./routes.ts";
+import { resolveSafePath, toVirtualPath } from "./safe-path.ts";
 import { filesConnector, searchChangesOf } from "./search.ts";
 import { SmbCredentials } from "./smb.ts";
 import { TaskManager } from "./tasks.ts";
@@ -100,6 +106,27 @@ export async function notifySearch(ctx: ModuleContext, batch: ChangedEvent): Pro
   }
   await ctx.search.changed("file", changed);
   if (notes.length > 0) await ctx.search.changed("note", notes);
+  // 지워진 파일/폴더에서 나온 파생 데이터(AI 액션 캐시)를 지운다 (T10.17)
+  await ctx.resources.removed([
+    ...removedDirs.map((d) => ({ kind: "file" as const, prefix: d })),
+    ...batch.paths
+      .filter((p) => p.event === "unlink")
+      .map((p) => ({ kind: "file" as const, id: p.path })),
+  ]);
+}
+
+/** 파일 항목 (모듈 SDK v7): 할 일 링크 검증. ID는 파일 볼륨 가상 경로 */
+async function describeFile(ctx: ModuleContext, id: string): Promise<ResourceInfo | null> {
+  const root = filesRoot(ctx);
+  const r = await resolveSafePath(root, id, { mustExist: true }).catch(() => null);
+  if (r === null) return null;
+  const real = (await toVirtualPath(root, r.real)) ?? r.virtual;
+  return {
+    ref: { kind: "file", id: r.virtual },
+    title: r.virtual === "/" ? "/" : (r.virtual.split("/").at(-1) ?? r.virtual),
+    uri: `/app/files?path=${encodeURIComponent(parentPath(r.virtual))}`,
+    scope: { type: "path", path: real.normalize("NFC") },
+  };
 }
 
 async function purgeTrash(ctx: ModuleContext) {
@@ -139,6 +166,7 @@ export const serverModule = defineServerModule({
     // Office/PDF 문서 도구와 create_document (docrunner가 있을 때만, T6.34, T6.60)
     ...docsAgentTools(ctx, { root: filesRoot(ctx), trash: servicesOf(ctx).svc.trash }),
   ],
+  resources: (ctx) => [{ kind: "file", describe: (id) => describeFile(ctx, id) }],
   stop: async (ctx) => {
     const s = servicesOf(ctx);
     if (s.timer !== null) clearInterval(s.timer);
