@@ -123,6 +123,12 @@ function plan(
       };
     return { text: `터미널 결과: ${toolResults.join(" ").slice(0, 300)}` };
   }
+  // 8단계: 폰으로 파일 보내기 (external → 승인 + 본인 확인)
+  if (/폰으로/.test(user) && has("send_phone_file")) {
+    if (!called.includes("send_phone_file"))
+      return { tool: { name: "send_phone_file", args: { path: "/phase8/에이전트 메모.txt" } } };
+    return { text: `폰 전송 결과: ${toolResults.join(" ").slice(0, 300)}` };
+  }
   if (/stdio/.test(user)) {
     const t = toolNames.find((n) => n.startsWith("mcp__local__greet"));
     if (t !== undefined && !called.includes(t))
