@@ -134,6 +134,7 @@ function Overview() {
       <DockerCard d={d} />
       <LlmCard d={d} />
       <BackupCard d={d} />
+      <VersionsCard d={d} />
       <ModulesCard d={d} />
     </div>
   );
@@ -288,6 +289,49 @@ function BackupCard({ d }: { d: MonitorOverview }) {
         <p className="text-xs text-muted-foreground">{b.message}</p>
         {b.lastRunAt !== null && (
           <p className="text-xs">마지막 실행: {new Date(b.lastRunAt).toLocaleString()}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** 버전 저장소 사용량 (T11.12) */
+function VersionsCard({ d }: { d: MonitorOverview }) {
+  const v = d.versions;
+  return (
+    <Card data-testid="monitor-versions">
+      <CardHeader>
+        <CardTitle>버전 저장소</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2 text-sm">
+        {v === null ? (
+          <p className="text-muted-foreground">사용량을 읽을 수 없습니다</p>
+        ) : (
+          <>
+            <div className="text-2xl font-semibold">
+              {formatBytes(v.storedBytes)}
+              {!v.enabled && (
+                <Badge variant="outline" className="ml-2 align-middle">
+                  꺼짐
+                </Badge>
+              )}
+            </div>
+            {v.maxBytes > 0 && (
+              <Meter
+                label="전체 용량 상한"
+                value={v.storedBytes}
+                max={v.maxBytes}
+                text={`${formatBytes(v.storedBytes)} / ${formatBytes(v.maxBytes)}`}
+              />
+            )}
+            <p className="text-xs text-muted-foreground">
+              파일 {v.paths.toLocaleString()}개 · 버전 {v.versions.toLocaleString()}개 · 원본 합계{" "}
+              {formatBytes(v.logicalBytes)}
+            </p>
+            {v.lastPrunedAt !== null && (
+              <p className="text-xs">마지막 정리: {new Date(v.lastPrunedAt).toLocaleString()}</p>
+            )}
+          </>
         )}
       </CardContent>
     </Card>

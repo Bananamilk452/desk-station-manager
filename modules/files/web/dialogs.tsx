@@ -23,7 +23,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useState, type ReactNode } from "react";
 import { formatBytes } from "../shared/kinds.ts";
 import type { ConflictPolicy } from "../shared/types.ts";
+import { Tabs, TabsList, TabsTrigger } from "@desk/ui/components/tabs";
 import { filesApi } from "./api.ts";
+import { VersionsPanel } from "./history.tsx";
 import { FileTypeIcon } from "./icons.tsx";
 import { formatDate, kindLabel } from "./views/ListView.tsx";
 
@@ -45,7 +47,7 @@ type DialogState =
       action: string;
       resolve: (v: boolean) => void;
     }
-  | { kind: "properties"; path: string };
+  | { kind: "properties"; path: string; tab: "info" | "versions" };
 
 export function useDialogs() {
   const [state, setState] = useState<DialogState | null>(null);
@@ -71,7 +73,11 @@ export function useDialogs() {
       ),
     [],
   );
-  const properties = useCallback((path: string) => setState({ kind: "properties", path }), []);
+  const properties = useCallback(
+    (path: string, tab: "info" | "versions" = "info") =>
+      setState({ kind: "properties", path, tab }),
+    [],
+  );
 
   const close = () => setState(null);
   let node: ReactNode = null;
@@ -134,7 +140,7 @@ export function useDialogs() {
       </AlertDialog>
     );
   } else if (state?.kind === "properties") {
-    node = <PropertiesDialog path={state.path} onClose={close} />;
+    node = <PropertiesDialog path={state.path} initialTab={state.tab} onClose={close} />;
   }
   return { node, askConflict, prompt, confirm, properties };
 }
@@ -186,15 +192,29 @@ function PromptDialog({
   );
 }
 
-function PropertiesDialog({ path, onClose }: { path: string; onClose: () => void }) {
+function PropertiesDialog({
+  path,
+  initialTab,
+  onClose,
+}: {
+  path: string;
+  initialTab: "info" | "versions";
+  onClose: () => void;
+}) {
   const stat = useQuery({
     queryKey: ["files", "stat", path],
     queryFn: () => filesApi.stat(path, true),
   });
   const s = stat.data;
+  const [tab, setTab] = useState(initialTab);
+  // 버전 탭은 파일에만 있다 (T11.9)
+  const isFile = s?.type === "file";
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md" data-testid="properties-dialog">
+      <DialogContent
+        className={isFile && tab === "versions" ? "sm:max-w-xl" : "sm:max-w-md"}
+        data-testid="properties-dialog"
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {s !== undefined && <FileTypeIcon entry={s} className="size-5" />}
@@ -202,10 +222,22 @@ function PropertiesDialog({ path, onClose }: { path: string; onClose: () => void
           </DialogTitle>
           <DialogDescription className="font-mono text-xs break-all">{path}</DialogDescription>
         </DialogHeader>
+        {isFile && (
+          <Tabs value={tab} onValueChange={(v) => setTab(v === "versions" ? "versions" : "info")}>
+            <TabsList>
+              <TabsTrigger value="info">정보</TabsTrigger>
+              <TabsTrigger value="versions" data-testid="properties-versions-tab">
+                버전
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
         {s === undefined ? (
           <div className="flex justify-center p-6">
             <Spinner className="size-6 text-primary" />
           </div>
+        ) : isFile && tab === "versions" ? (
+          <VersionsPanel path={s.path} onRestored={() => void stat.refetch()} />
         ) : (
           <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-2 text-sm">
             <dt className="text-muted-foreground">종류</dt>

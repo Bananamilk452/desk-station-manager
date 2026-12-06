@@ -33,6 +33,8 @@ export default defineConfig({
       // SSE(/api/notifications/stream)도 같은 프록시를 쓴다
       "/api": { target: gatewayUrl, changeOrigin: false },
       "/dav": { target: gatewayUrl, changeOrigin: false },
+      // 11단계: 공개 공유 경로 (`/src/...` 같은 개발 모듈 경로와 겹치지 않게 정규식으로)
+      "^/s/": { target: gatewayUrl, changeOrigin: false },
     },
   },
   build: {
