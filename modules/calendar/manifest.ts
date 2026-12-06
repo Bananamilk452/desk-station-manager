@@ -9,6 +9,15 @@ export const manifest = defineModule({
   icon: "📅",
   description: "로컬/Google/CalDAV/ICS 구독 캘린더를 함께 보고 일정을 편집한다",
   app: { defaultSize: { w: 1120, h: 720 }, minSize: { w: 640, h: 440 }, singleton: true },
+  widgets: [
+    {
+      id: "calendar.today",
+      name: "오늘 일정",
+      size: { w: 4, h: 3, minW: 3, minH: 2 },
+      refreshSec: 120,
+      link: "/app/calendar",
+    },
+  ],
   settings: {
     scope: "system",
     schema: z.object({

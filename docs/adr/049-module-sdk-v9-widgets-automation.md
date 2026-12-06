@@ -41,16 +41,16 @@ SPEC 5.2 초안은 둘 다 `ModuleManifest`에 두었지만, 매니페스트는 
 
 ### 이번 단계의 선언
 
-| 모듈       | 트리거                                                     | 동작 (도구)                                                    | 위젯              |
-| ---------- | ---------------------------------------------------------- | -------------------------------------------------------------- | ----------------- |
-| mail       | `mail.new`                                                 | `mail.read`(read_mail), `mail.get`(get_mail), `mail.draft`     | `mail.unread`     |
-| files      | `files.changed`                                            | -                                                              | -                 |
-| notes      | -                                                          | `notes.read`, `notes.create`, `notes.append`(새 `append_note`) | -                 |
-| tasks      | `tasks.due`                                                | `tasks.list`, `tasks.create`, `tasks.complete`                 | `tasks.today`     |
-| calendar   | `calendar.before_start`                                    | `calendar.list_events`, `calendar.create_event`                | `calendar.today`  |
-| (코어)     | `automation.schedule`, `automation.webhook`, `automation.manual`, `kdeconnect.battery_low`, `kdeconnect.notification` | `automation.notify`, `automation.ai`, `automation.agent` | - |
-| automation | -                                                          | -                                                              | `automation.recent` |
-| agent / llm-settings / kdeconnect / monitor | -                         | -                                                              | `agent.status`, `llm-settings.cost`, `kdeconnect.battery`, `monitor.system`, `monitor.backup` |
+| 모듈                                        | 트리거                                                                                                                | 동작 (도구)                                                    | 위젯                                                                                          |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| mail                                        | `mail.new`                                                                                                            | `mail.read`(read_mail), `mail.get`(get_mail), `mail.draft`     | `mail.unread`                                                                                 |
+| files                                       | `files.changed`                                                                                                       | -                                                              | -                                                                                             |
+| notes                                       | -                                                                                                                     | `notes.read`, `notes.create`, `notes.append`(새 `append_note`) | -                                                                                             |
+| tasks                                       | `tasks.due`                                                                                                           | `tasks.list`, `tasks.create`, `tasks.complete`                 | `tasks.today`                                                                                 |
+| calendar                                    | `calendar.before_start`                                                                                               | `calendar.list_events`, `calendar.create_event`                | `calendar.today`                                                                              |
+| (코어)                                      | `automation.schedule`, `automation.webhook`, `automation.manual`, `kdeconnect.battery_low`, `kdeconnect.notification` | `automation.notify`, `automation.ai`, `automation.agent`       | -                                                                                             |
+| automation                                  | -                                                                                                                     | -                                                              | `automation.recent`                                                                           |
+| agent / llm-settings / kdeconnect / monitor | -                                                                                                                     | -                                                              | `agent.status`, `llm-settings.cost`, `kdeconnect.battery`, `monitor.system`, `monitor.backup` |
 
 kdeconnect는 gateway 코어 서비스(ADR 040)라 트리거도 코어가 선언한다.
 

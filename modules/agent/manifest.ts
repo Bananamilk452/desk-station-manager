@@ -10,6 +10,16 @@ export const manifest = defineModule({
   icon: "🤖",
   description: "메일·메모·일정·문서를 다루는 AI 에이전트. 쓰기/발송은 승인 후 실행",
   app: { defaultSize: { w: 1100, h: 760 }, minSize: { w: 640, h: 480 }, singleton: true },
+  widgets: [
+    {
+      id: "agent.status",
+      name: "에이전트 작업",
+      description: "실행 중인 작업과 승인 대기",
+      size: { w: 4, h: 2, minW: 3, minH: 2 },
+      refreshSec: 30,
+      link: "/app/agent",
+    },
+  ],
   settings: {
     scope: "system",
     schema: z.object({

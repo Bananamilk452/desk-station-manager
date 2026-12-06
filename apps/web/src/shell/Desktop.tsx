@@ -10,7 +10,8 @@ import {
 import { cn } from "@desk/ui/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { MoonIcon, SearchIcon, SunIcon } from "lucide-react";
+import { LayoutDashboardIcon, MoonIcon, SearchIcon, SunIcon } from "lucide-react";
+import { useDashboardStore } from "./dashboard/store.ts";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useShallow } from "zustand/react/shallow";
@@ -36,6 +37,8 @@ import { WindowFrame } from "./windows/WindowFrame.tsx";
 const Spotlight = lazy(() =>
   import("./spotlight/Spotlight.tsx").then((m) => ({ default: m.Spotlight })),
 );
+// 바탕화면 위젯 (T12.16): 그리드 라이브러리와 위젯은 별도 청크로 지연 로드한다 (ADR 051)
+const Dashboard = lazy(() => import("./dashboard/Dashboard.tsx"));
 
 function LazySpotlight({ onLogout }: { onLogout: () => void }) {
   const open = useSpotlightStore((s) => s.open);
@@ -70,6 +73,7 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
     useShallow((s) => ({ windows: s.windows, focusedId: s.focusedId })),
   );
   const theme = useThemeStore((s) => s.preference);
+  const dashEditing = useDashboardStore((s) => s.editing);
   const areaRef = useRef<HTMLElement>(null);
   const [snapPreview, setSnapPreview] = useState<SnapZone>(null);
 
@@ -129,6 +133,11 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
         <OfflineBanner />
         <main ref={areaRef} data-testid="desktop" className="relative flex-1 overflow-hidden">
           <SakuraPetals />
+          {layoutReady && (
+            <Suspense fallback={null}>
+              <Dashboard />
+            </Suspense>
+          )}
           {preview !== null && (
             <div
               className="pointer-events-none absolute rounded-xl border-2 border-primary/60 bg-primary/15 transition-all"
@@ -194,6 +203,27 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
               </button>
             ))}
           </nav>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant={dashEditing ? "secondary" : "ghost"}
+                size="icon"
+                aria-label="위젯 편집"
+                aria-pressed={dashEditing}
+                data-testid="dashboard-edit"
+                onClick={() => {
+                  // 편집할 때는 창을 내려 위젯이 보이게 한다
+                  if (!dashEditing)
+                    for (const w of useWindowStore.getState().windows)
+                      if (!w.minimized) useWindowStore.getState().minimize(w.id);
+                  useDashboardStore.getState().setEditing(!dashEditing);
+                }}
+              >
+                <LayoutDashboardIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>바탕화면 위젯 편집</TooltipContent>
+          </Tooltip>
           <Button
             variant="ghost"
             size="icon"
