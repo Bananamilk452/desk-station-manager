@@ -16,7 +16,10 @@ test.use({ viewport: { width: 1440, height: 900 }, locale: "ko-KR", timezoneId: 
 let page: Page;
 
 async function shot(name: string) {
-  if (SHOTS) await page.screenshot({ path: `docs/screenshots/phase-9/${name}.png` });
+  if (!SHOTS) return;
+  // 패널/토스트 애니메이션이 끝난 뒤 찍는다
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `docs/screenshots/phase-9/${name}.png` });
 }
 
 const origin = () => ({ origin: new URL(page.url()).origin });
