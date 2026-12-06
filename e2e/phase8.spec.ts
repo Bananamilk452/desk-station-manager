@@ -58,13 +58,24 @@ async function reauthIfNeeded(p: Page) {
 
 async function closeWindows(p: Page) {
   const close = p.getByTestId("window").getByRole("button", { name: "닫기" });
-  while ((await close.count()) > 0) await close.first().click();
+  // 다른 창에 가려진 닫기 버튼도 누를 수 있게 이벤트를 직접 보낸다
+  while ((await close.count()) > 0) await close.first().dispatchEvent("click");
 }
 
 async function openApp(p: Page, appId: string, params: Record<string, string> = {}) {
   const qs = new URLSearchParams(params).toString();
   await p.goto(`/app/${appId}${qs === "" ? "" : `?${qs}`}`);
   await expect(win(p, appId).first()).toBeVisible();
+}
+
+/** 창 배치 복원으로 다시 뜬 다른 앱 창을 닫는다 (앞을 가리지 않게) */
+async function closeOthers(p: Page, appId: string) {
+  // 창 배치 복원은 모듈 목록을 받은 뒤 비동기로 끝난다
+  await p.waitForTimeout(1500);
+  const others = p
+    .locator(`[data-testid=window]:not([data-app="${appId}"])`)
+    .getByRole("button", { name: "닫기" });
+  while ((await others.count()) > 0) await others.first().dispatchEvent("click");
 }
 
 async function upload(p: Page, dir: string, name: string, text: string) {
@@ -217,6 +228,7 @@ test("파일: 데스크 → 폰 보내기, 폰 → 데스크 받기 (받은 파�
     data: { path: "/../etc/passwd" },
   });
   expect(bad.status()).toBeGreaterThanOrEqual(400);
+  expect(bad.status()).toBeLessThan(500);
 
   const name = `폰사진-${Date.now()}.txt`;
   await phone(page.request, "/file", { name, text: "폰에서 찍은 사진 대신 글" });
@@ -342,4 +354,121 @@ test("에이전트 send_phone_file: external이라 승인 + 본인 확인 후에
     )
     .toBe("에이전트가 보낸 메모");
   await expect(chat.getByTestId("msg-assistant").last()).toContainText("폰 전송 결과");
+});
+
+test("문자: 대화 목록(연락처 이름) → 대화 보기 → 답장/새 문자 수신 → 새 대화는 확인 후 보내기 (ADR 041)", async () => {
+  await phone(page.request, "/sms/seed", {
+    messages: [
+      { address: "010-1234-5678", body: "오늘 저녁 7시 어때요?", type: 1, minutesAgo: 30 },
+      { address: "010-1234-5678", body: "좋아요!", type: 2, minutesAgo: 25 },
+      { address: "010-1234-5678", body: "그럼 강남역 11번 출구에서 봐요", type: 1, minutesAgo: 20 },
+      { address: "1588-0000", body: "[택배] 오늘 도착 예정입니다", type: 1, minutesAgo: 5 },
+    ],
+  });
+  await closeWindows(page);
+  await openApp(page, "kdeconnect", { device: PHONE_ID });
+  await closeOthers(page, "kdeconnect");
+  const w = win(page, "kdeconnect");
+  await w.getByRole("tab", { name: "문자" }).click();
+  const conv = w.getByTestId("sms-conversation");
+  // 목록은 최신순이다. kdeconnectd는 데몬이 떠 있는 동안 지난 대화도 기억하므로 가장 최근 것을 본다
+  await expect(conv.filter({ hasText: "택배" }).first()).toBeVisible({ timeout: 20_000 });
+  // 010-1234-5678은 연락처의 홍길동 (3단계)
+  const hong = conv.filter({ hasText: "강남역" }).first();
+  await expect(hong).toContainText("홍길동");
+  await hong.click();
+  const thread = w.getByTestId("sms-thread");
+  await expect(thread.getByTestId("sms-message")).toHaveCount(3, { timeout: 20_000 });
+  await expect(thread.getByTestId("sms-message").nth(1)).toHaveAttribute("data-outgoing", "1");
+  await expect(thread.getByTestId("sms-message").first()).toContainText("오늘 저녁 7시");
+
+  // 답장 → 폰이 보낸다 → 대화에 내 문자로 보인다
+  await w.getByLabel("답장").fill("네, 7시에 봬요");
+  await w.getByRole("button", { name: "문자 보내기" }).click();
+  await expect
+    .poll(
+      async () =>
+        (
+          (await phone(page.request, "/state")) as {
+            received: { sms: Array<{ body: string; addresses: string[] }> };
+          }
+        ).received.sms,
+    )
+    .toContainEqual({ addresses: ["010-1234-5678"], body: "네, 7시에 봬요" });
+  await expect(
+    thread.getByTestId("sms-message").filter({ hasText: "네, 7시에 봬요" }),
+  ).toHaveAttribute("data-outgoing", "1", { timeout: 20_000 });
+  // 폰에 새 문자가 오면 바로 보인다
+  await phone(page.request, "/sms/incoming", {
+    address: "010-1234-5678",
+    body: "도착하면 연락 주세요 🙂",
+  });
+  await expect(
+    thread.getByTestId("sms-message").filter({ hasText: "도착하면 연락 주세요" }),
+  ).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
+  await shot(page, "08-sms-thread");
+
+  // 새 대화: 번호 검증 → 확인 창 → 보내기
+  await w.getByRole("button", { name: "새 문자" }).click();
+  const box = w.getByTestId("sms-new");
+  await box.getByLabel("받는 사람 번호").fill("hello");
+  await expect(box.getByText("전화번호 형식이 아닙니다")).toBeVisible();
+  await box.getByLabel("받는 사람 번호").fill("010-9999-0000");
+  await box.getByLabel("새 문자 내용").fill("처음 연락드립니다");
+  await box.getByRole("button", { name: "보내기" }).click();
+  const dlg = page.getByRole("alertdialog");
+  await expect(dlg).toContainText("010-9999-0000에게 폰으로 문자를 보냅니다");
+  await dlg.getByRole("button", { name: "보내기" }).click();
+  await expect
+    .poll(
+      async () =>
+        (
+          (await phone(page.request, "/state")) as {
+            received: { sms: Array<{ body: string; addresses: string[] }> };
+          }
+        ).received.sms,
+    )
+    .toContainEqual({ addresses: ["010-9999-0000"], body: "처음 연락드립니다" });
+  // 감사 로그에 본문은 없다
+  const audit = await (
+    await page.request.get("/api/audit?limit=10&action=kdeconnect.sms.send")
+  ).text();
+  expect(audit).toContain("010-9999-0000");
+  expect(audit).not.toContain("처음 연락드립니다");
+});
+
+test("에이전트 send_sms: external이라 승인 + 본인 확인 후에만 문자를 보낸다 (ADR 041)", async () => {
+  await closeWindows(page);
+  await openApp(page, "agent");
+  await closeOthers(page, "agent");
+  const w = win(page, "agent");
+  await w.getByRole("tab", { name: "대화" }).click();
+  await w.getByRole("button", { name: "새 대화" }).click();
+  await w.getByLabel("에이전트에게 요청").fill("홍길동에게 회의 늦는다고 문자 해 줘");
+  await w.getByRole("button", { name: "시작" }).click();
+  const chat = w.getByTestId("agent-chat");
+  await expect(chat).toHaveAttribute("data-status", "waiting_approval", { timeout: 60_000 });
+  const card = chat.getByTestId("approval-card").last();
+  await expect(card).toContainText("문자 보내기");
+  await expect(card).toContainText("010-1234-5678");
+  await expect(card).toContainText("회의가 10분 늦어집니다");
+  const before = (await phone(page.request, "/state")) as {
+    received: { sms: Array<{ body: string }> };
+  };
+  expect(before.received.sms.some((m) => m.body === "회의가 10분 늦어집니다")).toBe(false);
+  await shot(page, "09-agent-send-sms-approval");
+  await card.getByRole("button", { name: "승인 (본인 확인)" }).click();
+  await reauthIfNeeded(page);
+  await expect(chat).toHaveAttribute("data-status", "completed", { timeout: 60_000 });
+  await expect
+    .poll(async () =>
+      (
+        (await phone(page.request, "/state")) as { received: { sms: Array<{ body: string }> } }
+      ).received.sms.map((m) => m.body),
+    )
+    .toContain("회의가 10분 늦어집니다");
+  await expect(chat.getByTestId("msg-assistant").last()).toContainText("문자 전송 결과");
 });

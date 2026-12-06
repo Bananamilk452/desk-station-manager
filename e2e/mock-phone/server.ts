@@ -116,6 +116,10 @@ const INCOMING = [
   "kdeconnect.notification.action",
   "kdeconnect.contacts.request_all_uids_timestamps",
   "kdeconnect.contacts.request_vcards_by_uid",
+  "kdeconnect.sms.request",
+  "kdeconnect.sms.request_conversations",
+  "kdeconnect.sms.request_conversation",
+  "kdeconnect.sms.request_attachment",
 ];
 const OUTGOING = [
   "kdeconnect.ping",
@@ -126,6 +130,7 @@ const OUTGOING = [
   "kdeconnect.notification",
   "kdeconnect.contacts.response_uids_timestamps",
   "kdeconnect.contacts.response_vcards",
+  "kdeconnect.sms.messages",
 ];
 
 function identityBody(): Record<string, unknown> {
@@ -143,6 +148,18 @@ function identityBody(): Record<string, unknown> {
 const serialize = (p: Packet) => `${JSON.stringify({ id: Date.now(), ...p })}\n`;
 
 // ── 상태 ──
+
+interface SmsMessage {
+  _id: number;
+  thread_id: number;
+  addresses: Array<{ address: string }>;
+  body: string;
+  date: number;
+  type: number;
+  read: number;
+  event: number;
+  sub_id: number;
+}
 
 interface ReceivedFile {
   name: string;
@@ -167,7 +184,10 @@ const state = {
     pings: [] as string[],
     dismissed: [] as string[],
     pairRequests: 0,
+    sms: [] as Array<{ addresses: string[]; body: string }>,
   },
+  /** 안드로이드 SMS 형식 (type 1=받은 문자, 2=보낸 문자) */
+  sms: [] as SmsMessage[],
   contacts: [] as Array<{ uid: string; vcard: string; timestamp: number }>,
   battery: { charge: 87, charging: true },
   notifications: new Map<string, { appName: string; title: string; text: string }>(),
@@ -271,6 +291,39 @@ function handlePacket(p: Packet) {
       send({ type: "kdeconnect.contacts.response_vcards", body });
       return;
     }
+    case "kdeconnect.sms.request_conversations": {
+      // 스레드마다 가장 최근 문자 하나
+      const latest = new Map<number, SmsMessage>();
+      for (const m of state.sms) {
+        const cur = latest.get(m.thread_id);
+        if (cur === undefined || cur.date < m.date) latest.set(m.thread_id, m);
+      }
+      sendSms([...latest.values()]);
+      return;
+    }
+    case "kdeconnect.sms.request_conversation": {
+      const thread = Number(p.body["threadID"]);
+      const n = Number(p.body["numberToRequest"] ?? -1);
+      const from = Number(p.body["rangeStartTimestamp"] ?? -1);
+      let list = state.sms
+        .filter((m) => m.thread_id === thread && (from < 0 || m.date < from))
+        .toSorted((a, b) => b.date - a.date);
+      if (n > 0) list = list.slice(0, n);
+      sendSms(list);
+      return;
+    }
+    case "kdeconnect.sms.request": {
+      const addrs = Array.isArray(p.body["addresses"])
+        ? p.body["addresses"].map((a) =>
+            typeof a === "object" && a !== null && "address" in a ? String(a.address) : "",
+          )
+        : [];
+      const text = typeof p.body["messageBody"] === "string" ? p.body["messageBody"] : "";
+      state.received.sms.push({ addresses: addrs, body: text });
+      // 안드로이드처럼 보낸 문자를 대화에 넣고 데스크에 알려 준다
+      sendSms([addSms(addrs, text, 2)]);
+      return;
+    }
     case "kdeconnect.share.request":
       if (p.payloadTransferInfo?.port !== undefined && typeof p.payloadSize === "number")
         receiveFile(p, p.payloadTransferInfo.port, p.payloadSize);
@@ -278,6 +331,40 @@ function handlePacket(p: Packet) {
     default:
       return;
   }
+}
+
+// kdeconnectd는 (스레드, 문자 ID)를 메모리에 기억한다. 가짜 폰을 다시 띄워도 겹치지 않게 시각에서 시작한다
+let smsId = Math.floor(Date.now() / 1000) % 1_000_000_000;
+let threadSeq = (Math.floor(Date.now() / 1000) % 100_000) * 100;
+function threadFor(addrs: string[]): number {
+  const key = addrs.toSorted().join(",");
+  const hit = state.sms.find(
+    (m) =>
+      m.addresses
+        .map((a) => a.address)
+        .toSorted()
+        .join(",") === key,
+  );
+  if (hit !== undefined) return hit.thread_id;
+  return ++threadSeq;
+}
+function addSms(addrs: string[], body: string, type: number, date = Date.now()): SmsMessage {
+  const m: SmsMessage = {
+    _id: smsId++,
+    thread_id: threadFor(addrs),
+    addresses: addrs.map((address) => ({ address })),
+    body,
+    date,
+    type,
+    read: type === 2 ? 1 : 0,
+    event: 1,
+    sub_id: 1,
+  };
+  state.sms.push(m);
+  return m;
+}
+function sendSms(messages: SmsMessage[]) {
+  send({ type: "kdeconnect.sms.messages", body: { messages, version: 2 } });
 }
 
 function onPaired() {
@@ -516,7 +603,14 @@ createHttpServer((req, res) => {
           log: state.log.slice(-40),
         });
       case "POST /reset":
-        state.received = { files: [], clipboard: [], pings: [], dismissed: [], pairRequests: 0 };
+        state.received = {
+          files: [],
+          clipboard: [],
+          pings: [],
+          dismissed: [],
+          pairRequests: 0,
+          sms: [],
+        };
         state.notifications.clear();
         state.autoAcceptPairing = b["autoAccept"] !== false;
         return json(res, 200, { ok: true });
@@ -563,6 +657,26 @@ createHttpServer((req, res) => {
       case "POST /file":
         await sendFile(str(b["name"], "file.txt"), Buffer.from(str(b["text"]), "utf8"));
         return json(res, 200, { ok: true });
+      case "POST /sms/seed": {
+        // 대화 목록 초기화: [{ address, body, type, minutesAgo }]
+        state.sms = [];
+        const list = Array.isArray(b["messages"]) ? b["messages"] : [];
+        for (const raw of list) {
+          const o = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+          addSms(
+            [str(o["address"])],
+            str(o["body"]),
+            Number(o["type"] ?? 1),
+            Date.now() - Number(o["minutesAgo"] ?? 0) * 60_000,
+          );
+        }
+        return json(res, 200, { count: state.sms.length });
+      }
+      case "POST /sms/incoming": {
+        const m = addSms([str(b["address"])], str(b["body"]), 1);
+        sendSms([m]);
+        return json(res, 200, { threadId: m.thread_id });
+      }
       case "POST /contacts": {
         const list = Array.isArray(b["contacts"]) ? b["contacts"] : [];
         state.contacts = list.map((c, i) => {
