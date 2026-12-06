@@ -34,6 +34,7 @@ import {
   CopyIcon,
   FileUpIcon,
   FolderOpenIcon,
+  MessageSquareIcon,
   RadioIcon,
   RefreshCwIcon,
   SendIcon,
@@ -41,6 +42,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { SmsPanel } from "./SmsPanel.tsx";
 
 // 폰 연결 앱 (T8.6~T8.11): 폰 tailnet IP 등록 → 페어링(확인 코드 비교) → 배터리/핑, 알림, 파일 주고받기, 클립보드, 연락처 가져오기
 
@@ -399,6 +401,11 @@ function DeviceView({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
             <TabsTrigger value="contacts">
               <ContactIcon /> 연락처
             </TabsTrigger>
+            {d.plugins.includes("kdeconnect_sms") && (
+              <TabsTrigger value="sms">
+                <MessageSquareIcon /> 문자
+              </TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value="notifications" className="pt-3">
             <Notifications s={s} d={d} />
@@ -412,6 +419,11 @@ function DeviceView({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
           <TabsContent value="contacts" className="pt-3">
             <Contacts d={d} />
           </TabsContent>
+          {d.plugins.includes("kdeconnect_sms") && (
+            <TabsContent value="sms" className="pt-3">
+              <SmsPanel d={d} />
+            </TabsContent>
+          )}
         </Tabs>
       ) : (
         <p className="text-sm text-muted-foreground">
