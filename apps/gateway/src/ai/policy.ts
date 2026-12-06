@@ -105,15 +105,13 @@ export function createAiPolicyService(deps: {
   const load = async (): Promise<AiPolicyItem[]> => {
     if (cache !== null && now() - cache.at < 30_000) return cache.items;
     const rows = await db.select().from(schema.aiPolicies);
-    const items = rows.map(
-      (r): AiPolicyItem => ({
-        id: r.id,
-        kind: r.kind === "mail_folder" ? "mail_folder" : "path",
-        accountId: r.accountId,
-        target: r.target,
-        createdAt: r.createdAt.toISOString(),
-      }),
-    );
+    const items = rows.map((r): AiPolicyItem => ({
+      id: r.id,
+      kind: r.kind === "mail_folder" ? "mail_folder" : "path",
+      accountId: r.accountId,
+      target: r.target,
+      createdAt: r.createdAt.toISOString(),
+    }));
     cache = { at: now(), items };
     return items;
   };
@@ -127,7 +125,8 @@ export function createAiPolicyService(deps: {
       let target: string;
       if (input.kind === "path") {
         const p = normalizePolicyPath(input.target);
-        if (p === null) throw new AppError(ErrorCode.ValidationFailed, "경로 형식이 올바르지 않습니다");
+        if (p === null)
+          throw new AppError(ErrorCode.ValidationFailed, "경로 형식이 올바르지 않습니다");
         target = p;
       } else {
         target = normalizeMailFolder(input.target);

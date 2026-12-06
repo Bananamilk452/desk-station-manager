@@ -1,7 +1,20 @@
+import {
+  AiBlockedIcon,
+  mailFolderPolicy,
+  toggleAiPolicy,
+  useAiPolicies,
+  type AiPolicyItem,
+} from "@desk/module-ai-actions/web/AiPolicies";
 import type { AppProps } from "@desk/module-sdk/web";
 import { useHost } from "@desk/module-sdk/web";
 import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuContent,
+  ContextMenuTrigger,
+} from "@desk/ui/components/context-menu";
 import { Spinner } from "@desk/ui/components/spinner";
 import { cn } from "@desk/ui/lib/utils";
 import {
@@ -84,6 +97,7 @@ function Mail({ params, windowId }: AppProps) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [manageIds, setManageIds] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const aiPolicies = useAiPolicies();
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 250);
@@ -251,6 +265,7 @@ function Mail({ params, windowId }: AppProps) {
               key={a.id}
               account={a}
               view={view}
+              policies={aiPolicies.items}
               onSelectAccount={() => setView({ type: "account", accountId: a.id })}
               onSelectFolder={(f) => setView({ type: "folder", folderId: f.id })}
             />
@@ -337,6 +352,7 @@ function Mail({ params, windowId }: AppProps) {
             folders={accountFolders}
             inTrash={currentFolder?.specialUse === "trash"}
             onCompose={(mode, id) => void openCompose(mode, id)}
+            onOpenDraft={setDraft}
             onAction={doAction}
           />
         ) : (
@@ -392,14 +408,17 @@ function SideItem({
 function AccountTree({
   account,
   view,
+  policies,
   onSelectAccount,
   onSelectFolder,
 }: {
   account: MailAccount;
   view: View;
+  policies: AiPolicyItem[];
   onSelectAccount: () => void;
   onSelectFolder: (f: Folder) => void;
 }) {
+  const host = useHost();
   const error = account.status !== "ok" || account.folders.some((f) => f.lastError !== null);
   return (
     <div
@@ -424,18 +443,44 @@ function AccountTree({
         )}
         {account.status === "reauth" && <Badge variant="destructive">재연결</Badge>}
       </button>
-      {account.folders.map((f) => (
-        <SideItem
-          key={f.id}
-          testId="mail-folder"
-          indent
-          active={view.type === "folder" && view.folderId === f.id}
-          icon={FOLDER_ICON[f.specialUse ?? ""] ?? <FolderIcon className="size-4" />}
-          label={folderLabel(f)}
-          count={f.specialUse === "sent" || f.specialUse === "trash" ? undefined : f.unread}
-          onClick={() => onSelectFolder(f)}
-        />
-      ))}
+      {account.folders.map((f) => {
+        const policy = mailFolderPolicy(policies, f.accountId, f.path, f.delimiter);
+        return (
+          <ContextMenu key={f.id}>
+            <ContextMenuTrigger asChild>
+              <div className="relative">
+                <SideItem
+                  testId="mail-folder"
+                  indent
+                  active={view.type === "folder" && view.folderId === f.id}
+                  icon={FOLDER_ICON[f.specialUse ?? ""] ?? <FolderIcon className="size-4" />}
+                  label={folderLabel(f)}
+                  count={f.specialUse === "sent" || f.specialUse === "trash" ? undefined : f.unread}
+                  onClick={() => onSelectFolder(f)}
+                />
+                {policy !== undefined && (
+                  <AiBlockedIcon className="pointer-events-none absolute top-2 left-1.5 size-3 text-muted-foreground" />
+                )}
+              </div>
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              <ContextMenuCheckboxItem
+                checked={policy !== undefined}
+                onSelect={() =>
+                  void toggleAiPolicy(
+                    host,
+                    { kind: "mail_folder", accountId: f.accountId, target: f.path },
+                    policy,
+                  )
+                }
+                data-testid="mail-folder-ai-toggle"
+              >
+                AI 처리 금지 (하위 폴더 포함)
+              </ContextMenuCheckboxItem>
+            </ContextMenuContent>
+          </ContextMenu>
+        );
+      })}
     </div>
   );
 }

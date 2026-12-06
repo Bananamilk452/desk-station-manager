@@ -1,4 +1,9 @@
-import { createTestDatabase, moduleDb, TEST_DATABASE_URL, type TestDatabase } from "@desk/db/testing";
+import {
+  createTestDatabase,
+  moduleDb,
+  TEST_DATABASE_URL,
+  type TestDatabase,
+} from "@desk/db/testing";
 import { eq, tasks } from "@desk/db/tasks";
 import { createFakeCtx, type FakeCtx } from "@desk/module-files/test-ctx";
 import type { NotifyInput, ResourceRef } from "@desk/module-sdk";
@@ -64,9 +69,9 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("tasks service (DB)", () => {
       later.id,
     ]);
     expect((await svc.list({ view: "all", limit: 100 })).items).toHaveLength(4);
-    expect((await svc.list({ view: "all", tag: "집", limit: 100 })).items.map((x) => x.id)).toEqual([
-      none.id,
-    ]);
+    expect((await svc.list({ view: "all", tag: "집", limit: 100 })).items.map((x) => x.id)).toEqual(
+      [none.id],
+    );
 
     const u = await svc.update(none.id, { title: "책 정리", priority: 3 });
     expect(u).toMatchObject({ title: "책 정리", priority: 3 });
@@ -87,7 +92,9 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("tasks service (DB)", () => {
     await expect(svc.update(x.id, { parentId: b.id })).rejects.toThrow("3단계");
     expect((await svc.detail(a.id)).subtasks.map((s) => s.id)).toEqual([b.id]);
     expect((await svc.detail(c.id)).ancestors.map((s) => s.title)).toEqual(["A", "B"]);
-    expect((await svc.list({ view: "all", limit: 100 })).items.find((i) => i.id === a.id)?.subtaskCount).toBe(1);
+    expect(
+      (await svc.list({ view: "all", limit: 100 })).items.find((i) => i.id === a.id)?.subtaskCount,
+    ).toBe(1);
     const deleted = await svc.remove(a.id);
     expect(deleted.toSorted()).toEqual([a.id, b.id, c.id].toSorted());
     expect((await tdb.db.select().from(tasks).where(eq(tasks.id, c.id))).length).toBe(0);
@@ -155,7 +162,11 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("tasks service (DB)", () => {
 
   it("마감 알림은 한 번만, 완료/미루기 액션, 마감을 바꾸면 다시 예약 (T10.10)", async () => {
     await serverModule.init?.(ctx);
-    const t = await create({ title: "약 먹기", dueDate: addDaysTo(todayIn("Asia/Seoul"), 1), dueTime: "08:00" });
+    const t = await create({
+      title: "약 먹기",
+      dueDate: addDaysTo(todayIn("Asia/Seoul"), 1),
+      dueTime: "08:00",
+    });
     expect(t.remindAt).not.toBeNull();
     expect(ctx.jobsSent.some((j) => j.name === "due" && j.data["taskId"] === t.id)).toBe(true);
     // 알림 시각이 된 것처럼 당긴다
@@ -176,18 +187,33 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("tasks service (DB)", () => {
     });
 
     const handler = ctx.actionHandlers.get("tasks.due");
-    await handler?.({ notificationId: "n", actionId: "snooze", tag: `tasks.due:${t.id}`, link: null });
+    await handler?.({
+      notificationId: "n",
+      actionId: "snooze",
+      tag: `tasks.due:${t.id}`,
+      link: null,
+    });
     const snoozed = await svc.row(t.id);
     expect(snoozed.dueDate).toBe(addDaysTo(todayIn("Asia/Seoul"), 1));
     expect(snoozed.remindedAt).toBeNull();
-    await handler?.({ notificationId: "n", actionId: "complete", tag: `tasks.due:${t.id}`, link: null });
+    await handler?.({
+      notificationId: "n",
+      actionId: "complete",
+      tag: `tasks.due:${t.id}`,
+      link: null,
+    });
     expect((await svc.row(t.id)).status).toBe("done");
     expect((await svc.row(t.id)).remindAt).toBeNull();
   });
 
   it("검색 커넥터는 제목/태그/프로젝트를 문서로 만든다 (T10.13)", async () => {
     const p = await svc.createProject({ name: "분기보고", color: "#e05a8a" });
-    const t = await create({ title: "자료 모으기", tags: ["업무"], projectId: p.id, notes: "엑셀 정리" });
+    const t = await create({
+      title: "자료 모으기",
+      tags: ["업무"],
+      projectId: p.id,
+      notes: "엑셀 정리",
+    });
     const conn = serverModule.searchSources?.(ctx)[0]?.connector;
     const ids: string[] = [];
     for await (const batch of conn?.scan() ?? []) ids.push(...batch);

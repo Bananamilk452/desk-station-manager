@@ -3,7 +3,11 @@ import { normalizePolicyPath, scopeBlocked, type AiPolicyItem } from "./policy.t
 
 // 🔒 T10.18: AI 금지 폴더 판단 (상속, 정규화, 우회 경로)
 
-const p = (kind: AiPolicyItem["kind"], target: string, accountId: string | null = null): AiPolicyItem => ({
+const p = (
+  kind: AiPolicyItem["kind"],
+  target: string,
+  accountId: string | null = null,
+): AiPolicyItem => ({
   id: crypto.randomUUID(),
   kind,
   target,
@@ -36,7 +40,9 @@ describe("scopeBlocked: 파일/메모 경로", () => {
 
   it("우회 표기(중복 슬래시, NFD, 끝 슬래시)도 같은 경로로 본다", () => {
     expect(scopeBlocked({ type: "path", path: "/Docs//비밀/a.md" }, policies)).toBe(true);
-    expect(scopeBlocked({ type: "path", path: "/Docs/비밀/".normalize("NFD") }, policies)).toBe(true);
+    expect(scopeBlocked({ type: "path", path: "/Docs/비밀/".normalize("NFD") }, policies)).toBe(
+      true,
+    );
   });
 
   it("정규화할 수 없는 경로는 금지로 본다", () => {
@@ -71,10 +77,9 @@ describe("scopeBlocked: 메일 폴더", () => {
 
   it("경로 금지는 메일에 적용되지 않는다 (종류가 다르다)", () => {
     expect(
-      scopeBlocked(
-        { type: "mail", accountId: acc, folderPath: "INBOX", delimiter: "/" },
-        [p("path", "/")],
-      ),
+      scopeBlocked({ type: "mail", accountId: acc, folderPath: "INBOX", delimiter: "/" }, [
+        p("path", "/"),
+      ]),
     ).toBe(false);
   });
 });

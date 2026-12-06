@@ -51,10 +51,22 @@ interface RepeatRule {
 }
 
 const REPEATS: RepeatRule[] = [
-  { re: /(?:^|\s)(\d{1,3})\s*일\s*마다(?=\s|$)/, build: (m) => ({ rrule: `FREQ=DAILY;INTERVAL=${m[1]}` }) },
-  { re: /(?:^|\s)(\d{1,2})\s*주\s*마다(?=\s|$)/, build: (m) => ({ rrule: `FREQ=WEEKLY;INTERVAL=${m[1]}` }) },
-  { re: /(?:^|\s)(\d{1,2})\s*개월\s*마다(?=\s|$)/, build: (m) => ({ rrule: `FREQ=MONTHLY;INTERVAL=${m[1]}` }) },
-  { re: /(?:^|\s)(?:매일|날마다|every day|daily)(?=\s|$)/i, build: () => ({ rrule: "FREQ=DAILY" }) },
+  {
+    re: /(?:^|\s)(\d{1,3})\s*일\s*마다(?=\s|$)/,
+    build: (m) => ({ rrule: `FREQ=DAILY;INTERVAL=${m[1]}` }),
+  },
+  {
+    re: /(?:^|\s)(\d{1,2})\s*주\s*마다(?=\s|$)/,
+    build: (m) => ({ rrule: `FREQ=WEEKLY;INTERVAL=${m[1]}` }),
+  },
+  {
+    re: /(?:^|\s)(\d{1,2})\s*개월\s*마다(?=\s|$)/,
+    build: (m) => ({ rrule: `FREQ=MONTHLY;INTERVAL=${m[1]}` }),
+  },
+  {
+    re: /(?:^|\s)(?:매일|날마다|every day|daily)(?=\s|$)/i,
+    build: () => ({ rrule: "FREQ=DAILY" }),
+  },
   {
     re: /(?:^|\s)(?:평일(?:마다)?|weekdays)(?=\s|$)/i,
     build: () => ({ rrule: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" }),
@@ -65,12 +77,21 @@ const REPEATS: RepeatRule[] = [
     build: (m) => {
       const interval = m[1] === "격주" ? ";INTERVAL=2" : "";
       const day = m[2] === undefined ? "" : `;BYDAY=${DAY_CODES[m[2]] ?? "MO"}`;
-      return { rrule: `FREQ=WEEKLY${interval}${day}`, ...(m[2] === undefined ? {} : { keep: `${m[2]}요일` }) };
+      return {
+        rrule: `FREQ=WEEKLY${interval}${day}`,
+        ...(m[2] === undefined ? {} : { keep: `${m[2]}요일` }),
+      };
     },
   },
   { re: /(?:^|\s)(?:every week|weekly)(?=\s|$)/i, build: () => ({ rrule: "FREQ=WEEKLY" }) },
-  { re: /(?:^|\s)(?:매달|매월|every month|monthly)(?=\s|$)/i, build: () => ({ rrule: "FREQ=MONTHLY" }) },
-  { re: /(?:^|\s)(?:매년|해마다|every year|yearly)(?=\s|$)/i, build: () => ({ rrule: "FREQ=YEARLY" }) },
+  {
+    re: /(?:^|\s)(?:매달|매월|every month|monthly)(?=\s|$)/i,
+    build: () => ({ rrule: "FREQ=MONTHLY" }),
+  },
+  {
+    re: /(?:^|\s)(?:매년|해마다|every year|yearly)(?=\s|$)/i,
+    build: () => ({ rrule: "FREQ=YEARLY" }),
+  },
 ];
 
 function strip(text: string, m: RegExpExecArray, keep = ""): string {
@@ -159,15 +180,16 @@ export function describeRrule(rrule: string): string {
   const unit = { DAILY: "일", WEEKLY: "주", MONTHLY: "개월", YEARLY: "년" }[freq ?? ""];
   if (unit === undefined) return rrule;
   const days = (parts.get("BYDAY") ?? "").split(",").filter((d) => d !== "");
-  const weekdays = days.length === 5 && ["MO", "TU", "WE", "TH", "FR"].every((d) => days.includes(d));
-  let text =
-    interval > 1 ? `${interval}${unit}마다` : `매${unit === "개월" ? "월" : unit}`;
+  const weekdays =
+    days.length === 5 && ["MO", "TU", "WE", "TH", "FR"].every((d) => days.includes(d));
+  let text = interval > 1 ? `${interval}${unit}마다` : `매${unit === "개월" ? "월" : unit}`;
   if (weekdays && interval === 1) text = "평일마다";
   else if (days.length > 0) text += ` ${days.map((d) => RRULE_DAY_NAMES[d] ?? d).join("·")}요일`;
   const count = parts.get("COUNT");
   if (count !== undefined) text += ` (${count}회)`;
   const until = parts.get("UNTIL");
-  if (until !== undefined) text += ` (${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}까지)`;
+  if (until !== undefined)
+    text += ` (${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}까지)`;
   return text;
 }
 

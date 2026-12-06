@@ -20,9 +20,10 @@ const date = z.string().regex(DATE_RE).describe("YYYY-MM-DD (소유자 시간대
 const time = z.string().regex(TIME_RE).describe("HH:mm. 없으면 날짜만");
 
 const listInput = z.object({
-  view: z.enum(["today", "upcoming", "all", "done"]).default("today").describe(
-    "today: 지난 마감+오늘, upcoming: 앞으로, all: 열린 할 일 전체, done: 완료/취소",
-  ),
+  view: z
+    .enum(["today", "upcoming", "all", "done"])
+    .default("today")
+    .describe("today: 지난 마감+오늘, upcoming: 앞으로, all: 열린 할 일 전체, done: 완료/취소"),
   query: z.string().max(200).optional().describe("제목/메모 검색어"),
   tag: tagSchema.optional(),
   limit: z.number().int().min(1).max(50).default(20),
@@ -33,12 +34,21 @@ const fieldsInput = {
   notes: z.string().max(20_000).optional(),
   due: date.nullable().optional(),
   dueTime: time.nullable().optional(),
-  priority: z.number().int().min(0).max(4).optional().describe("0 없음, 1 낮음, 2 보통, 3 높음, 4 긴급"),
+  priority: z
+    .number()
+    .int()
+    .min(0)
+    .max(4)
+    .optional()
+    .describe("0 없음, 1 낮음, 2 보통, 3 높음, 4 긴급"),
   tags: z.array(tagSchema).max(10).optional(),
   project: z.string().trim().min(1).max(100).optional().describe("프로젝트 이름 (있는 것만)"),
   rrule: rruleSchema.nullable().optional().describe("반복 RRULE (예: FREQ=WEEKLY;BYDAY=MO)"),
 };
-const createInput = z.object({ ...fieldsInput, parentId: z.uuid().optional().describe("하위 작업이면 상위 할 일 ID") });
+const createInput = z.object({
+  ...fieldsInput,
+  parentId: z.uuid().optional().describe("하위 작업이면 상위 할 일 ID"),
+});
 const updateInput = z.object({
   id,
   ...fieldsInput,
@@ -80,16 +90,20 @@ export function tasksAgentTools(ctx: ModuleContext, svc: TaskService): AgentTool
     if (i.title !== undefined) f.push({ label: "제목", value: i.title });
     if (i.due !== undefined)
       f.push({ label: "마감", value: dueText({ dueDate: i.due, dueTime: i.dueTime ?? null }) });
-    if (i.priority !== undefined) f.push({ label: "우선순위", value: PRIORITY_LABELS[i.priority] ?? "" });
-    if (i.tags !== undefined) f.push({ label: "태그", value: i.tags.map((t) => `#${t}`).join(" ") });
+    if (i.priority !== undefined)
+      f.push({ label: "우선순위", value: PRIORITY_LABELS[i.priority] ?? "" });
+    if (i.tags !== undefined)
+      f.push({ label: "태그", value: i.tags.map((t) => `#${t}`).join(" ") });
     if (i.project !== undefined) f.push({ label: "프로젝트", value: i.project });
-    if (i.rrule !== undefined && i.rrule !== null) f.push({ label: "반복", value: describeRrule(i.rrule) });
+    if (i.rrule !== undefined && i.rrule !== null)
+      f.push({ label: "반복", value: describeRrule(i.rrule) });
     return f;
   };
 
   const listTasks: AgentToolDef<typeof listInput> = {
     name: "list_tasks",
-    description: "할 일 목록 (오늘/예정/전체/완료). 제목, 마감, 우선순위, 태그, 프로젝트를 돌려준다",
+    description:
+      "할 일 목록 (오늘/예정/전체/완료). 제목, 마감, 우선순위, 태그, 프로젝트를 돌려준다",
     risk: "read",
     input: listInput,
     execute: async (input) => {
@@ -152,7 +166,12 @@ export function tasksAgentTools(ctx: ModuleContext, svc: TaskService): AgentTool
         reminder: null,
         links: [],
       });
-      return { id: t.id, title: t.title, due: t.dueDate === null ? null : dueText(t), link: `/app/tasks?task=${t.id}` };
+      return {
+        id: t.id,
+        title: t.title,
+        due: t.dueDate === null ? null : dueText(t),
+        link: `/app/tasks?task=${t.id}`,
+      };
     },
   };
 
@@ -168,7 +187,9 @@ export function tasksAgentTools(ctx: ModuleContext, svc: TaskService): AgentTool
         summary: `대상: ${cur.title}`,
         fields: [
           ...fieldsPreview(input),
-          ...(input.status === undefined ? [] : [{ label: "상태", value: STATUS_LABELS[input.status] }]),
+          ...(input.status === undefined
+            ? []
+            : [{ label: "상태", value: STATUS_LABELS[input.status] }]),
         ],
         links: [{ label: "할 일 열기", uri: `/app/tasks?task=${cur.id}` }],
       };
@@ -181,11 +202,18 @@ export function tasksAgentTools(ctx: ModuleContext, svc: TaskService): AgentTool
         ...(input.dueTime === undefined ? {} : { dueTime: input.dueTime }),
         ...(input.priority === undefined ? {} : { priority: input.priority }),
         ...(input.tags === undefined ? {} : { tags: input.tags }),
-        ...(input.project === undefined ? {} : { projectId: (await projectId(input.project)) ?? null }),
+        ...(input.project === undefined
+          ? {}
+          : { projectId: (await projectId(input.project)) ?? null }),
         ...(input.rrule === undefined ? {} : { rrule: input.rrule }),
         ...(input.status === undefined ? {} : { status: input.status }),
       });
-      return { id: t.id, title: t.title, status: t.status, due: t.dueDate === null ? null : dueText(t) };
+      return {
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        due: t.dueDate === null ? null : dueText(t),
+      };
     },
   };
 
@@ -201,7 +229,9 @@ export function tasksAgentTools(ctx: ModuleContext, svc: TaskService): AgentTool
         fields: [
           { label: "제목", value: cur.title },
           { label: "마감", value: dueText(cur) },
-          ...(cur.rrule === null ? [] : [{ label: "반복", value: `${describeRrule(cur.rrule)} (다음 회차를 만든다)` }]),
+          ...(cur.rrule === null
+            ? []
+            : [{ label: "반복", value: `${describeRrule(cur.rrule)} (다음 회차를 만든다)` }]),
         ],
       };
     },

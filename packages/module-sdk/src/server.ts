@@ -243,7 +243,10 @@ export interface ModuleAiPolicy {
 }
 
 /** 에이전트 읽기 도구가 AI 금지 항목 대신 돌려주는 값 (gateway가 `aiBlocked`를 보고 메모리 저장에서 뺀다) */
-export function aiBlockedResult(label: string, reason?: string): {
+export function aiBlockedResult(
+  label: string,
+  reason?: string,
+): {
   aiBlocked: true;
   item: string;
   message: string;

@@ -50,7 +50,9 @@ export const serverModule = defineServerModule({
   onSettingsChange: async (_value, ctx) => {
     await serviceOf(ctx).rescheduleAll();
   },
-  searchSources: (ctx) => [{ id: "tasks", name: "할 일", connector: tasksConnector(serviceOf(ctx)) }],
+  searchSources: (ctx) => [
+    { id: "tasks", name: "할 일", connector: tasksConnector(serviceOf(ctx)) },
+  ],
   agentTools: (ctx) => tasksAgentTools(ctx, serviceOf(ctx)),
   resources: (ctx) => [
     {

@@ -1,10 +1,6 @@
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
-import {
-  defineServerModule,
-  type ModuleContext,
-  type ResourceInfo,
-} from "@desk/module-sdk/server";
+import { defineServerModule, type ModuleContext, type ResourceInfo } from "@desk/module-sdk/server";
 import { manifest } from "../manifest.ts";
 import { parentPath } from "../shared/paths.ts";
 import type { ChangedEvent, TaskInfo } from "../shared/types.ts";

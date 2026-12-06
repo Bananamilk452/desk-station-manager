@@ -200,7 +200,8 @@ export function isAiBlocked(out: unknown): boolean {
     return true;
   if ("items" in out && Array.isArray(out.items))
     return out.items.some(
-      (x: unknown) => typeof x === "object" && x !== null && "aiBlocked" in x && x.aiBlocked === true,
+      (x: unknown) =>
+        typeof x === "object" && x !== null && "aiBlocked" in x && x.aiBlocked === true,
     );
   return false;
 }

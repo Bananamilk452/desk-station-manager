@@ -327,7 +327,8 @@ export class TaskService {
 
   async #checkParent(parentId: string | null, selfId: string | null): Promise<void> {
     if (parentId === null) return;
-    if (parentId === selfId) throw new TaskError("invalid", "자기 자신을 상위 할 일로 둘 수 없습니다");
+    if (parentId === selfId)
+      throw new TaskError("invalid", "자기 자신을 상위 할 일로 둘 수 없습니다");
     // 자기 하위로 옮기면 순환이 생긴다
     let cur: string | null = parentId;
     for (let i = 0; cur !== null && i <= MAX_TASK_DEPTH + 1; i++) {
@@ -607,9 +608,11 @@ export class TaskService {
       // 링크도 다음 회차로 잇는다
       const links = await tx.select().from(taskLinks).where(eq(taskLinks.taskId, id));
       if (links.length > 0)
-        await tx.insert(taskLinks).values(
-          links.map((l) => ({ taskId: newId, kind: l.kind, target: l.target, title: l.title })),
-        );
+        await tx
+          .insert(taskLinks)
+          .values(
+            links.map((l) => ({ taskId: newId, kind: l.kind, target: l.target, title: l.title })),
+          );
       return n ?? null;
     });
     if (result !== null) await this.#schedule(result);
@@ -624,7 +627,11 @@ export class TaskService {
   /** 순서/상태 변경 (칸반 드래그, T10.7). 완료 열로 옮기면 complete()와 같다 */
   async move(
     id: string,
-    input: { status?: TaskStatus | undefined; afterId?: string | null | undefined; beforeId?: string | null | undefined },
+    input: {
+      status?: TaskStatus | undefined;
+      afterId?: string | null | undefined;
+      beforeId?: string | null | undefined;
+    },
   ): Promise<TaskItem> {
     const cur = await this.row(id);
     const pos = async (other: string | null | undefined) => {
@@ -650,10 +657,7 @@ export class TaskService {
           : before !== null
             ? before - POSITION_STEP
             : cur.position;
-    await this.db
-      .update(tasks)
-      .set({ position, updatedAt: new Date() })
-      .where(eq(tasks.id, id));
+    await this.db.update(tasks).set({ position, updatedAt: new Date() }).where(eq(tasks.id, id));
     if (input.status !== undefined && input.status !== cur.status) {
       if (input.status === "done") return (await this.complete(id)).task;
       return this.update(id, { status: input.status });
@@ -760,11 +764,7 @@ export class TaskService {
       .select()
       .from(tasks)
       .where(
-        and(
-          gte(tasks.dueDate, from),
-          sql`${tasks.dueDate} < ${to}`,
-          ne(tasks.status, "cancelled"),
-        ),
+        and(gte(tasks.dueDate, from), sql`${tasks.dueDate} < ${to}`, ne(tasks.status, "cancelled")),
       )
       .orderBy(asc(tasks.dueDate), asc(tasks.dueTime))
       .limit(1000);
@@ -806,7 +806,11 @@ export class TaskService {
 
   async updateProject(
     id: string,
-    patch: { name?: string | undefined; color?: string | undefined; archived?: boolean | undefined },
+    patch: {
+      name?: string | undefined;
+      color?: string | undefined;
+      archived?: boolean | undefined;
+    },
   ): Promise<void> {
     const res = await this.db
       .update(taskProjects)

@@ -12,6 +12,7 @@ import { webModule as mail } from "@desk/module-mail/web";
 import { webModule as monitor } from "@desk/module-monitor/web";
 import { webModule as notes } from "@desk/module-notes/web";
 import { webModule as settings } from "@desk/module-settings/web";
+import { webModule as tasks } from "@desk/module-tasks/web";
 import { webModule as terminal } from "@desk/module-terminal/web";
 
 // 웹 쪽 모듈 레지스트리 (T1.35). 앱 코드는 app.entry로 창을 열 때 처음 로드한다 (React.lazy, T1.48).
@@ -20,6 +21,7 @@ export const webModules: WebModule[] = [
   files,
   notes,
   mail,
+  tasks,
   calendar,
   contacts,
   agent,

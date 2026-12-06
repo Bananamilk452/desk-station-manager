@@ -7,7 +7,9 @@ const settings = { remindersEnabled: true, defaultReminder: 0, dateOnlyTime: "09
 
 describe("dueAtOf", () => {
   it("Asia/Seoul 벽시계 → UTC", () => {
-    expect(dueAtOf("2026-12-08", "15:00", "Asia/Seoul")?.toISOString()).toBe("2026-12-08T06:00:00.000Z");
+    expect(dueAtOf("2026-12-08", "15:00", "Asia/Seoul")?.toISOString()).toBe(
+      "2026-12-08T06:00:00.000Z",
+    );
   });
 
   it("DST 전후로 같은 벽시계 시각이 유지된다 (America/New_York)", () => {
@@ -33,10 +35,18 @@ describe("dueAtOf", () => {
 
 describe("remindAtOf", () => {
   const now = Date.parse("2026-12-07T00:00:00Z");
-  const base = { status: "todo", dueDate: "2026-12-08", dueTime: "15:00", tz: "Asia/Seoul", reminder: null };
+  const base = {
+    status: "todo",
+    dueDate: "2026-12-08",
+    dueTime: "15:00",
+    tz: "Asia/Seoul",
+    reminder: null,
+  };
 
   it("시각 마감: 기본 미리 알림(0분) = 마감 시각, 할 일별 분 단위", () => {
-    expect(remindAtOf(base, settings, "Asia/Seoul", now)?.toISOString()).toBe("2026-12-08T06:00:00.000Z");
+    expect(remindAtOf(base, settings, "Asia/Seoul", now)?.toISOString()).toBe(
+      "2026-12-08T06:00:00.000Z",
+    );
     expect(remindAtOf({ ...base, reminder: 30 }, settings, "Asia/Seoul", now)?.toISOString()).toBe(
       "2026-12-08T05:30:00.000Z",
     );

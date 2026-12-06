@@ -477,7 +477,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     resources,
     policy: aiPolicy,
     settings: async () =>
-      aiActionSettingsSchema.parse(await settings.getValues(AI_ACTIONS_MODULE_ID).catch(() => ({}))),
+      aiActionSettingsSchema.parse(
+        await settings.getValues(AI_ACTIONS_MODULE_ID).catch(() => ({})),
+      ),
     timezone: async () => (await owner.get())?.timezone ?? "UTC",
     logger: logger.child({ svc: "ai-actions" }),
   });

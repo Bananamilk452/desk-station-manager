@@ -306,7 +306,10 @@ export function createAiActionService(deps: {
           }
         }
         if (parsed === null) {
-          logger.warn({ err: errorText(last), action: p.actionId }, "ai action structured parse failed");
+          logger.warn(
+            { err: errorText(last), action: p.actionId },
+            "ai action structured parse failed",
+          );
           throw new AppError(
             ErrorCode.Unavailable,
             "AI 결과 형식이 올바르지 않습니다. 다시 생성해 보세요",
@@ -387,7 +390,9 @@ export function createAiActionService(deps: {
       }
       const c = schema.aiActionCache;
       const conds = [
-        ...(mail.length === 0 ? [] : [and(eq(c.resourceKind, "mail"), inArray(c.resourceId, mail))]),
+        ...(mail.length === 0
+          ? []
+          : [and(eq(c.resourceKind, "mail"), inArray(c.resourceId, mail))]),
         ...(notes.length === 0
           ? []
           : [and(eq(c.resourceKind, "note"), inArray(c.resourceId, notes))]),

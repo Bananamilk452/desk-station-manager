@@ -137,7 +137,11 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("AI actions + AI policy", () =>
     expect(streamCalls).toBe(1);
 
     // 옵션이 다르거나 다시 생성하면 새로 부른다
-    await events({ actionId: "summarize", target: note("/Notes/회의.md"), options: { length: "long" } });
+    await events({
+      actionId: "summarize",
+      target: note("/Notes/회의.md"),
+      options: { length: "long" },
+    });
     await events({ actionId: "summarize", target: note("/Notes/회의.md"), regenerate: true });
     expect(streamCalls).toBe(3);
 
@@ -147,7 +151,9 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("AI actions + AI policy", () =>
 
     // 내용이 바뀌면 캐시 키가 달라진다
     writeFileSync(join(files, "Notes", "회의.md"), "# 회의\n\n바뀐 내용\n");
-    expect((await events({ actionId: "summarize", target: note("/Notes/회의.md") }))[0]?.data["cached"]).toBe(false);
+    expect(
+      (await events({ actionId: "summarize", target: note("/Notes/회의.md") }))[0]?.data["cached"],
+    ).toBe(false);
 
     // 전체 비우기
     const cleared = await client.json<{ deleted: number }>("DELETE", "/api/ai-actions/cache");
@@ -176,7 +182,11 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("AI actions + AI policy", () =>
     const bad = await events({ actionId: "classify", target: note("/Notes/회의.md") });
     expect(bad.find((e) => e.event === "error")?.data["message"]).toContain("형식");
     generated = ['{"label":"업무","confidence":0.9}'];
-    const ok = await events({ actionId: "classify", target: note("/Notes/회의.md"), regenerate: true });
+    const ok = await events({
+      actionId: "classify",
+      target: note("/Notes/회의.md"),
+      regenerate: true,
+    });
     expect(ok.find((e) => e.event === "result")?.data).toMatchObject({
       kind: "classify",
       data: { label: "업무" },
@@ -188,7 +198,11 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("AI actions + AI policy", () =>
     generated = ['{"items":[{"type":"task","title":"자료 정리"}]}'];
     await events({ actionId: "extract", target: note("/Notes/회의.md") });
     await events({ actionId: "proofread", target: note("/Notes/회의.md") });
-    await events({ actionId: "translate", target: note("/Notes/회의.md"), options: { target: "en" } });
+    await events({
+      actionId: "translate",
+      target: note("/Notes/회의.md"),
+      options: { target: "en" },
+    });
     expect(readFileSync(join(files, "Notes", "회의.md"), "utf8")).toBe(before);
     const [t] = await h.core.db.select({ n: count() }).from(schema.tasks);
     expect(t?.n).toBe(0);
@@ -212,7 +226,9 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("AI actions + AI policy", () =>
     expect(r.text).not.toContain("연봉");
     expect(streamCalls).toBe(0);
     // 다른 표기로 우회할 수 없다
-    expect((await run({ actionId: "summarize", target: note("/Notes//비밀/급여.md") })).status).toBe(403);
+    expect(
+      (await run({ actionId: "summarize", target: note("/Notes//비밀/급여.md") })).status,
+    ).toBe(403);
 
     const check = await client.json<{ results: Array<{ allowed: boolean }> }>(
       "POST",
@@ -239,7 +255,9 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("AI actions + AI policy", () =>
     expect((await client.json("DELETE", `/api/ai-policies/${add.body.id}`)).status).toBe(403);
     await h.core.db.update(schema.sessions).set({ reauthAt: new Date() });
     expect((await client.json("DELETE", `/api/ai-policies/${add.body.id}`)).status).toBe(200);
-    expect((await run({ actionId: "summarize", target: note("/Notes/비밀/급여.md") })).status).toBe(200);
+    expect((await run({ actionId: "summarize", target: note("/Notes/비밀/급여.md") })).status).toBe(
+      200,
+    );
   });
 
   it("대상이 지워지면 캐시를 같이 지운다 (T10.17)", async () => {
@@ -257,10 +275,17 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("AI actions + AI policy", () =>
   });
 
   it("입력 검증: 쓸 수 없는 대상/옵션, 없는 항목, 모델 없음", async () => {
-    expect((await run({ actionId: "reply_draft", target: note("/Notes/회의.md") })).status).toBe(400);
+    expect((await run({ actionId: "reply_draft", target: note("/Notes/회의.md") })).status).toBe(
+      400,
+    );
     expect(
-      (await run({ actionId: "translate", target: note("/Notes/회의.md"), options: { target: "xx" } }))
-        .status,
+      (
+        await run({
+          actionId: "translate",
+          target: note("/Notes/회의.md"),
+          options: { target: "xx" },
+        })
+      ).status,
     ).toBe(400);
     expect((await run({ actionId: "summarize", target: note("/Notes/없음.md") })).status).toBe(404);
     expect((await run({ actionId: "summarize", target: note("/../etc/passwd") })).status).toBe(404);

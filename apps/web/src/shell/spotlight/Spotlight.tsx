@@ -1,4 +1,7 @@
 import { calendarInfoSchema } from "@desk/module-calendar/shared/types";
+import { describeRrule, parseQuickAdd } from "@desk/module-tasks/shared/quick-add";
+import { projectSchema } from "@desk/module-tasks/shared/types";
+import { quickAddInput } from "@desk/module-tasks/web/QuickAdd";
 import { apiRequest, ApiRequestError } from "@desk/module-sdk/web";
 import { searchSourceInfoSchema, splitMarks, type SearchItem } from "@desk/search";
 import {
@@ -67,6 +70,7 @@ const SOURCE_ICONS: Record<string, string> = {
   mail: "✉️",
   calendar: "📅",
   contacts: "👤",
+  tasks: "✅",
 };
 
 const sourcesQuery = {
@@ -94,6 +98,19 @@ function Marked({ text, className }: { text: string; className?: string }) {
       )}
     </span>
   );
+}
+
+/** `> 할 일 …`, `> todo …` (T10.8) */
+const QUICK_TASK = /^(?:할\s?일|todo|task)\s+(.+)$/i;
+
+function quickTaskLabel(p: ReturnType<typeof parseQuickAdd>): string {
+  const parts: string[] = [];
+  if (p.dueDate !== null) parts.push(p.dueTime === null ? p.dueDate : `${p.dueDate} ${p.dueTime}`);
+  if (p.rrule !== null) parts.push(describeRrule(p.rrule));
+  if (p.priority !== null) parts.push(`!${p.priority}`);
+  if (p.projectName !== null) parts.push(`+${p.projectName}`);
+  parts.push(...p.tags.map((x) => `#${x}`));
+  return parts.join(" · ");
 }
 
 function errorText(err: unknown): string {
@@ -282,7 +299,41 @@ export function Spotlight({ onLogout }: { onLogout: () => void }) {
       case "action": {
         const actions = instantItems.filter((i) => i.kind === "action");
         const list = t === "" ? actions.map((item) => ({ item })) : matchInstant(actions, t, boost);
-        return list.map(({ item }) => instantRow(item, "액션"));
+        const actionRows = list.map(({ item }) => instantRow(item, "액션"));
+        // T10.8: `> 할 일 내일 3시 보고서 #업무` → 할 일 빠른 추가
+        const qa = QUICK_TASK.exec(t);
+        if (qa !== null && webModuleMap.has("tasks")) {
+          const parsed = parseQuickAdd(qa[1] ?? "");
+          actionRows.unshift({
+            key: "quick-task",
+            group: "할 일",
+            icon: "✅",
+            title: `할 일 추가: ${parsed.title || "(제목 없음)"}`,
+            subtitle: quickTaskLabel(parsed),
+            disabled: parsed.title === "",
+            preview: {
+              type: "info",
+              title: "할 일 빠른 추가",
+              body: `${parsed.title}\n${quickTaskLabel(parsed) || "마감 없음"}\n\n"내일 오후 3시", "#태그", "+프로젝트", "!높음", "매주"를 쓸 수 있습니다.`,
+            },
+            activate: async () => {
+              const projects = await apiRequest("/api/modules/tasks/projects", {
+                schema: z.object({ items: z.array(projectSchema) }),
+              });
+              const body = await quickAddInput(parsed, projects.items);
+              const created = await apiRequest("/api/modules/tasks/tasks", {
+                method: "POST",
+                body,
+                schema: z.object({ id: z.string(), title: z.string() }),
+              });
+              toast.success("할 일을 추가했습니다", {
+                description: `${created.title}${quickTaskLabel(parsed) === "" ? "" : ` · ${quickTaskLabel(parsed)}`}`,
+                action: { label: "열기", onClick: () => openApp("tasks", { task: created.id }) },
+              });
+            },
+          });
+        }
+        return actionRows;
       }
       case "calc":
         return [

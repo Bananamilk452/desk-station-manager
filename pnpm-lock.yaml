@@ -339,6 +339,9 @@ importers:
       '@desk/module-agent':
         specifier: workspace:*
         version: link:../../modules/agent
+      '@desk/module-ai-actions':
+        specifier: workspace:*
+        version: link:../../modules/ai-actions
       '@desk/module-calendar':
         specifier: workspace:*
         version: link:../../modules/calendar
@@ -375,6 +378,9 @@ importers:
       '@desk/module-settings':
         specifier: workspace:*
         version: link:../../modules/settings
+      '@desk/module-tasks':
+        specifier: workspace:*
+        version: link:../../modules/tasks
       '@desk/module-terminal':
         specifier: workspace:*
         version: link:../../modules/terminal
@@ -713,6 +719,9 @@ importers:
       '@desk/markdown':
         specifier: workspace:*
         version: link:../../packages/markdown
+      '@desk/module-ai-actions':
+        specifier: workspace:*
+        version: link:../ai-actions
       '@desk/module-sdk':
         specifier: workspace:*
         version: link:../../packages/module-sdk
@@ -845,6 +854,9 @@ importers:
       '@desk/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@desk/module-ai-actions':
+        specifier: workspace:*
+        version: link:../ai-actions
       '@desk/module-contacts':
         specifier: workspace:*
         version: link:../contacts
@@ -854,6 +866,9 @@ importers:
       '@desk/module-sdk':
         specifier: workspace:*
         version: link:../../packages/module-sdk
+      '@desk/module-tasks':
+        specifier: workspace:*
+        version: link:../tasks
       '@desk/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -955,12 +970,18 @@ importers:
       '@desk/markdown':
         specifier: workspace:*
         version: link:../../packages/markdown
+      '@desk/module-ai-actions':
+        specifier: workspace:*
+        version: link:../ai-actions
       '@desk/module-files':
         specifier: workspace:*
         version: link:../files
       '@desk/module-sdk':
         specifier: workspace:*
         version: link:../../packages/module-sdk
+      '@desk/module-tasks':
+        specifier: workspace:*
+        version: link:../tasks
       '@desk/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -1001,6 +1022,9 @@ importers:
 
   modules/settings:
     dependencies:
+      '@desk/module-ai-actions':
+        specifier: workspace:*
+        version: link:../ai-actions
       '@desk/module-sdk':
         specifier: workspace:*
         version: link:../../packages/module-sdk

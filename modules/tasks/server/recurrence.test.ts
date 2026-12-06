@@ -28,13 +28,24 @@ describe("nextOccurrence", () => {
   });
 
   it("마감일 기준 COUNT: 첫 회차부터 세어 끝나면 null", () => {
-    const base = { rrule: "FREQ=DAILY;COUNT=3", repeatFrom: "due" as const, seriesStart: "2026-12-01" };
+    const base = {
+      rrule: "FREQ=DAILY;COUNT=3",
+      repeatFrom: "due" as const,
+      seriesStart: "2026-12-01",
+    };
     expect(
-      nextOccurrence({ ...base, current: { date: "2026-12-02", time: null }, completedOn: "2026-12-02" })
-        ?.due.date,
+      nextOccurrence({
+        ...base,
+        current: { date: "2026-12-02", time: null },
+        completedOn: "2026-12-02",
+      })?.due.date,
     ).toBe("2026-12-03");
     expect(
-      nextOccurrence({ ...base, current: { date: "2026-12-03", time: null }, completedOn: "2026-12-03" }),
+      nextOccurrence({
+        ...base,
+        current: { date: "2026-12-03", time: null },
+        completedOn: "2026-12-03",
+      }),
     ).toBeNull();
   });
 

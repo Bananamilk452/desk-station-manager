@@ -68,7 +68,11 @@ export function searchTool(
         ...(input.sources === undefined ? {} : { sources: input.sources }),
       });
       // 🔒 AI 금지 폴더의 청크는 RAG 컨텍스트에 넣지 않는다
-      const { kept: chunks, blocked } = await allowedOnly(found, (c) => parseDocId(c.docId), policy);
+      const { kept: chunks, blocked } = await allowedOnly(
+        found,
+        (c) => parseDocId(c.docId),
+        policy,
+      );
       if (found.length > 0)
         return {
           via: "index",

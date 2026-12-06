@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@desk/module-ai-actions": "workspace:*",
     "@desk/module-sdk": "workspace:*",
     "@desk/search": "workspace:*",
     "@desk/shared": "workspace:*",

@@ -1,8 +1,4 @@
-import {
-  aiBlockedResult,
-  defineServerModule,
-  type ModuleContext,
-} from "@desk/module-sdk/server";
+import { aiBlockedResult, defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
 import { mailAgentTools } from "./agent-tools.ts";

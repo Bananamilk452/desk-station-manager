@@ -22,6 +22,7 @@
   "dependencies": {
     "@desk/db": "workspace:*",
     "@desk/markdown": "workspace:*",
+    "@desk/module-ai-actions": "workspace:*",
     "@desk/module-sdk": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/ui": "workspace:*",

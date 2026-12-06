@@ -109,7 +109,8 @@ export function nextOccurrence(opts: {
     return { due: wallToDue(next), rrule: opts.rrule, seriesStart: anchor };
   }
   if (recur.count !== null && recur.count !== undefined && recur.count <= 1) return null;
-  const base = opts.current.time === null ? opts.completedOn : `${opts.completedOn}T${opts.current.time}`;
+  const base =
+    opts.current.time === null ? opts.completedOn : `${opts.completedOn}T${opts.current.time}`;
   const next = firstAfter(recur, base, base);
   if (next === null) return null;
   let rrule = opts.rrule;

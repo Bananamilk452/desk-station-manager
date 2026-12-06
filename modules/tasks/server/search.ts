@@ -49,7 +49,10 @@ export function tasksConnector(svc: TaskService): SearchConnectorDef {
           updatedAt: r.updatedAt.toISOString(),
           meta: {
             status: STATUS_LABELS[status],
-            due: r.dueDate === null ? null : `${r.dueDate}${r.dueTime === null ? "" : ` ${r.dueTime}`}`,
+            due:
+              r.dueDate === null
+                ? null
+                : `${r.dueDate}${r.dueTime === null ? "" : ` ${r.dueTime}`}`,
             priority: PRIORITY_LABELS[r.priority] ?? null,
             project,
           },

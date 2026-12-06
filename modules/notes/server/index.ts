@@ -3,11 +3,7 @@ import path from "node:path";
 import { onModuleError, toAppError, validate } from "@desk/module-files/http";
 import { toVirtualPath } from "@desk/module-files/safe-path";
 import { validateNewName } from "@desk/module-files/shared/paths";
-import {
-  defineServerModule,
-  type ModuleContext,
-  type ResourceInfo,
-} from "@desk/module-sdk/server";
+import { defineServerModule, type ModuleContext, type ResourceInfo } from "@desk/module-sdk/server";
 import { AppError, ErrorCode } from "@desk/shared";
 import { Hono } from "hono";
 import { z } from "zod";

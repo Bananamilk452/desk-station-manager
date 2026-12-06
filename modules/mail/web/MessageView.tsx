@@ -1,4 +1,12 @@
+import {
+  AiActionMenu,
+  AiResultPanel,
+  ExtractEditor,
+  useAiAllowed,
+  useAiRun,
+} from "@desk/module-ai-actions/web/AiActions";
 import { useHost } from "@desk/module-sdk/web";
+import { CreateTaskDialog, LinkedTasks, useLinkedTasks } from "@desk/module-tasks/web/LinkedTasks";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,6 +31,7 @@ import {
   FolderInputIcon,
   ForwardIcon,
   ImageOffIcon,
+  ListPlusIcon,
   MailIcon,
   PaperclipIcon,
   ReplyAllIcon,
@@ -31,22 +40,43 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ComposeMode, Folder, MessageDetail } from "../shared/types.ts";
+import type { ComposeMode, Draft, Folder, MessageDetail } from "../shared/types.ts";
 import { errorMessage, folderLabel, formatSize, longDate, mailApi, srcdocOf } from "./api.ts";
 
 // 읽기 화면 (T4.6): 정화한 본문을 sandboxed iframe(스크립트 불가)으로 보여 주고, 원격 이미지는 토글로만 연다 (ADR 024).
+
+const ESC: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c] ?? c);
+
+/** 일반 텍스트 → 초안 HTML 문단 (답장 초안 적용) */
+function textToParagraphs(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split(/\n{2,}/)
+    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
 
 export function MessageView({
   id,
   folders,
   inTrash,
   onCompose,
+  onOpenDraft,
   onAction,
 }: {
   id: string;
   folders: Folder[];
   inTrash: boolean;
   onCompose: (mode: ComposeMode, sourceId: string) => void;
+  /** AI 답장 초안을 작성 창으로 연다 (T10.19) */
+  onOpenDraft: (draft: Draft) => void;
   onAction: (
     action: "unseen" | "flag" | "unflag" | "trash" | "delete" | "move",
     folderId?: string,
@@ -55,15 +85,20 @@ export function MessageView({
   const host = useHost();
   const [remote, setRemote] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [creatingTask, setCreatingTask] = useState(false);
   const q = useQuery({
     queryKey: ["mail", "message", id, remote],
     queryFn: () => mailApi.message(id, remote),
   });
+  const ai = useAiRun();
+  const aiAllowed = useAiAllowed({ kind: "mail", id });
+  const linked = useLinkedTasks("mail", id);
 
   const [lastId, setLastId] = useState(id);
   if (id !== lastId) {
     setLastId(id);
     setRemote(false);
+    ai.reset();
   }
 
   if (q.isPending)
@@ -102,6 +137,21 @@ export function MessageView({
         <Button size="sm" variant="ghost" onClick={() => onCompose("forward", m.id)}>
           <ForwardIcon /> 전달
         </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => setCreatingTask(true)}
+          data-testid="mail-create-task"
+        >
+          <ListPlusIcon /> 할 일로 만들기
+        </Button>
+        <AiActionMenu
+          kind="mail"
+          allowed={aiAllowed}
+          onRun={(actionId, options) =>
+            void ai.start({ actionId, target: { kind: "mail", id: m.id }, options })
+          }
+        />
         <div className="flex-1" />
         <Button
           size="icon-sm"
@@ -170,7 +220,61 @@ export function MessageView({
           <span className="text-muted-foreground">날짜</span>
           <span>{longDate(m.date)}</span>
         </div>
+        <LinkedTasks items={linked.items} className="mt-2" />
       </div>
+
+      <AiResultPanel
+        state={ai.state}
+        onClose={ai.reset}
+        onRegenerate={() => {
+          if (ai.state.request !== null) void ai.start({ ...ai.state.request, regenerate: true });
+        }}
+        actions={
+          ai.state.result?.kind === "extract" ? (
+            <ExtractEditor
+              key={ai.state.meta?.createdAt}
+              items={ai.state.result.data.items}
+              source={{ kind: "mail", id: m.id }}
+              onDone={() => {
+                ai.reset();
+                linked.reload();
+              }}
+            />
+          ) : ai.state.request?.actionId === "reply_draft" ? (
+            <Button
+              size="sm"
+              data-testid="ai-apply-reply"
+              onClick={() =>
+                void (async () => {
+                  try {
+                    const d = await mailApi.createDraft("reply", m.id);
+                    const html = textToParagraphs(ai.state.text) + d.html.replace(/^<p><\/p>/, "");
+                    onOpenDraft(await mailApi.patchDraft(d.id, { html }));
+                    ai.reset();
+                  } catch (err) {
+                    host.toast({
+                      title: "초안을 만들지 못했습니다",
+                      body: errorMessage(err),
+                      severity: "error",
+                    });
+                  }
+                })()
+              }
+            >
+              작성 창에서 열기 (보내지 않음)
+            </Button>
+          ) : ai.state.result?.kind === "classify" ? (
+            <ClassifyApply
+              label={ai.state.result.data.label}
+              folders={folders.filter((f) => f.id !== m.folderId)}
+              onMove={(folderId) => {
+                ai.reset();
+                act("move", folderId);
+              }}
+            />
+          ) : undefined
+        }
+      />
 
       {m.blockedRemote > 0 && !remote && (
         <div
@@ -210,6 +314,17 @@ export function MessageView({
         </ul>
       )}
 
+      {creatingTask && (
+        <CreateTaskDialog
+          kind="mail"
+          target={m.id}
+          defaultTitle={m.subject || "메일 확인"}
+          notes={`메일: ${m.from[0]?.name || m.from[0]?.address || ""} · ${longDate(m.date)}`}
+          onClose={() => setCreatingTask(false)}
+          onCreated={() => linked.reload()}
+        />
+      )}
+
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -224,6 +339,42 @@ export function MessageView({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+/** 분류 결과 적용: 라벨과 이름이 같은 폴더를 먼저 보여 주고, 고른 경우에만 옮긴다 */
+function ClassifyApply({
+  label,
+  folders,
+  onMove,
+}: {
+  label: string;
+  folders: Folder[];
+  onMove: (folderId: string) => void;
+}) {
+  const match = folders.find((f) => f.name.toLowerCase() === label.toLowerCase());
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="ai-classify-apply">
+      {match !== undefined && (
+        <Button size="sm" onClick={() => onMove(match.id)}>
+          <FolderInputIcon /> ‘{folderLabel(match)}’ 폴더로 이동
+        </Button>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="outline">
+            다른 폴더로 이동
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          {folders.map((f) => (
+            <DropdownMenuItem key={f.id} onSelect={() => onMove(f.id)}>
+              {folderLabel(f)}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

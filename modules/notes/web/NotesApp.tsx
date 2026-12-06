@@ -1,4 +1,17 @@
 import { createMarkdownEditor, type MarkdownEditorHandle } from "@desk/markdown/codemirror";
+import {
+  AiActionMenu,
+  useAiAllowed,
+  useAiRun,
+  type AiRunRequest,
+} from "@desk/module-ai-actions/web/AiActions";
+import {
+  AiBlockedIcon,
+  pathPolicy,
+  toggleAiPolicy,
+  useAiPolicies,
+} from "@desk/module-ai-actions/web/AiPolicies";
+import { CreateTaskDialog, LinkedTasks, useLinkedTasks } from "@desk/module-tasks/web/LinkedTasks";
 import { newNotePathFor, resolveWikilink, splitFrontmatter } from "@desk/markdown/parse";
 import { MarkdownView } from "@desk/markdown/render";
 import {
@@ -11,6 +24,7 @@ import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
@@ -33,7 +47,9 @@ import {
   FolderPlusIcon,
   HashIcon,
   LinkIcon,
+  ListPlusIcon,
   LoaderIcon,
+  MoreHorizontalIcon,
   NetworkIcon,
   PanelRightIcon,
   PencilIcon,
@@ -47,6 +63,7 @@ import type { NoteIndex } from "../shared/types.ts";
 import { notesApi, rawUrl, toAbs, toVaultRel } from "./api.ts";
 import { buildGraph, buildTree, stripRelative, tagCounts, type TreeFolder } from "./graph.ts";
 import { GraphView } from "./GraphView.tsx";
+import { NoteAiPanel } from "./NoteAi.tsx";
 import { useNote, type SaveStatus } from "./useNote.ts";
 
 // 메모 앱 (SPEC 7.2, T2.24~T2.33)
@@ -278,6 +295,21 @@ function Notes({ windowId, params }: AppProps) {
   const fm = useMemo(() => splitFrontmatter(note.content), [note.content]);
   const currentMeta = index.data?.notes.find((n) => n.path === current);
 
+  // T10.20: AI 액션 (실행 전에 저장해서 서버가 최신 내용을 읽게 한다), T10.5: 연결된 할 일
+  const currentAbs = current === null ? null : toAbs(vault, current);
+  const ai = useAiRun();
+  const aiAllowed = useAiAllowed(currentAbs === null ? null : { kind: "note", id: currentAbs });
+  const linked = useLinkedTasks("note", currentAbs);
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [aiFor, setAiFor] = useState<string | null>(null);
+  if (aiFor !== current) {
+    setAiFor(current);
+    ai.reset();
+  }
+  const runAi = (req: AiRunRequest) => {
+    void note.store.saveNow().then(() => ai.start(req));
+  };
+
   return (
     <div className="flex h-full min-h-0" data-testid="notes-app">
       <NoteSidebar
@@ -326,6 +358,27 @@ function Notes({ windowId, params }: AppProps) {
               </ToggleGroupItem>
             </ToggleGroup>
           )}
+          {!showGraph && current !== null && currentAbs !== null && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="할 일로 만들기"
+                title="할 일로 만들기"
+                onClick={() => setCreatingTask(true)}
+                data-testid="note-create-task"
+              >
+                <ListPlusIcon />
+              </Button>
+              <AiActionMenu
+                kind="note"
+                allowed={aiAllowed}
+                onRun={(actionId, options) =>
+                  runAi({ actionId, target: { kind: "note", id: currentAbs }, options })
+                }
+              />
+            </>
+          )}
           {!showGraph && current !== null && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -372,6 +425,29 @@ function Notes({ windowId, params }: AppProps) {
             <PanelRightIcon />
           </Button>
         </div>
+        {!showGraph && linked.items.length > 0 && (
+          <LinkedTasks items={linked.items} className="shrink-0 border-b px-3 py-1.5" />
+        )}
+        {!showGraph && current !== null && currentAbs !== null && (
+          <NoteAiPanel
+            ai={ai.state}
+            rel={current}
+            absPath={currentAbs}
+            content={note.content}
+            onApplied={() => void note.store.reloadFromDisk()}
+            onRun={runAi}
+            onClose={ai.reset}
+          />
+        )}
+        {creatingTask && current !== null && currentAbs !== null && (
+          <CreateTaskDialog
+            kind="note"
+            target={currentAbs}
+            defaultTitle={currentMeta?.title ?? current.replace(/\.(md|markdown)$/i, "")}
+            onClose={() => setCreatingTask(false)}
+            onCreated={() => linked.reload()}
+          />
+        )}
         {note.externalChange && !showGraph && (
           <div
             className="flex shrink-0 items-center gap-2 border-b bg-amber-500/10 px-3 py-2 text-sm"
@@ -671,7 +747,11 @@ function NoteSidebar(props: {
           <FolderPlusIcon />
         </Button>
       </div>
-      <NoteTree {...props} partial={props.index?.partial === true} />
+      <NoteTree
+        {...props}
+        partial={props.index?.partial === true}
+        vault={props.index?.vault ?? "/Notes"}
+      />
       <div className="border-t p-2">
         <Button
           variant={props.showGraph ? "secondary" : "ghost"}
@@ -749,7 +829,9 @@ function NoteTree({
   filterTag,
   setFilterTag,
   partial,
+  vault,
 }: {
+  vault: string;
   tree: TreeFolder | null;
   current: string | null;
   onOpen: (p: string) => void;
@@ -761,6 +843,10 @@ function NoteTree({
   partial: boolean;
 }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const host = useHost();
+  // T10.22: 폴더 메뉴의 AI 처리 금지
+  const policies = useAiPolicies();
+  const folderPolicy = (rel: string) => pathPolicy(policies.items, toAbs(vault, rel));
   const forceAll = query !== "" || filterTag !== null;
   const rows = useMemo(
     () => (tree === null ? [] : flattenTree(tree, collapsed, forceAll, current)),
@@ -834,6 +920,7 @@ function NoteTree({
                   />
                   <FolderIcon className="size-4 shrink-0 fill-primary/20 text-primary" />
                   <span className="truncate">{folder.name}</span>
+                  {folderPolicy(folder.path) !== undefined && <AiBlockedIcon />}
                 </button>
                 <Button
                   variant="ghost"
@@ -844,6 +931,33 @@ function NoteTree({
                 >
                   <FilePlusIcon />
                 </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
+                      aria-label={`${folder.name} 메뉴`}
+                    >
+                      <MoreHorizontalIcon />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuCheckboxItem
+                      checked={folderPolicy(folder.path) !== undefined}
+                      data-testid="note-folder-ai-toggle"
+                      onSelect={() =>
+                        void toggleAiPolicy(
+                          host,
+                          { kind: "path", target: toAbs(vault, folder.path) },
+                          folderPolicy(folder.path),
+                        )
+                      }
+                    >
+                      AI 처리 금지 (하위 폴더 포함)
+                    </DropdownMenuCheckboxItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             );
           }

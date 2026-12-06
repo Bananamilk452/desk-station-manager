@@ -46,8 +46,7 @@ export function aiActionRoutes(core: Core) {
           );
         } catch (err) {
           const code = err instanceof AppError ? err.code : ErrorCode.Internal;
-          const message =
-            err instanceof AppError ? err.message : "AI 액션을 실행하지 못했습니다";
+          const message = err instanceof AppError ? err.message : "AI 액션을 실행하지 못했습니다";
           if (!(err instanceof AppError)) core.logger.error({ err }, "ai action failed");
           await send("error", { code, message });
         }

@@ -56,7 +56,11 @@ export function createTasksApp(ctx: ModuleContext, svc: TaskService) {
       validate("query", z.object({ confirm: z.literal("1") })),
       async (c) => {
         const ids = await guard(() => svc.remove(c.req.valid("param").id));
-        await ctx.audit({ action: "task.delete", target: c.req.valid("param").id, meta: { count: ids.length } });
+        await ctx.audit({
+          action: "task.delete",
+          target: c.req.valid("param").id,
+          meta: { count: ids.length },
+        });
         return c.json({ deleted: ids.length });
       },
     )
@@ -66,11 +70,19 @@ export function createTasksApp(ctx: ModuleContext, svc: TaskService) {
     .post("/tasks/:id/reopen", validate("param", idParam), async (c) =>
       c.json(await guard(() => svc.reopen(c.req.valid("param").id))),
     )
-    .post("/tasks/:id/move", validate("param", idParam), validate("json", moveInputSchema), async (c) =>
-      c.json(await guard(() => svc.move(c.req.valid("param").id, c.req.valid("json")))),
+    .post(
+      "/tasks/:id/move",
+      validate("param", idParam),
+      validate("json", moveInputSchema),
+      async (c) =>
+        c.json(await guard(() => svc.move(c.req.valid("param").id, c.req.valid("json")))),
     )
-    .post("/tasks/:id/links", validate("param", idParam), validate("json", linkInputSchema), async (c) =>
-      c.json(await guard(() => svc.addLink(c.req.valid("param").id, c.req.valid("json")))),
+    .post(
+      "/tasks/:id/links",
+      validate("param", idParam),
+      validate("json", linkInputSchema),
+      async (c) =>
+        c.json(await guard(() => svc.addLink(c.req.valid("param").id, c.req.valid("json")))),
     )
     .delete(
       "/tasks/:id/links/:linkId",
@@ -84,7 +96,10 @@ export function createTasksApp(ctx: ModuleContext, svc: TaskService) {
     // 다른 앱 화면의 "연결된 할 일"
     .get(
       "/linked",
-      validate("query", z.object({ kind: z.enum(LINK_KINDS), target: z.string().min(1).max(4096) })),
+      validate(
+        "query",
+        z.object({ kind: z.enum(LINK_KINDS), target: z.string().min(1).max(4096) }),
+      ),
       async (c) => {
         const q = c.req.valid("query");
         return c.json({ items: await svc.linkedTo(q.kind, q.target) });
@@ -102,10 +117,7 @@ export function createTasksApp(ctx: ModuleContext, svc: TaskService) {
     .patch(
       "/projects/:id",
       validate("param", idParam),
-      validate(
-        "json",
-        projectInputSchema.partial().extend({ archived: z.boolean().optional() }),
-      ),
+      validate("json", projectInputSchema.partial().extend({ archived: z.boolean().optional() })),
       async (c) => {
         await guard(() => svc.updateProject(c.req.valid("param").id, c.req.valid("json")));
         return c.json({ ok: true });

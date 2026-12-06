@@ -15,7 +15,10 @@ export const manifest = defineModule({
       remindersEnabled: z
         .boolean()
         .default(true)
-        .meta({ title: "마감 알림", description: "마감이 되면 알림을 보낸다 (할 일마다 끌 수 있다)" }),
+        .meta({
+          title: "마감 알림",
+          description: "마감이 되면 알림을 보낸다 (할 일마다 끌 수 있다)",
+        }),
       defaultReminder: z
         .number()
         .int()
@@ -39,6 +42,12 @@ export const manifest = defineModule({
       title: "할 일 열기",
       keywords: ["tasks", "todo", "할 일", "할일", "투두"],
       run: { type: "open-app", appId: "tasks" },
+    },
+    {
+      id: "tasks.add",
+      title: "할 일 추가",
+      keywords: ["add task", "new task", "새 할 일", "할 일 추가", "할일 추가"],
+      run: { type: "open-app", appId: "tasks", params: { quick: "1" } },
     },
     {
       id: "tasks.today",

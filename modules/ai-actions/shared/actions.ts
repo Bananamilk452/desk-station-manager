@@ -35,14 +35,17 @@ export const LANGUAGES: Record<LanguageCode, string> = {
 };
 export const languageSchema = z.enum(LANGUAGE_CODES);
 
+export const TONES = ["formal", "friendly", "brief"] as const;
+export const LENGTHS = ["short", "medium", "long"] as const;
+
 const labelSchema = z.string().trim().min(1).max(40);
 
 export const optionSchemas = {
   summarize: z.object({ length: z.enum(["short", "medium", "long"]).default("short") }),
   translate: z.object({ target: languageSchema.default("en") }),
   reply_draft: z.object({
-    tone: z.enum(["formal", "friendly", "brief"]).default("formal"),
-    length: z.enum(["short", "medium", "long"]).default("short"),
+    tone: z.enum(TONES).default("formal"),
+    length: z.enum(LENGTHS).default("short"),
   }),
   classify: z.object({ labels: z.array(labelSchema).min(2).max(20).optional() }),
   extract: z.object({}),
@@ -141,8 +144,16 @@ export const AI_ACTIONS: Record<AiActionId, AiActionDef> = {
   },
 };
 
-export const TONE_LABELS = { formal: "격식", friendly: "친근", brief: "간결" } as const;
-export const LENGTH_LABELS = { short: "짧게", medium: "보통", long: "길게" } as const;
+export const TONE_LABELS: Record<(typeof TONES)[number], string> = {
+  formal: "격식",
+  friendly: "친근",
+  brief: "간결",
+};
+export const LENGTH_LABELS: Record<(typeof LENGTHS)[number], string> = {
+  short: "짧게",
+  medium: "보통",
+  long: "길게",
+};
 
 export const DEFAULT_CLASSIFY_LABELS = ["업무", "개인", "중요", "광고", "알림"];
 

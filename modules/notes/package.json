@@ -13,8 +13,10 @@
   },
   "dependencies": {
     "@desk/markdown": "workspace:*",
+    "@desk/module-ai-actions": "workspace:*",
     "@desk/module-files": "workspace:*",
     "@desk/module-sdk": "workspace:*",
+    "@desk/module-tasks": "workspace:*",
     "@desk/shared": "workspace:*",
     "@desk/ui": "workspace:*",
     "@tanstack/react-query": "5.108.4",
