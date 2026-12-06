@@ -28,7 +28,7 @@ import { parseAppLink } from "../links.ts";
 import { calculate, type CalcResult } from "./calc.ts";
 import { boostMap, loadUsage, recordUsage, type UsageEntry } from "./frecency.ts";
 import { buildInstantItems, matchInstant, type InstantItem } from "./instant.ts";
-import { parseNaturalEvent, type ParsedEvent } from "./nl-event.ts";
+import { parseNaturalEvent, type ParsedEvent } from "@desk/shared/nl-date";
 import { MODE_HINTS, parseInput } from "./prefix.ts";
 import { useSpotlightStore } from "./store.ts";
 import { useSearchStream, type SourceResult } from "./stream.ts";

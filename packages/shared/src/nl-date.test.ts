@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseKoreanEvent, parseNaturalEvent } from "./nl-event.ts";
+import { parseKoreanEvent, parseNaturalEvent } from "./nl-date.ts";
 
 // 자연어 일정 (T5.19, R11). 기준 시각: 2026-12-03(목) 10:00 로컬
 

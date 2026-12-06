@@ -1,6 +1,7 @@
 import { en as chronoEn } from "chrono-node";
 
 // 자연어 일정 (T5.19, R11, ADR 028). "내일 오후 3시 치과" → { title: "치과", start: 내일 15:00 }.
+// 스포트라이트와 할 일 빠른 추가(T10.8)가 같이 쓴다 (`@desk/shared/nl-date`, 10단계에서 apps/web에서 옮김).
 // chrono-node 2.10.3(npm 최신)에는 한국어 로캘이 없어서 한국어는 자체 파서로 처리하고,
 // 영어/숫자 표현("tomorrow 3pm", "Dec 25 18:00")은 chrono-node(en)로 처리한다.
 // 시각은 브라우저(소유자) 시간대의 벽시계 시각으로 돌려준다.
