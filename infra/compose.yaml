@@ -52,6 +52,11 @@ services:
       # 7단계: monitor (ADR 039). 읽기 전용 docker-socket-proxy
       DOCKER_PROXY_URL: http://docker-proxy:2375
       MONITOR_COMPOSE_PROJECT: desk-station
+      # 8단계: 폰 연결 (ADR 040). kdeconnect는 tailscale 컨테이너의 네트워크를 쓰므로 브리지 주소는 tailscale:7690이다.
+      # `COMPOSE_PROFILES=phone`일 때만 뜬다. 꺼져 있으면 폰 앱이 "서비스에 연결할 수 없음"으로 표시한다.
+      KDECONNECT_URL: http://tailscale:7690
+      KDECONNECT_TOKEN_FILE: /run/desk-kdeconnect/token
+      KDECONNECT_INBOX_DIR: /kdeconnect-inbox
     volumes:
       # config 볼륨에 마스터 키(master.key, 0600)가 생긴다. 반드시 백업한다 (SPEC 5.3).
       - config:/config
@@ -70,6 +75,9 @@ services:
       - docrunner-scratch:/scratch
       # 7단계: terminal 내부 토큰
       - terminal-token:/run/desk-terminal
+      # 8단계: kdeconnect 브리지 토큰, 폰에서 받은 파일 inbox (gateway가 파일 볼륨으로 옮긴다)
+      - kdeconnect-token:/run/desk-kdeconnect
+      - kdeconnect-inbox:/kdeconnect-inbox
       # gateway 자체 TLS를 쓸 때: 인증서 디렉터리를 마운트하고 TLS_CERT/TLS_KEY에 컨테이너 경로를 적는다.
       # - ./certs:/certs:ro
     networks:
@@ -81,6 +89,8 @@ services:
       # 7단계: terminal: gateway + terminal만, monitor: gateway + docker-proxy만
       - terminal
       - monitor
+      # 8단계: gateway + tailscale(kdeconnect)만
+      - phone
     # docrunner(uid 10001)와 scratch/토큰 볼륨을 그룹 권한으로 나눠 쓴다 (ADR 037)
     group_add:
       - "10001"
@@ -170,6 +180,65 @@ services:
       # gateway와만 닿는 내부 네트워크 + 패키지 설치용 외부 통신 (postgres 등 internal 서비스에는 닿지 않는다)
       - terminal
       - terminal-egress
+
+  # ── 폰 연결 (T8.2, T8.3, ADR 040). 프로필 phone ──
+  # Tailscale은 KDE Connect 전용이다 (웹 패널/SMB 노출에는 쓰지 않는다, SPEC 7.13). 커널 TUN 모드라 /dev/net/tun + NET_ADMIN이 필요하다.
+  # 처음 한 번 TS_AUTHKEY(재사용 불가, 태그 권장)로 로그인하면 ts-state 볼륨에 노드 키가 남는다. 포트는 공개하지 않는다.
+  # phone 네트워크(gateway + tailscale만)에서 gateway가 kdeconnect 브리지(:7690)에 닿는다. tailscale-egress는 제어 서버/DERP 접속용.
+  tailscale:
+    profiles: ["phone"]
+    image: tailscale/tailscale:v1.106.4@sha256:f35eb2bb8142b452a8f3bd04b163406200c3a28cb11437b539efdec9bad23a9c
+    hostname: ${TS_HOSTNAME:-desk-station}
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-desk-station}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+      TS_ACCEPT_DNS: "false"
+      TS_AUTH_ONCE: "true"
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add: [NET_ADMIN]
+    volumes:
+      - ts-state:/var/lib/tailscale
+    networks:
+      - phone
+      - tailscale-egress
+
+  # kdeconnectd(헤드리스, dbus-run-session) + D-Bus ↔ HTTP/WS 브리지 (T8.3~T8.5). tailscale과 네트워크를 공유한다.
+  # 페어링 정보/인증서와 연락처 캐시는 kdeconnect-state(홈) 볼륨에 남는다. 파일 볼륨은 보내기용으로 읽기 전용만 본다.
+  # 받은 파일은 kdeconnect-inbox에 쓰고 gateway가 검증 후 파일 볼륨으로 옮긴다 (원격 명령/입력 플러그인은 이미지에서 지웠다).
+  kdeconnect:
+    profiles: ["phone"]
+    image: ${KDECONNECT_IMAGE:-desk-station-kdeconnect:local}
+    build:
+      context: ..
+      dockerfile: services/kdeconnect/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    network_mode: service:tailscale
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 256
+    environment:
+      KDECONNECT_TOKEN_FILE: /run/desk-kdeconnect/token
+      FILES_ROOT: /data/files
+      INBOX_DIR: /data/inbox
+      DEVICE_NAME: ${KDECONNECT_NAME:-}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - kdeconnect-state:/home/desk
+      - kdeconnect-token:/run/desk-kdeconnect:ro
+      - kdeconnect-inbox:/data/inbox
+      - files-data:/data/files:ro
+    depends_on:
+      - tailscale
 
   # 읽기 전용 Docker API 프록시 (T7.8, ADR 039). GET만 허용(POST=0)하고 컨테이너/정보/시스템(df) 섹션만 연다.
   # gateway만 붙는 monitor 네트워크에 둔다. 포트 비공개.
@@ -419,6 +488,11 @@ networks:
   # 7단계: gateway + docker-proxy만
   monitor:
     internal: true
+  # 8단계: gateway + tailscale(kdeconnect가 네트워크를 공유)만. postgres 등 internal 서비스와 분리한다 (ADR 040)
+  phone:
+    internal: true
+  # 8단계: tailscale의 외부 통신 (제어 서버, DERP, 폰과의 WireGuard)
+  tailscale-egress: {}
 
 volumes:
   pg-data:
@@ -443,6 +517,11 @@ volumes:
   # 7단계: 터미널 홈 (사용자 작업 환경, 백업 대상), terminal 토큰 파일
   terminal-home:
   terminal-token:
+  # 8단계: Tailscale 노드 상태, kdeconnect 페어링 정보/인증서(백업 권장), 브리지 토큰, 받은 파일 임시 보관
+  ts-state:
+  kdeconnect-state:
+  kdeconnect-token:
+  kdeconnect-inbox:
   cache:
   caddy-data:
   caddy-config:
