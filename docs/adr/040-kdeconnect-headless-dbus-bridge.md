@@ -1,6 +1,6 @@
 # 040. kdeconnect: 헤드리스 kdeconnectd + D-Bus ↔ HTTP/WS 브리지, Tailscale 사이드카, 연락처는 kpeoplevcard 캐시
 
-- 상태: 채택
+- 상태: 채택 (플러그인 허용 목록에 문자 추가: ADR 041)
 - 날짜: 2026-12-06
 - 관련: SPEC 7.5, 7.11, 7.13, 8절, TASK T8.1~T8.11, R7, R15
 
