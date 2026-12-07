@@ -1,11 +1,13 @@
-# Desk Station: 운영용 compose 골격 (SPEC 8절)
-# 사용법: cp .env.example .env 후 값 수정 → docker compose up -d
+# Desk Station: 운영용 compose (SPEC 8절)
+# 사용법: cp .env.example .env 후 값 수정 → docker compose up -d (설치/업그레이드/백업: docs/install.md, docs/backup.md)
+# 이미지: DESK_IMAGE_PREFIX(예: ghcr.io/bananamilk452/desk-station) + DESK_VERSION(semver)으로 고정한다. latest는 쓰지 않는다.
+# 둘 다 비우면 desk-station-<서비스>:local을 이 레포에서 빌드한다 (개발/CI).
 # 공개 포트는 gateway, samba(SMB), 선택 caddy뿐이다. 나머지 서비스는 internal 네트워크에만 붙는다.
 name: desk-station
 
 services:
   gateway:
-    image: ${GATEWAY_IMAGE:-desk-station-gateway:local}
+    image: ${GATEWAY_IMAGE:-${DESK_IMAGE_PREFIX:-desk-station}-gateway:${DESK_VERSION:-local}}
     build:
       context: ..
       dockerfile: apps/gateway/Dockerfile
@@ -57,6 +59,17 @@ services:
       KDECONNECT_URL: http://tailscale:7690
       KDECONNECT_TOKEN_FILE: /run/desk-kdeconnect/token
       KDECONNECT_INBOX_DIR: /kdeconnect-inbox
+      # 14단계: 전체 백업 (ADR 054). 토큰은 gateway가 만들어 backup-token 볼륨에 쓴다 (같은 UID 1000, 0600)
+      BACKUP_URL: http://backup:8080
+      BACKUP_TOKEN_FILE: /run/desk-backup/token
+      BACKUP_STAGING_DIR: /backup-staging
+      BACKUP_UPLOAD_MAX_GB: ${BACKUP_UPLOAD_MAX_GB:-50}
+      # 전체 복원 때 gateway가 내용을 바꾸는 볼륨 (평소에는 쓰지 않는다)
+      DAV_DATA_DIR: /data/dav
+      TERMINAL_HOME_DIR: /data/terminal-home
+      # 14단계: 업그레이드 (ADR 055). 마이그레이션 전 덤프 위치 (롤백 스크립트가 `pnpm cli db-restore`로 되돌린다)
+      DB_DUMPS_DIR: /data/db-dumps
+      DESK_RELEASE_REPO: ${DESK_RELEASE_REPO:-}
     volumes:
       # config 볼륨에 마스터 키(master.key, 0600)가 생긴다. 반드시 백업한다 (SPEC 5.3).
       - config:/config
@@ -80,6 +93,12 @@ services:
       # 8단계: kdeconnect 브리지 토큰, 폰에서 받은 파일 inbox (gateway가 파일 볼륨으로 옮긴다)
       - kdeconnect-token:/run/desk-kdeconnect
       - kdeconnect-inbox:/kdeconnect-inbox
+      # 14단계: backup 토큰, 복원/내보내기 staging, 마이그레이션 전 덤프, 전체 복원 대상(dav, terminal-home)
+      - backup-token:/run/desk-backup
+      - backup-staging:/backup-staging
+      - db-dumps:/data/db-dumps
+      - dav-data:/data/dav
+      - terminal-home:/data/terminal-home
       # gateway 자체 TLS를 쓸 때: 인증서 디렉터리를 마운트하고 TLS_CERT/TLS_KEY에 컨테이너 경로를 적는다.
       # - ./certs:/certs:ro
     networks:
@@ -93,6 +112,8 @@ services:
       - monitor
       # 8단계: gateway + tailscale(kdeconnect)만
       - phone
+      # 14단계: gateway + backup만
+      - backup
     # docrunner(uid 10001)와 scratch/토큰 볼륨을 그룹 권한으로 나눠 쓴다 (ADR 037)
     group_add:
       - "10001"
@@ -108,7 +129,7 @@ services:
   # 문서 실행기 (T6.57~T6.59, ADR 033, 037): Hermes Office/PDF 스크립트 + LibreOffice.
   # 외부 통신 없는 docs 네트워크, 파일 볼륨 읽기 전용, 출력은 scratch에만. 결과를 파일 볼륨에 반영하는 것은 gateway다.
   docrunner:
-    image: ${DOCRUNNER_IMAGE:-desk-station-docrunner:local}
+    image: ${DOCRUNNER_IMAGE:-${DESK_IMAGE_PREFIX:-desk-station}-docrunner:${DESK_VERSION:-local}}
     build:
       context: ../services/docrunner
       target: runtime
@@ -147,12 +168,107 @@ services:
       # gateway가 토큰을 쓸 때까지 최대 120초 기다린다
       start_period: 150s
 
+  # 전체 백업 (T14.2, ADR 054): restic + Postgres 18 클라이언트. 대상 볼륨은 읽기 전용, 쓰기는 staging/캐시/로컬 저장소만.
+  # gateway가 내부 토큰으로 작업을 시킨다 (backup 네트워크, 포트 비공개). DB는 pg_dump로 네트워크에서 읽는다.
+  # 외부 저장소(S3/SFTP/REST)는 backup-egress로 나간다. 로컬 저장소는 BACKUP_LOCAL_DIR(호스트 경로, UID 1000 쓰기 가능)
+  backup:
+    image: ${BACKUP_IMAGE:-${DESK_IMAGE_PREFIX:-desk-station}-backup:${DESK_VERSION:-local}}
+    build:
+      context: ..
+      dockerfile: services/backup/Dockerfile
+      target: runtime
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${BACKUP_MEM_LIMIT:-2g}
+    pids_limit: 256
+    environment:
+      BACKUP_TOKEN_FILE: /run/desk-backup/token
+      DATABASE_URL: postgres://desk:${POSTGRES_PASSWORD:-desk}@postgres:5432/desk
+      HINDSIGHT_DATABASE_URL: postgresql://hindsight:${HINDSIGHT_DB_PASSWORD:-hindsight}@hindsight-postgres:5432/hindsight
+      TZ: ${TZ:-UTC}
+    volumes:
+      - config:/backup-src/config:ro
+      - files-data:/backup-src/files:ro
+      - mail-data:/backup-src/mail:ro
+      - dav-data:/backup-src/dav:ro
+      - versions-data:/backup-src/versions:ro
+      - terminal-home:/backup-src/terminal-home:ro
+      - kdeconnect-state:/backup-src/kdeconnect-state:ro
+      - backup-staging:/staging
+      - backup-cache:/cache
+      - backup-token:/run/desk-backup:ro
+      - ${BACKUP_LOCAL_DIR:-backup-local}:/backup-local
+    networks:
+      - backup
+      - internal
+      # hindsight-postgres(에이전트 메모리 DB)를 덤프한다 (memory 프로필일 때만 닿는다)
+      - memory
+      - backup-egress
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 150s
+
+  # 오프라인 전체 복원 (T14.8, ADR 054). 프로필 restore: 평소에는 뜨지 않는다. 서비스를 멈춘 뒤에만 쓴다:
+  #   docker compose stop && docker compose up -d postgres
+  #   docker compose --profile restore run --rm backup-restore restore --archive /restore-in/<파일>.tar --password-file /restore-in/password
+  #   docker compose up -d
+  # 대상 볼륨을 쓰기 가능으로 마운트하고, 설치별 토큰 파일(사이드카가 시작할 때 읽는다)은 지워 gateway가 다시 쓰게 한다.
+  backup-restore:
+    profiles: ["restore"]
+    image: ${BACKUP_IMAGE:-${DESK_IMAGE_PREFIX:-desk-station}-backup:${DESK_VERSION:-local}}
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=512m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["/usr/bin/tini", "--", "node", "/opt/desk-backup/services/backup/src/cli/index.ts"]
+    environment:
+      DATABASE_URL: postgres://desk:${POSTGRES_PASSWORD:-desk}@postgres:5432/desk
+      HINDSIGHT_DATABASE_URL: postgresql://hindsight:${HINDSIGHT_DB_PASSWORD:-hindsight}@hindsight-postgres:5432/hindsight
+    volumes:
+      - config:/backup-src/config
+      - files-data:/backup-src/files
+      - mail-data:/backup-src/mail
+      - dav-data:/backup-src/dav
+      - versions-data:/backup-src/versions
+      - terminal-home:/backup-src/terminal-home
+      - kdeconnect-state:/backup-src/kdeconnect-state
+      - backup-staging:/staging
+      - backup-cache:/cache
+      - search-key:/restore-tokens/search
+      - docrunner-token:/restore-tokens/docrunner
+      - terminal-token:/restore-tokens/terminal
+      - kdeconnect-token:/restore-tokens/kdeconnect
+      - memory-keys:/restore-tokens/memory
+      - backup-token:/restore-tokens/backup
+      - ${BACKUP_RESTORE_IN:-./restore-in}:/restore-in:ro
+    networks:
+      - internal
+      - memory
+      - backup-egress
+
   # 터미널 (T7.1~T7.6, T7.13, ADR 038): 사용자의 작업 환경 + node-pty WS 서버 + MCP stdio 브리지.
   # 포트를 공개하지 않는다 (gateway가 재인증 후 WS를 프록시). 호스트 셸에는 닿지 않는다: Docker 소켓/호스트 경로를
   # 마운트하지 않고, privileged/host 네트워크/pid를 쓰지 않으며, root 권한(sudo)도 없다 (T7.6, compose.test.ts가 확인).
   # 홈(/home/desk)은 terminal-home 볼륨에 영속화된다. 파일 볼륨은 선택: compose.terminal-files.yaml을 함께 쓴다.
   terminal:
-    image: ${TERMINAL_IMAGE:-desk-station-terminal:local}
+    image: ${TERMINAL_IMAGE:-${DESK_IMAGE_PREFIX:-desk-station}-terminal:${DESK_VERSION:-local}}
     build:
       context: ..
       dockerfile: services/terminal/Dockerfile
@@ -213,7 +329,7 @@ services:
   # 받은 파일은 kdeconnect-inbox에 쓰고 gateway가 검증 후 파일 볼륨으로 옮긴다 (원격 명령/입력 플러그인은 이미지에서 지웠다).
   kdeconnect:
     profiles: ["phone"]
-    image: ${KDECONNECT_IMAGE:-desk-station-kdeconnect:local}
+    image: ${KDECONNECT_IMAGE:-${DESK_IMAGE_PREFIX:-desk-station}-kdeconnect:${DESK_VERSION:-local}}
     build:
       context: ..
       dockerfile: services/kdeconnect/Dockerfile
@@ -274,7 +390,7 @@ services:
 
   # CalDAV/CardDAV (T3.10, ADR 020). 내부 전용: 포트를 공개하지 않고 gateway가 /dav로 프록시한다.
   radicale:
-    image: ${RADICALE_IMAGE:-desk-station-radicale:local}
+    image: ${RADICALE_IMAGE:-${DESK_IMAGE_PREFIX:-desk-station}-radicale:${DESK_VERSION:-local}}
     build:
       context: ../services/radicale
     restart: unless-stopped
@@ -428,7 +544,7 @@ services:
   # SMB 공유 (T2.34, ADR 016). gateway와 같은 파일 볼륨을 공유한다.
   # 445 포트를 인터넷에 포워딩하지 마세요. 윈도우 호스트처럼 445를 이미 쓰는 곳에서는 SMB_PORT를 바꾼다.
   samba:
-    image: ${SAMBA_IMAGE:-desk-station-samba:local}
+    image: ${SAMBA_IMAGE:-${DESK_IMAGE_PREFIX:-desk-station}-samba:${DESK_VERSION:-local}}
     build:
       context: ../services/samba
     restart: unless-stopped
@@ -495,6 +611,11 @@ networks:
     internal: true
   # 8단계: tailscale의 외부 통신 (제어 서버, DERP, 폰과의 WireGuard)
   tailscale-egress: {}
+  # 14단계: gateway + backup만 (내부 API)
+  backup:
+    internal: true
+  # 14단계: backup의 외부 저장소 통신 (S3/SFTP/REST)
+  backup-egress: {}
 
 volumes:
   pg-data:
@@ -526,6 +647,13 @@ volumes:
   kdeconnect-inbox:
   # 11단계: 파일/메모 버전 저장소 (원본 데이터, 백업 대상, ADR 046)
   versions-data:
+  # 14단계: backup 토큰, 복원/내보내기 작업 공간(gateway와 공유), restic 캐시(지워도 된다), 로컬 저장소 기본 위치,
+  # 마이그레이션 전 DB 덤프 (ADR 054, 055)
+  backup-token:
+  backup-staging:
+  backup-cache:
+  backup-local:
+  db-dumps:
   cache:
   caddy-data:
   caddy-config:

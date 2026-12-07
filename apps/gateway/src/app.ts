@@ -5,7 +5,13 @@ import { HTTPException } from "hono/http-exception";
 import type { AppEnv } from "./context.ts";
 import type { Core } from "./core/index.ts";
 import { scrubString } from "./core/redact.ts";
-import { ipAllowlist, originCheck, requestContext, setupAndAuth } from "./http/middleware.ts";
+import {
+  ipAllowlist,
+  maintenanceGate,
+  originCheck,
+  requestContext,
+  setupAndAuth,
+} from "./http/middleware.ts";
 import type { Logger } from "./logger.ts";
 import { davRoutes } from "./dav/proxy.ts";
 import { accountRoutes, davApiRoutes } from "./routes/accounts.ts";
@@ -28,6 +34,7 @@ import { automationRoutes } from "./routes/automation.ts";
 import { captureRoutes } from "./capture/route.ts";
 import { shareTargetRoutes } from "./routes/share-targets.ts";
 import { tokenRoutes } from "./routes/tokens.ts";
+import { backupRoutes } from "./routes/backup.ts";
 import { auditRoutes, moduleRoutes, systemRoutes } from "./routes/system.ts";
 
 export interface AppDeps {
@@ -86,7 +93,8 @@ function apiRoutes(deps: AppDeps, core: Core, upgradeWebSocket: NodeUpgradeWebSo
       .route("/shares", shareRoutes(core))
       .route("/automation", automationRoutes(core))
       .route("/share-targets", shareTargetRoutes(core))
-      .route("/tokens", tokenRoutes(core)),
+      .route("/tokens", tokenRoutes(core))
+      .route("/backup", backupRoutes(core)),
   );
 }
 
@@ -118,6 +126,8 @@ export function createAppWithWs(deps: AppDeps): {
     });
   } else {
     app.use("*", ipAllowlist(core));
+    // 유지보수 모드 (T14.8): 전체 복원 중에는 웹 화면(안내)과 상태 확인만 연다
+    app.use("*", maintenanceGate(core));
     // 폰 동기화용 DAV (T3.11). 웹 세션이 아니라 앱 비밀번호로 인증한다.
     app.route(
       "/",

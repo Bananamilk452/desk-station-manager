@@ -15,8 +15,12 @@ import { allowHost, createLlmProxy } from "./llm/proxy.ts";
 import { installedModules } from "./modules/installed.ts";
 import { tlsServerOptions } from "./server-options.ts";
 import { webStatic } from "./static.ts";
+import path from "node:path";
+import { readJournal } from "./backup/manifest.ts";
+import { preMigrateDump } from "./upgrade/pre-migrate.ts";
+import { APP_VERSION } from "./version.ts";
 
-const VERSION = process.env["npm_package_version"] ?? "0.0.0";
+const VERSION = APP_VERSION;
 
 async function main(): Promise<void> {
   const env = loadEnv();
@@ -38,6 +42,31 @@ async function main(): Promise<void> {
   }
 
   const dbHandle = createDb(env.DATABASE_URL);
+  // T14.12: 적용할 마이그레이션이 있으면 먼저 덤프한다. 실패하면 마이그레이션하지 않고 멈춘다 (ADR 055)
+  if (env.PRE_MIGRATE_DUMP) {
+    const r = await preMigrateDump({
+      pool: dbHandle.pool,
+      journal: readJournal(),
+      databaseUrl: env.DATABASE_URL,
+      dumpsDir: env.DB_DUMPS_DIR,
+      configDir: env.CONFIG_DIR,
+      nextVersion: VERSION,
+      keep: env.PRE_MIGRATE_KEEP,
+    }).catch((err: unknown) => {
+      logger.fatal(
+        { err: err instanceof Error ? err.message : String(err) },
+        "pre-migration dump failed; refusing to migrate",
+      );
+      throw new EnvError(
+        "마이그레이션 전 DB 덤프에 실패해 기동을 멈춥니다 (DB_DUMPS_DIR 권한과 pg_dump를 확인하세요)",
+      );
+    });
+    if (r.dumped !== null)
+      logger.warn(
+        { dump: r.dumped, pending: r.pending, removed: r.removed },
+        "pre-migration dump written",
+      );
+  }
   logger.info("running database migrations");
   await runMigrations(dbHandle.db);
 
@@ -78,12 +107,48 @@ async function main(): Promise<void> {
         tokenFile: env.KDECONNECT_TOKEN_FILE ?? null,
         inboxDir: env.KDECONNECT_INBOX_DIR ?? null,
       },
+      backup: {
+        url: env.BACKUP_URL ?? null,
+        tokenFile: env.BACKUP_TOKEN_FILE ?? null,
+        stagingDir: env.BACKUP_STAGING_DIR,
+        volumes: {
+          config: env.CONFIG_DIR,
+          files: path.join(env.DATA_DIR, "files"),
+          mail: path.join(env.DATA_DIR, "mail"),
+          versions: env.VERSIONS_DIR ?? path.join(env.DATA_DIR, "versions"),
+          ...(env.DAV_DATA_DIR === undefined ? {} : { dav: env.DAV_DATA_DIR }),
+          ...(env.TERMINAL_HOME_DIR === undefined
+            ? {}
+            : { "terminal-home": env.TERMINAL_HOME_DIR }),
+          ...(env.KDECONNECT_STATE_DIR === undefined
+            ? {}
+            : { "kdeconnect-state": env.KDECONNECT_STATE_DIR }),
+        },
+        hindsight: env.HINDSIGHT_URL !== undefined,
+        uploadMaxBytes: Math.round(env.BACKUP_UPLOAD_MAX_GB * 1024 ** 3),
+      },
+      ...(env.DESK_RELEASE_REPO === undefined ? {} : { releaseRepo: env.DESK_RELEASE_REPO }),
     },
     db: dbHandle.db,
     box: await createSecretBox(masterKey.key),
     logger,
     jobs: queue,
     modules: installedModules,
+    masterKeyBytes: masterKey.key,
+    lifecycle: {
+      pauseWorkers: () => queue.pause(),
+      resumeWorkers: () => queue.resume(),
+      // 전체 복원 뒤: compose(restart: unless-stopped)가 다시 띄운다. 새 기동이 복원한 config/DB로 시작한다
+      exit: () => {
+        logger.warn("restarting after full restore");
+        void queue
+          .stop()
+          .catch(() => undefined)
+          .finally(() => {
+            void dbHandle.close().finally(() => process.exit(0));
+          });
+      },
+    },
   });
 
   if (!(await core.owner.isInstalled())) {

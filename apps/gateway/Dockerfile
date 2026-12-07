@@ -13,6 +13,12 @@ ENV CI=true \
     PATH=/pnpm:$PATH \
     npm_config_nodedir=/usr/local
 RUN npm install -g pnpm@${PNPM_VERSION} && npm cache clean --force
+# 14단계: 마이그레이션 전 DB 덤프와 롤백(pg_dump/pg_restore/psql)에 Postgres 18 클라이언트(PGDG)가 필요하다 (ADR 055)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates postgresql-common \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-client-18 \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /repo
 
 # 네이티브 모듈(node-pty, argon2 등) 빌드 도구 + 의존성 미리 받기
@@ -56,11 +62,11 @@ ENV NODE_ENV=production \
 COPY --from=prod-deps --chown=node:node /repo /repo
 COPY --from=build --chown=node:node /repo/apps/web/dist /repo/apps/web/dist
 # node 사용자(UID 1000)가 파일 볼륨의 소유자다. samba도 같은 UID로 쓴다 (T2.36)
-RUN mkdir -p /config /data/files /data/samba /data/mail /data/versions /cache /run/desk-search /run/desk-memory /run/desk-docs /run/desk-terminal /run/desk-kdeconnect /kdeconnect-inbox /scratch \
-    && chown -R node:node /config /data /cache /run/desk-search /run/desk-memory /run/desk-docs /run/desk-terminal /run/desk-kdeconnect /kdeconnect-inbox /scratch
+RUN mkdir -p /config /data/files /data/samba /data/mail /data/versions /data/dav /data/terminal-home /data/db-dumps /cache /run/desk-search /run/desk-memory /run/desk-docs /run/desk-terminal /run/desk-kdeconnect /run/desk-backup /kdeconnect-inbox /scratch /backup-staging \
+    && chown -R node:node /config /data /cache /run/desk-search /run/desk-memory /run/desk-docs /run/desk-terminal /run/desk-kdeconnect /run/desk-backup /kdeconnect-inbox /scratch /backup-staging
 USER node
 EXPOSE 8080
-VOLUME ["/config", "/data/files", "/data/samba", "/data/mail", "/data/versions", "/cache", "/run/desk-search", "/run/desk-memory", "/run/desk-docs", "/run/desk-terminal", "/run/desk-kdeconnect", "/kdeconnect-inbox", "/scratch"]
+VOLUME ["/config", "/data/files", "/data/samba", "/data/mail", "/data/versions", "/data/dav", "/data/terminal-home", "/data/db-dumps", "/cache", "/run/desk-search", "/run/desk-memory", "/run/desk-docs", "/run/desk-terminal", "/run/desk-kdeconnect", "/run/desk-backup", "/kdeconnect-inbox", "/scratch", "/backup-staging"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "apps/gateway/src/main.ts"]

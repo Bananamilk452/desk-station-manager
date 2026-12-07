@@ -139,12 +139,63 @@ describe("compose: docker-proxy (T7.8) 🔒", () => {
   });
 });
 
+describe("compose: backup (T14.2) 🔒", () => {
+  const b = svc("backup");
+  const SOURCES = [
+    "config",
+    "files-data",
+    "mail-data",
+    "dav-data",
+    "versions-data",
+    "terminal-home",
+    "kdeconnect-state",
+  ];
+  it("대상 볼륨은 모두 읽기 전용, 쓰기는 staging/캐시/로컬 저장소만", () => {
+    for (const v of SOURCES)
+      expect(b.volumes?.some((x) => x.startsWith(`${v}:/backup-src/`) && x.endsWith(":ro"))).toBe(
+        true,
+      );
+    const writable = (b.volumes ?? [])
+      .filter((v) => !v.endsWith(":ro"))
+      .map((v) => v.split(":").at(-1));
+    expect(writable.map(String).toSorted((x, y) => x.localeCompare(y))).toEqual([
+      "/backup-local",
+      "/cache",
+      "/staging",
+    ]);
+  });
+  it("권한 없음, 루트 읽기 전용, 포트 비공개, Docker 소켓 없음", () => {
+    expect(b.cap_drop).toEqual(["ALL"]);
+    expect(b.cap_add).toBeUndefined();
+    expect(b.privileged).not.toBe(true);
+    expect(b.read_only).toBe(true);
+    expect(b.security_opt).toContain("no-new-privileges:true");
+    expect(b.ports).toBeUndefined();
+    expect((b.volumes ?? []).some((v) => v.includes("docker.sock"))).toBe(false);
+  });
+  it("내부 API는 gateway와 backup만 있는 backup 네트워크", () => {
+    expect(compose.networks["backup"]?.internal).toBe(true);
+    const on = Object.entries(compose.services)
+      .filter(([, s]) => (s.networks ?? []).includes("backup"))
+      .map(([n]) => n)
+      .toSorted();
+    expect(on).toEqual(["backup", "gateway"]);
+  });
+  it("쓰기 가능 마운트로 복원하는 backup-restore는 restore 프로필에서만 뜬다", () => {
+    const r = svc("backup-restore");
+    expect(r["profiles"]).toEqual(["restore"]);
+    expect(r.cap_drop).toEqual(["ALL"]);
+    expect(r.ports).toBeUndefined();
+  });
+});
+
 describe("compose: versions-data (T11.3) 🔒", () => {
-  it("버전 저장소 볼륨은 gateway만 마운트한다 (SMB/docrunner/terminal에 없다)", () => {
+  it("버전 저장소 볼륨은 gateway만 쓰고 backup은 읽기만 (SMB/docrunner/terminal에 없다)", () => {
     const users = Object.entries(compose.services)
       .filter(([, s]) => (s.volumes ?? []).some((v) => v.startsWith("versions-data:")))
       .map(([n]) => n);
-    expect(users).toEqual(["gateway"]);
+    expect(users.toSorted()).toEqual(["backup", "backup-restore", "gateway"]);
+    expect(svc("backup").volumes).toContain("versions-data:/backup-src/versions:ro");
     expect(svc("gateway").volumes).toContain("versions-data:/data/versions");
     // 파일 볼륨(/data/files) 밖이다
     expect(svc("gateway").volumes).toContain("files-data:/data/files");

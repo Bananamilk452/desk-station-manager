@@ -29,6 +29,9 @@ export interface JobQueue extends JobRunner {
   boss: PgBoss;
   isReady: () => boolean;
   stop: () => Promise<void>;
+  /** 워커를 잠시 멈춘다 (유지보수 모드). 큐에 넣기와 일정은 그대로 */
+  pause: () => Promise<void>;
+  resume: () => Promise<void>;
 }
 
 export const SYSTEM_PING_QUEUE = "system.ping";
@@ -51,15 +54,31 @@ export async function startJobQueue(connectionString: string, logger: Logger): P
     for (const job of jobs) logger.debug({ jobId: job.id }, "system.ping");
   });
   ready = true;
+  const handlers = new Map<string, (data: unknown) => Promise<void>>();
+  let paused = false;
+  const startWorker = async (name: string, handler: (data: unknown) => Promise<void>) => {
+    await boss.work(name, async (jobs) => {
+      for (const job of jobs) await handler(job.data);
+    });
+  };
 
   return {
     boss,
     isReady: () => ready,
     register: async (name, handler) => {
       await ensureQueue(name);
-      await boss.work(name, async (jobs) => {
-        for (const job of jobs) await handler(job.data);
-      });
+      handlers.set(name, handler);
+      if (!paused) await startWorker(name, handler);
+    },
+    pause: async () => {
+      if (paused) return;
+      paused = true;
+      for (const name of handlers.keys()) await boss.offWork(name).catch(() => undefined);
+    },
+    resume: async () => {
+      if (!paused) return;
+      paused = false;
+      for (const [name, h] of handlers) await startWorker(name, h);
     },
     enqueue: async (name, data, opts = {}) => {
       await ensureQueue(name);
