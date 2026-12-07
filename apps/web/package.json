@@ -15,6 +15,7 @@
     "@desk/module-agent": "workspace:*",
     "@desk/module-ai-actions": "workspace:*",
     "@desk/module-automation": "workspace:*",
+    "@desk/module-backup": "workspace:*",
     "@desk/module-calendar": "workspace:*",
     "@desk/module-contacts": "workspace:*",
     "@desk/module-demo-clock": "workspace:*",
