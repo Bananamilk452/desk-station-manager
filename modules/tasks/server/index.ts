@@ -4,6 +4,7 @@ import { manifest } from "../manifest.ts";
 import { tasksAgentTools } from "./agent-tools.ts";
 import { createTasksApp } from "./routes.ts";
 import { tasksConnector } from "./search.ts";
+import { tasksShareHandler } from "./share.ts";
 import { DUE_JOB, REMINDER_SWEEP_JOB, TaskError, TaskService } from "./service.ts";
 
 // tasks 서버 (SPEC 7.16, T10.1~T10.13, ADR 043)
@@ -92,6 +93,8 @@ export const serverModule = defineServerModule({
       { id: "tasks.complete", name: "할 일 완료", tool: "complete_task" },
     ],
   }),
+  // 모듈 SDK v10: 공유 타깃 "할 일" (ADR 052, 053)
+  shareHandlers: (ctx) => [tasksShareHandler(serviceOf(ctx))],
   resources: (ctx) => [
     {
       kind: "task",

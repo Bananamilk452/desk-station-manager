@@ -88,6 +88,13 @@ import { fromModuleTool, type AgentToolEntry } from "../agent/tools.ts";
 import { createDocRunnerClient } from "../docs/client.ts";
 import { createLlmService, type LlmService } from "../llm/service.ts";
 import { ensureInternalToken } from "./internal-token.ts";
+import {
+  CAPTURE_MODULE_ID,
+  createCaptureService,
+  type CaptureService,
+} from "../capture/service.ts";
+import { agentShareHandler } from "../share-target/agent.ts";
+import { createShareTargetService, type ShareTargetService } from "../share-target/service.ts";
 import type { HealthStatus } from "@desk/module-sdk";
 import { terminalTools } from "../agent/terminal-tools.ts";
 import { createDockerClient, type DockerClient } from "../monitor/docker.ts";
@@ -247,6 +254,10 @@ export interface Core {
   share: ShareService;
   /** 자동화 (12단계, ADR 050) */
   automation: AutomationService;
+  /** PWA 공유 타깃 저장 (13단계, ADR 053) */
+  shareTargets: ShareTargetService;
+  /** 빠른 메모 + API 토큰 (13단계, ADR 053) */
+  capture: CaptureService;
   /** 모듈 + 코어 서비스 상태 (`/api/modules/health`, monitor) */
   moduleHealth: () => Promise<Record<string, HealthStatus>>;
   /** 현재 적용 중인 IP allowlist */
@@ -721,6 +732,22 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   });
   await opts.jobs.schedule(AUTOMATION_EXPIRE_JOB, "*/10 * * * *");
 
+  // 13단계: 공유 타깃 (ADR 053). 에이전트 새 대화는 실행 루프가 코어에 있어 코어가 저장한다
+  if (modules.get(AGENT_MODULE_ID)?.manifest.shareTargets?.some((t) => t.id === "agent.chat"))
+    modules.addCoreShareHandler(agentShareHandler({ agent, llm, filesRoot }));
+  const shareTargets = createShareTargetService({
+    entries: () => modules.shareTargets(),
+    audit,
+    logger: logger.child({ svc: "share-target" }),
+  });
+  const capture = createCaptureService({
+    db,
+    audit,
+    getSettings: () => settings.getValues(CAPTURE_MODULE_ID),
+    subscribe: (fn) => settings.subscribe(CAPTURE_MODULE_ID, fn),
+    shareTargets: () => shareTargets,
+  });
+
   // IP allowlist: 환경변수 > 설정 값 > 기본(사설망)
   let allowlist = createAllowlist(config.ipAllowlistOverride ?? DEFAULT_ALLOWLIST);
   const applyAllowlist = (entries: unknown) => {
@@ -853,6 +880,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     versions,
     share,
     automation,
+    shareTargets,
+    capture,
     moduleHealth,
     allowlist: () => allowlist,
     publicOrigin,

@@ -249,7 +249,11 @@ function errorText(err: unknown): string {
 }
 
 export interface AgentService {
-  start: (text: string) => Promise<{ runId: string }>;
+  /**
+   * 새 대화. `tainted`면 외부 콘텐츠(공유 받은 내용 등, T13.11)로 시작한 run이라 external 도구가 항상 승인 + 재인증이다.
+   * `title`이 없으면 첫 메시지 앞부분을 쓴다.
+   */
+  start: (text: string, opts?: { tainted?: boolean; title?: string }) => Promise<{ runId: string }>;
   /** 자동화 단계의 에이전트 실행 (도구 범위, 허용 목록, 오염 표시) */
   startAutomation: (opts: AutomationRunOptions) => Promise<{ runId: string }>;
   /** run이 끝날 때 부를 함수 (자동화가 다음 단계로 넘어간다) */
@@ -1047,13 +1051,13 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await enqueue(row.id);
       return { runId: row.id };
     },
-    start: async (text) => {
+    start: async (text, opts = {}) => {
       const s = await settings();
       const skills = await deps.skills(s);
-      const title = text.replace(/\s+/g, " ").trim().slice(0, 80) || "새 대화";
+      const title = (opts.title ?? text).replace(/\s+/g, " ").trim().slice(0, 80) || "새 대화";
       const [row] = await db
         .insert(schema.agentRuns)
-        .values({ title, status: "queued", skills })
+        .values({ title, status: "queued", skills, tainted: opts.tainted === true })
         .returning();
       if (row === undefined) throw new Error("run insert failed");
       await addUserMessage(row, text);

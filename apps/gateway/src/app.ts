@@ -25,6 +25,9 @@ import { versionRoutes } from "./routes/versions.ts";
 import { sharePublicRoutes } from "./share/public.ts";
 import { hookRoutes } from "./automation/hooks.ts";
 import { automationRoutes } from "./routes/automation.ts";
+import { captureRoutes } from "./capture/route.ts";
+import { shareTargetRoutes } from "./routes/share-targets.ts";
+import { tokenRoutes } from "./routes/tokens.ts";
 import { auditRoutes, moduleRoutes, systemRoutes } from "./routes/system.ts";
 
 export interface AppDeps {
@@ -81,7 +84,9 @@ function apiRoutes(deps: AppDeps, core: Core, upgradeWebSocket: NodeUpgradeWebSo
       .route("/ai-policies", aiPolicyRoutes(core))
       .route("/versions", versionRoutes(core))
       .route("/shares", shareRoutes(core))
-      .route("/automation", automationRoutes(core)),
+      .route("/automation", automationRoutes(core))
+      .route("/share-targets", shareTargetRoutes(core))
+      .route("/tokens", tokenRoutes(core)),
   );
 }
 
@@ -144,6 +149,10 @@ export function createAppWithWs(deps: AppDeps): {
     app.route("/s", sharePublicRoutes(core));
     // 자동화 웹훅 (T12.5): 규칙별 시크릿으로만 인증한다. 아래 세션/Origin 미들웨어보다 먼저 등록해 그 밖에 둔다
     app.route("/api/hooks", hookRoutes(core));
+    // 빠른 메모 (T13.13): 범위가 capture인 API 토큰으로만 인증한다. 웹훅과 같은 이유로 세션/Origin 미들웨어 앞
+    app.route("/api/capture", captureRoutes(core));
+    // PWA 공유 타깃 (T13.9): Service Worker가 없을 때(설치 직후 등) 공유 POST가 서버에 오면 저장하지 않고 안내로 보낸다
+    app.post("/share-target", (c) => c.redirect("/share?status=no-sw", 303));
     app.use("/api/*", originCheck(core));
     app.use("/api/*", setupAndAuth(core));
     app.route("/", apiRoutes(deps, core, nodeWs.upgradeWebSocket));

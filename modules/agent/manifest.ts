@@ -9,7 +9,25 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "🤖",
   description: "메일·메모·일정·문서를 다루는 AI 에이전트. 쓰기/발송은 승인 후 실행",
-  app: { defaultSize: { w: 1100, h: 760 }, minSize: { w: 640, h: 480 }, singleton: true },
+  app: {
+    defaultSize: { w: 1100, h: 760 },
+    minSize: { w: 640, h: 480 },
+    singleton: true,
+    mobile: "full",
+  },
+  // 모듈 SDK v10: PWA 공유 타깃 (ADR 052). 저장(새 대화 시작)은 실행 루프가 있는 gateway 코어가 한다
+  shareTargets: [
+    {
+      id: "agent.chat",
+      name: "에이전트",
+      description: "새 대화의 첫 메시지로 보낸다. 공유 내용은 외부 콘텐츠로 다룬다",
+      accepts: {
+        text: true,
+        url: true,
+        files: { accept: ["*/*"], maxBytes: 20 * 1024 * 1024, maxCount: 5 },
+      },
+    },
+  ],
   widgets: [
     {
       id: "agent.status",

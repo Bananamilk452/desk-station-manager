@@ -14,6 +14,7 @@ import { filesAgentTools } from "./agent-tools.ts";
 import { docsAgentTools } from "./docs-tools.ts";
 import { createFilesApp, type FilesServices, type FilesSettings } from "./routes.ts";
 import { resolveSafePath, toVirtualPath } from "./safe-path.ts";
+import { filesShareHandler } from "./share.ts";
 import { filesConnector, searchChangesOf } from "./search.ts";
 import { SmbCredentials } from "./smb.ts";
 import { TaskManager } from "./tasks.ts";
@@ -186,6 +187,8 @@ export const serverModule = defineServerModule({
   resources: (ctx) => [{ kind: "file", describe: (id) => describeFile(ctx, id) }],
   // 모듈 SDK v9: 자동화 트리거 (ADR 049)
   automation: (ctx) => filesAutomation(() => servicesOf(ctx).recent),
+  // 모듈 SDK v10: 공유 타깃 "파일" (ADR 052, 053)
+  shareHandlers: (ctx) => [filesShareHandler(ctx, filesRoot(ctx))],
   stop: async (ctx) => {
     const s = servicesOf(ctx);
     if (s.timer !== null) clearInterval(s.timer);
