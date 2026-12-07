@@ -1,5 +1,5 @@
 import type { AppProps } from "@desk/module-sdk/web";
-import { useHost } from "@desk/module-sdk/web";
+import { useBackStep, useHost, useNarrow, useRefreshHandler } from "@desk/module-sdk/web";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -57,6 +57,7 @@ import {
 import {
   CircleAlertIcon,
   ListTodoIcon,
+  ListIcon,
   LockIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -119,10 +120,12 @@ interface PendingMove {
   revert: () => void;
 }
 
-function Calendar({ params }: AppProps) {
+function Calendar({ params, windowId }: AppProps) {
   const host = useHost();
   const qc = useQueryClient();
   const ref = useRef<CalendarRef>(null);
+  const [rootRef, narrow] = useNarrow();
+  const [showSide, setShowSide] = useState(false);
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pending, setPending] = useState<PendingMove | null>(null);
@@ -343,34 +346,54 @@ function Calendar({ params }: AppProps) {
     } else move.mutate({ m, scope: "series" });
   };
 
+  // 좁은 화면 (T13.6): 기본 보기는 목록(주간), 캘린더 목록은 따로 한 화면, 일정 창은 시트
+  useEffect(() => {
+    const api = ref.current?.getApi();
+    if (api === undefined) return;
+    if (narrow && (api.view.type === "dayGridMonth" || api.view.type === "timeGridWeek"))
+      api.changeView("listWeek");
+  }, [narrow]);
+  useBackStep(narrow && showSide, () => setShowSide(false));
+  useBackStep(narrow && shownDraft !== null, closeDraft);
+  useRefreshHandler(windowId, () => calendarApi.sync().then(refresh));
+
   const groups = useMemo(() => {
     const map = new Map<string, CalendarInfo[]>();
     for (const c of calendars) map.set(c.sourceName, [...(map.get(c.sourceName) ?? []), c]);
     return [...map.entries()];
   }, [calendars]);
 
+  const newEvent = () => {
+    const now = new Date();
+    now.setMinutes(0, 0, 0);
+    now.setHours(now.getHours() + 1);
+    const end = new Date(now.getTime() + 3_600_000);
+    setDraft({
+      occ: null,
+      calendarId: defaultCal?.id ?? "",
+      allDay: false,
+      start: wallIn(now, browserTz()),
+      end: wallIn(end, browserTz()),
+    });
+  };
+
   return (
-    <div className="flex h-full min-h-0">
+    <div
+      ref={rootRef}
+      className="flex h-full min-h-0"
+      data-testid="calendar-app"
+      data-narrow={narrow}
+      data-pane={narrow ? (showSide ? "calendars" : "view") : "all"}
+    >
       <aside
-        className="flex w-60 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-sidebar p-3"
+        className={cn(
+          "flex w-60 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-sidebar p-3",
+          narrow && "w-full border-r-0",
+          narrow && !showSide && "hidden",
+        )}
         aria-label="캘린더 목록"
       >
-        <Button
-          onClick={() => {
-            const now = new Date();
-            now.setMinutes(0, 0, 0);
-            now.setHours(now.getHours() + 1);
-            const end = new Date(now.getTime() + 3_600_000);
-            setDraft({
-              occ: null,
-              calendarId: defaultCal?.id ?? "",
-              allDay: false,
-              start: wallIn(now, browserTz()),
-              end: wallIn(end, browserTz()),
-            });
-          }}
-          disabled={defaultCal === undefined}
-        >
+        <Button onClick={newEvent} disabled={defaultCal === undefined}>
           <PlusIcon />새 일정
         </Button>
         {groups.map(([source, cals]) => (
@@ -523,92 +546,123 @@ function Calendar({ params }: AppProps) {
           </p>
         </div>
       </aside>
-      <div className="desk-calendar min-w-0 flex-1 p-3" data-testid="calendar-view">
-        <FullCalendar
-          ref={ref}
-          plugins={[pulseTheme, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
-          locale={koLocale}
-          colorScheme={dark ? "dark" : "light"}
-          initialView="dayGridMonth"
-          {...(params["date"] !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(params["date"])
-            ? { initialDate: params["date"] }
-            : {})}
-          headerToolbar={{
-            start: "prev,next today",
-            center: "title",
-            end: "dayGridMonth,timeGridWeek,timeGridDay,listWeek",
-          }}
-          height="100%"
-          timeZone="local"
-          nowIndicator
-          navLinks
-          selectable
-          selectMirror
-          editable
-          dayMaxEvents
-          events={[...fcEvents, ...taskEvents]}
-          datesSet={(info: DatesSetInfo) => {
-            const from = info.start.toISOString();
-            const to = info.end.toISOString();
-            setRange((r) => (r?.from === from && r.to === to ? r : { from, to }));
-          }}
-          select={(info: DateSelectInfo) => {
-            if (defaultCal === undefined) return;
-            setDraft({
-              occ: null,
-              calendarId: defaultCal.id,
-              allDay: info.allDay,
-              start: info.allDay ? info.startStr.slice(0, 10) : wallIn(info.start, browserTz()),
-              end: info.allDay ? info.endStr.slice(0, 10) : wallIn(info.end, browserTz()),
-            });
-            ref.current?.getApi().unselect();
-          }}
-          eventClick={(info: EventClickInfo) => {
-            if (info.event.id.startsWith(TASK_EVENT_PREFIX)) {
-              host.openApp("tasks", { task: info.event.id.slice(TASK_EVENT_PREFIX.length) });
-              return;
+      <div
+        className={cn(
+          "desk-calendar flex min-w-0 flex-1 flex-col p-3",
+          narrow && "p-1.5",
+          narrow && showSide && "hidden",
+        )}
+        data-testid="calendar-view"
+      >
+        {narrow && (
+          <div className="flex shrink-0 items-center gap-2 pb-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowSide(true)}
+              data-testid="calendar-list-button"
+            >
+              <ListIcon /> 캘린더
+            </Button>
+            <span className="flex-1" />
+            <Button size="sm" onClick={newEvent} disabled={defaultCal === undefined}>
+              <PlusIcon />새 일정
+            </Button>
+          </div>
+        )}
+        <div className="min-h-0 flex-1">
+          <FullCalendar
+            ref={ref}
+            plugins={[pulseTheme, dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
+            locale={koLocale}
+            colorScheme={dark ? "dark" : "light"}
+            initialView={narrow ? "listWeek" : "dayGridMonth"}
+            {...(params["date"] !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(params["date"])
+              ? { initialDate: params["date"] }
+              : {})}
+            headerToolbar={
+              narrow
+                ? { start: "prev,next", center: "title", end: "today" }
+                : {
+                    start: "prev,next today",
+                    center: "title",
+                    end: "dayGridMonth,timeGridWeek,timeGridDay,listWeek",
+                  }
             }
-            const occ = byId.get(info.event.id);
-            if (occ !== undefined)
+            footerToolbar={narrow ? { center: "listWeek,timeGridDay,dayGridMonth" } : false}
+            longPressDelay={narrow ? 400 : 1000}
+            height="100%"
+            timeZone="local"
+            nowIndicator
+            navLinks
+            selectable
+            selectMirror
+            editable
+            dayMaxEvents
+            events={[...fcEvents, ...taskEvents]}
+            datesSet={(info: DatesSetInfo) => {
+              const from = info.start.toISOString();
+              const to = info.end.toISOString();
+              setRange((r) => (r?.from === from && r.to === to ? r : { from, to }));
+            }}
+            select={(info: DateSelectInfo) => {
+              if (defaultCal === undefined) return;
               setDraft({
-                occ,
-                calendarId: occ.calendarId,
-                allDay: occ.allDay,
-                start: occ.wallStart,
-                end: occ.wallEnd,
+                occ: null,
+                calendarId: defaultCal.id,
+                allDay: info.allDay,
+                start: info.allDay ? info.startStr.slice(0, 10) : wallIn(info.start, browserTz()),
+                end: info.allDay ? info.endStr.slice(0, 10) : wallIn(info.end, browserTz()),
               });
-          }}
-          eventDrop={(info: EventDropInfo) =>
-            info.event.id.startsWith(TASK_EVENT_PREFIX)
-              ? info.event.start === null
-                ? info.revert()
-                : moveTask.mutate({
-                    id: info.event.id.slice(TASK_EVENT_PREFIX.length),
-                    dueDate: localDate(info.event.start),
-                    dueTime: info.event.allDay ? null : localTime(info.event.start),
-                  })
-              : onMoved(
-                  byId.get(info.event.id),
-                  info.event.allDay,
-                  info.event.start,
-                  info.event.end,
-                  info.event.startStr,
-                  info.event.endStr,
-                  info.revert,
-                )
-          }
-          eventResize={(info: EventResizeDoneInfo) =>
-            onMoved(
-              byId.get(info.event.id),
-              info.event.allDay,
-              info.event.start,
-              info.event.end,
-              info.event.startStr,
-              info.event.endStr,
-              info.revert,
-            )
-          }
-        />
+              ref.current?.getApi().unselect();
+            }}
+            eventClick={(info: EventClickInfo) => {
+              if (info.event.id.startsWith(TASK_EVENT_PREFIX)) {
+                host.openApp("tasks", { task: info.event.id.slice(TASK_EVENT_PREFIX.length) });
+                return;
+              }
+              const occ = byId.get(info.event.id);
+              if (occ !== undefined)
+                setDraft({
+                  occ,
+                  calendarId: occ.calendarId,
+                  allDay: occ.allDay,
+                  start: occ.wallStart,
+                  end: occ.wallEnd,
+                });
+            }}
+            eventDrop={(info: EventDropInfo) =>
+              info.event.id.startsWith(TASK_EVENT_PREFIX)
+                ? info.event.start === null
+                  ? info.revert()
+                  : moveTask.mutate({
+                      id: info.event.id.slice(TASK_EVENT_PREFIX.length),
+                      dueDate: localDate(info.event.start),
+                      dueTime: info.event.allDay ? null : localTime(info.event.start),
+                    })
+                : onMoved(
+                    byId.get(info.event.id),
+                    info.event.allDay,
+                    info.event.start,
+                    info.event.end,
+                    info.event.startStr,
+                    info.event.endStr,
+                    info.revert,
+                  )
+            }
+            eventResize={(info: EventResizeDoneInfo) =>
+              onMoved(
+                byId.get(info.event.id),
+                info.event.allDay,
+                info.event.start,
+                info.event.end,
+                info.event.startStr,
+                info.event.endStr,
+                info.revert,
+              )
+            }
+          />
+        </div>
       </div>
 
       {shownDraft !== null && (

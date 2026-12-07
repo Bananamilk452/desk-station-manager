@@ -1,5 +1,5 @@
 import type { AppProps } from "@desk/module-sdk/web";
-import { useHost } from "@desk/module-sdk/web";
+import { useBackStep, useHost, useNarrow, useRefreshHandler } from "@desk/module-sdk/web";
 import { Alert, AlertDescription, AlertTitle } from "@desk/ui/components/alert";
 import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
@@ -163,6 +163,8 @@ function ToolsPanel() {
 function AgentInner({ params, windowId }: AppProps) {
   const host = useHost();
   const qc = useQueryClient();
+  const [rootRef, narrow] = useNarrow();
+  const [composing, setComposing] = useState(false);
   // 질문(q)이나 대화(run) 딥링크가 있으면 대화 탭부터 (복원된 창의 tab 파라미터보다 우선)
   const [tab, setTab] = useState(
     params["q"] !== undefined || params["run"] !== undefined ? "chat" : (params["tab"] ?? "chat"),
@@ -243,9 +245,25 @@ function AgentInner({ params, windowId }: AppProps) {
     },
   });
 
+  // 좁은 화면 (T13.6): 대화 목록 → 대화 한 화면씩
+  const pane = !narrow ? "all" : selected !== null || composing ? "chat" : "list";
+  useBackStep(narrow && tab === "chat" && selected !== null, () => setSelected(null));
+  useBackStep(narrow && tab === "chat" && composing && selected === null, () =>
+    setComposing(false),
+  );
+  useRefreshHandler(windowId, () => qc.invalidateQueries({ queryKey: ["agent"] }));
+
   return (
-    <Tabs value={tab} onValueChange={setTab} className="flex h-full min-h-0 flex-col gap-0">
-      <div className="flex items-center gap-2 border-b px-3 py-1.5">
+    <Tabs
+      ref={rootRef}
+      value={tab}
+      onValueChange={setTab}
+      className="flex h-full min-h-0 flex-col gap-0"
+      data-testid="agent-app"
+      data-narrow={narrow}
+      data-pane={pane}
+    >
+      <div className="flex items-center gap-2 overflow-x-auto border-b px-3 py-1.5">
         <TabsList>
           <TabsTrigger value="chat">대화</TabsTrigger>
           <TabsTrigger value="skills">스킬</TabsTrigger>
@@ -255,7 +273,13 @@ function AgentInner({ params, windowId }: AppProps) {
         </TabsList>
       </div>
       <TabsContent value="chat" className="flex min-h-0 flex-1">
-        <aside className="flex w-60 shrink-0 flex-col border-r">
+        <aside
+          className={cn(
+            "flex w-60 shrink-0 flex-col border-r",
+            narrow && "w-full border-r-0 [&_[data-testid=run-item]]:min-h-11",
+            narrow && pane !== "list" && "hidden",
+          )}
+        >
           <div className="p-2">
             <Button
               variant="outline"
@@ -263,6 +287,7 @@ function AgentInner({ params, windowId }: AppProps) {
               onClick={() => {
                 setSelected(null);
                 setInitial("");
+                setComposing(true);
               }}
             >
               <PlusIcon />새 대화
@@ -290,7 +315,12 @@ function AgentInner({ params, windowId }: AppProps) {
                 <button
                   type="button"
                   aria-label="대화 삭제"
-                  className="hidden text-muted-foreground group-hover:block"
+                  className={cn(
+                    "text-muted-foreground",
+                    narrow
+                      ? "touch-target flex items-center justify-center"
+                      : "hidden group-hover:block",
+                  )}
                   onClick={(e) => {
                     e.stopPropagation();
                     remove.mutate(r.id);
@@ -302,12 +332,13 @@ function AgentInner({ params, windowId }: AppProps) {
             ))}
           </div>
         </aside>
-        <main className="min-w-0 flex-1">
+        <main className={cn("min-w-0 flex-1", narrow && pane !== "chat" && "hidden")}>
           {selected === null ? (
             <NewRun
               key={initial}
               initial={initial}
               onStarted={(id) => {
+                setComposing(false);
                 setSelected(id);
               }}
             />

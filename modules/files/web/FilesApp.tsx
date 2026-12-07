@@ -13,8 +13,11 @@ import {
   ApiRequestError,
   deskDragEnd,
   deskDragMove,
+  useBackStep,
   useDeskDropTarget,
   useHost,
+  useNarrow,
+  useRefreshHandler,
   type AppProps,
   type DeskDragPayload,
 } from "@desk/module-sdk/web";
@@ -114,6 +117,12 @@ function loadPrefs(): Prefs {
 
 const ROOT_LOCATION: Location = { kind: "dir", path: "/" };
 
+/** 폴더 한 단계 = 뒤로 가기 한 단계 (좁은 화면) */
+function BackLevel({ onBack }: { onBack: () => void }) {
+  useBackStep(true, onBack);
+  return null;
+}
+
 function initialLocation(params: Record<string, string>): Location {
   return locationFromPath(params["path"]);
 }
@@ -143,6 +152,16 @@ function FilesWindow({ windowId, params }: AppProps) {
   const [dragging, setDragging] = useState<DeskDragPayload | null>(null);
   const [osDragOver, setOsDragOver] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  // 좁은 화면 (T13.6): 사이드바는 따로 한 화면, 컬럼 보기 대신 목록, 폴더 이동은 뒤로 가기와 맞춘다
+  const [measureRef, narrow] = useNarrow();
+  const [showSidebar, setShowSidebar] = useState(false);
+  const setRootRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      rootRef.current = el;
+      measureRef(el);
+    },
+    [measureRef],
+  );
   const mainRef = useRef<HTMLDivElement>(null);
   const uploadInput = useRef<HTMLInputElement>(null);
   const modifiers = useRef({ copy: false });
@@ -549,7 +568,11 @@ function FilesWindow({ windowId, params }: AppProps) {
     dropTarget,
     actions,
     askConflict: dialogs.askConflict,
+    touch: narrow,
   };
+  const view: ViewMode = narrow && prefs.view === "columns" ? "list" : prefs.view;
+  useBackStep(narrow && showSidebar, () => setShowSidebar(false));
+  useRefreshHandler(windowId, () => qc.invalidateQueries({ queryKey: ["files"] }));
 
   // 단축키 (T2.17): 이 창 안에 포커스가 있을 때만
   useHotkeys(
@@ -624,7 +647,9 @@ function FilesWindow({ windowId, params }: AppProps) {
   );
 
   // 드래그앤드롭 (T2.18, T2.19)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  // 좁은 화면(터치)에서는 끌기가 스크롤과 겹치므로 끈다
+  const pointer = useSensor(PointerSensor, { activationConstraint: { distance: 6 } });
+  const sensors = useSensors(narrow ? null : pointer);
   const payloadFor = (paths: string[]): DeskDragPayload => ({
     source: "files",
     items: paths.map((p) => {
@@ -721,7 +746,7 @@ function FilesWindow({ windowId, params }: AppProps) {
         }}
       >
         <div
-          ref={rootRef}
+          ref={setRootRef}
           tabIndex={-1}
           className="flex h-full min-h-0 outline-none"
           onPointerDown={(e) => {
@@ -729,10 +754,37 @@ function FilesWindow({ windowId, params }: AppProps) {
               rootRef.current?.focus({ preventScroll: true });
           }}
           data-testid="files-app"
+          data-narrow={narrow}
+          data-pane={narrow ? (showSidebar ? "sidebar" : "list") : "all"}
         >
-          <Sidebar />
-          <div className="relative flex min-w-0 flex-1 flex-col">
-            <Toolbar onUpload={() => uploadInput.current?.click()} right={<TaskPanel />} />
+          {/* 좁은 화면에서 폴더를 한 단계씩 들어갈 때마다 뒤로 가기 단계를 하나씩 쌓는다 */}
+          {narrow &&
+            history.stack
+              .slice(1, history.index + 1)
+              .map((_, i) => <BackLevel key={i} onBack={controller.back} />)}
+          {(!narrow || showSidebar) && (
+            <div
+              className={cn("contents", narrow && "flex w-full [&>*]:w-full [&>*]:border-r-0")}
+              onClickCapture={(e) => {
+                // 좁은 화면: 위치를 고르면 목록으로 돌아간다
+                if (narrow && e.target instanceof Element && e.target.closest("button") !== null)
+                  setTimeout(() => setShowSidebar(false), 0);
+              }}
+            >
+              <Sidebar />
+            </div>
+          )}
+          <div
+            className={cn(
+              "relative flex min-w-0 flex-1 flex-col",
+              narrow && showSidebar && "hidden",
+            )}
+          >
+            <Toolbar
+              onUpload={() => uploadInput.current?.click()}
+              right={<TaskPanel />}
+              {...(narrow ? { onMenu: () => setShowSidebar(true) } : {})}
+            />
             <div
               ref={mainRef}
               className={cn(
@@ -771,12 +823,12 @@ function FilesWindow({ windowId, params }: AppProps) {
               ) : (
                 <FileContextMenu dir={cwd} onUploadClick={() => uploadInput.current?.click()}>
                   <div className="h-full min-h-0">
-                    {prefs.view === "columns" && location.kind === "dir" ? (
+                    {view === "columns" && location.kind === "dir" ? (
                       <ColumnView />
-                    ) : prefs.view === "icons" ? (
+                    ) : view === "icons" ? (
                       <IconView />
                     ) : (
-                      <ListView />
+                      <ListView key={narrow ? "touch" : "desk"} />
                     )}
                   </div>
                 </FileContextMenu>

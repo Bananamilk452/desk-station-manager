@@ -8,7 +8,12 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "✉️",
   description: "Gmail/Outlook/IMAP 계정의 메일을 통합 받은편지함으로 읽고 보낸다",
-  app: { defaultSize: { w: 1180, h: 740 }, minSize: { w: 720, h: 460 }, singleton: true },
+  app: {
+    defaultSize: { w: 1180, h: 740 },
+    minSize: { w: 720, h: 460 },
+    singleton: true,
+    mobile: "full",
+  },
   widgets: [
     {
       id: "mail.unread",

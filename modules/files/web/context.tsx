@@ -97,6 +97,8 @@ export interface FilesController {
   actions: FilesActions;
   /** 충돌 확인 다이얼로그 (취소하면 null) */
   askConflict: (names: string[]) => Promise<ConflictPolicy | null>;
+  /** 좁은 화면/터치 (T13.6): 한 번 누르면 열고, 끌어서 옮기기를 끈다 */
+  touch: boolean;
 }
 
 export const FilesContext = createContext<FilesController | null>(null);
