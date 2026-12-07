@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { meQuery, statusQuery } from "./api/queries.ts";
+import { shareSearchSchema } from "./share/search.ts";
 import { RouteError } from "./shell/RouteError.tsx";
 
 // 라우팅 (T1.14): 설치 전에는 마법사만, 로그인 전에는 로그인 화면만 열린다.
@@ -51,6 +52,26 @@ const oauthCallbackRoute = createRoute({
   component: lazyRouteComponent(() => import("./auth/OAuthCallback.tsx"), "OAuthCallback"),
 });
 
+/**
+ * PWA 공유 타깃 (T13.9, T13.10): Service Worker가 보관한 공유 내용의 저장 위치를 고른다. 셸 밖 화면이다.
+ * 로그인이 안 되어 있으면 로그인한 뒤 같은 주소로 돌아온다(보관 내용은 IndexedDB에 그대로 있다).
+ */
+const shareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/share",
+  validateSearch: (s: Record<string, unknown>) => {
+    const r = shareSearchSchema.safeParse(s);
+    return r.success ? r.data : {};
+  },
+  beforeLoad: async ({ context, location }) => {
+    const status = await context.queryClient.fetchQuery(statusQuery);
+    if (!status.installed) throw redirect({ to: "/setup" });
+    const me = await context.queryClient.fetchQuery(meQuery);
+    if (me === null) throw redirect({ to: "/login", search: { redirect: location.href } });
+  },
+  component: lazyRouteComponent(() => import("./share/route.tsx"), "ShareScreen"),
+});
+
 /** 바탕화면 레이아웃: 하위 경로(/, /app/$appId)가 바뀌어도 셸은 다시 마운트되지 않는다 */
 const shellRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -85,6 +106,7 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   loginRoute,
   oauthCallbackRoute,
+  shareRoute,
   shellRoute.addChildren([desktopRoute, appRoute]),
 ]);
 
