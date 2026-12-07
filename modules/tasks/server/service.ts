@@ -865,6 +865,22 @@ export class TaskService {
         : r.dueTime === null
           ? `${r.dueDate} 마감`
           : `${r.dueDate} ${r.dueTime} 마감`;
+    // 자동화 트리거 (SDK v9): 할 일 마감
+    this.ctx.automation.emit("tasks.due", {
+      data: {
+        task: {
+          id: r.id,
+          title: r.title,
+          due: r.dueDate,
+          dueTime: r.dueTime,
+          priority: r.priority,
+          tags: r.tags,
+          link: `/app/tasks?task=${r.id}`,
+        },
+      },
+      resource: { kind: "task", id: r.id },
+      summary: `할 일 마감: ${r.title}`.slice(0, 200),
+    });
     await this.ctx.notify({
       category: "tasks.due",
       title: `할 일: ${r.title}`.slice(0, 200),

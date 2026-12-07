@@ -18,14 +18,34 @@ export interface AppProps {
   params: Record<string, string>;
 }
 
+/** 대시보드 위젯 컴포넌트가 받는 값 (API v9, ADR 049) */
+export interface WidgetProps {
+  widgetId: string;
+  /** "내용 가리기": 제목/본문 같은 내용 대신 개수만 보여 준다 */
+  hidden: boolean;
+  /** 화면에 보이는 동안만 true. false면 새로고침(폴링)을 멈춘다 */
+  visible: boolean;
+  /** 매니페스트 refreshSec (ms) */
+  refreshMs: number;
+  /** 딥링크 열기 (`/app/<appId>?...`) */
+  openLink: (link: string) => void;
+}
+
 export interface WebModule<M extends ModuleManifest = ModuleManifest> {
   manifest: M;
   /** 창을 열 때 처음 로드한다 (React.lazy) */
   entry?: () => Promise<{ default: ComponentType<AppProps> }>;
+  /** 매니페스트 `widgets`의 id → lazy 컴포넌트 (API v9) */
+  widgets?: Record<string, () => Promise<{ default: ComponentType<WidgetProps> }>>;
 }
 
 export function defineWebModule<const M extends ModuleManifest>(mod: WebModule<M>): WebModule<M> {
   validateManifest(mod.manifest);
+  const declared = new Set((mod.manifest.widgets ?? []).map((w) => w.id));
+  for (const id of Object.keys(mod.widgets ?? {})) {
+    if (!declared.has(id))
+      throw new Error(`모듈 '${mod.manifest.id}': 위젯 '${id}'가 매니페스트에 없습니다`);
+  }
   return mod;
 }
 

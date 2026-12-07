@@ -22,7 +22,11 @@ import {
   type ModuleVersions,
   type SearchSourceDef,
   type ServerModule,
+  type AutomationTriggerDef,
+  type AutomationActionDef,
+  type ModuleAutomation,
 } from "@desk/module-sdk/server";
+import { QUALIFIED_ID_PATTERN } from "@desk/module-sdk";
 import { and, eq, moduleDb, schema, sql, type Database } from "@desk/db";
 import type { AuditService } from "../core/audit.ts";
 import type { SettingsService } from "../core/settings.ts";
@@ -53,6 +57,11 @@ export interface ModuleRegistry {
   skillDirs: () => Array<{ moduleId: string; dir: string }>;
   /** 항목 종류별 제공자 (SDK v7) */
   resourceProviders: () => ReadonlyMap<ResourceKind, ResourceProviderDef>;
+  /** 자동화 트리거/동작 (SDK v9) */
+  automationDefs: () => {
+    triggers: Array<AutomationTriggerDef & { moduleId: string }>;
+    actions: Array<AutomationActionDef & { moduleId: string }>;
+  };
   init: () => Promise<void>;
   stop: () => Promise<void>;
 }
@@ -78,6 +87,7 @@ export interface LoadModulesDeps {
   resources: ModuleResources;
   aiPolicy: ModuleAiPolicy;
   versions: ModuleVersions;
+  automation: ModuleAutomation;
 }
 
 const KV_KEY_PATTERN = /^[A-Za-z0-9_.:/-]{1,200}$/;
@@ -121,6 +131,8 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
   const sources: Array<SearchSourceDef & { moduleId: string }> = [];
   const tools: Array<AgentToolDef & { moduleId: string }> = [];
   const providers = new Map<ResourceKind, ResourceProviderDef>();
+  const autoTriggers: Array<AutomationTriggerDef & { moduleId: string }> = [];
+  const autoActions: Array<AutomationActionDef & { moduleId: string }> = [];
   // 모듈 SDK v4 (ADR 023): 같은 풀을 쓰는 스키마 없는 핸들. 모듈은 자기 테이블만 쓴다.
   const modDb = moduleDb(deps.db);
 
@@ -149,6 +161,13 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       resources: deps.resources,
       aiPolicy: deps.aiPolicy,
       versions: deps.versions,
+      automation: {
+        emit: (triggerId, event) => {
+          if (!triggerId.startsWith(`${manifest.id}.`))
+            throw new Error(`자동화 트리거는 자기 것만 알립니다: ${triggerId}`);
+          deps.automation.emit(triggerId, event);
+        },
+      },
       onNotificationAction: (category, handler) => {
         if (!category.startsWith(`${manifest.id}.`))
           throw new Error(`알림 액션은 자기 카테고리만 처리합니다: ${category}`);
@@ -229,6 +248,23 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       if (providers.has(r.kind)) throw new Error(`항목 종류 제공자 중복: ${r.kind}`);
       providers.set(r.kind, r);
     }
+    // SDK v9: 자동화 트리거/동작. ID는 `<moduleId>.` 접두사, 동작은 같은 모듈의 에이전트 도구만 가리킨다
+    const auto = server?.automation?.(ctx);
+    const ownTools = new Set(tools.filter((t) => t.moduleId === manifest.id).map((t) => t.name));
+    for (const t of auto?.triggers ?? []) {
+      if (!QUALIFIED_ID_PATTERN.test(t.id) || !t.id.startsWith(`${manifest.id}.`))
+        throw new Error(`자동화 트리거 '${t.id}'는 '${manifest.id}.'으로 시작해야 합니다`);
+      if (autoTriggers.some((x) => x.id === t.id)) throw new Error(`자동화 트리거 중복: ${t.id}`);
+      autoTriggers.push({ ...t, moduleId: manifest.id });
+    }
+    for (const a of auto?.actions ?? []) {
+      if (!QUALIFIED_ID_PATTERN.test(a.id) || !a.id.startsWith(`${manifest.id}.`))
+        throw new Error(`자동화 동작 '${a.id}'는 '${manifest.id}.'으로 시작해야 합니다`);
+      if (!ownTools.has(a.tool))
+        throw new Error(`자동화 동작 '${a.id}'의 도구 '${a.tool}'가 이 모듈에 없습니다`);
+      if (autoActions.some((x) => x.id === a.id)) throw new Error(`자동화 동작 중복: ${a.id}`);
+      autoActions.push({ ...a, moduleId: manifest.id });
+    }
     loaded.set(manifest.id, { manifest, server, ctx, fetch, builtin });
   };
 
@@ -260,6 +296,7 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
     searchSources: () => sources,
     agentTools: () => tools,
     resourceProviders: () => providers,
+    automationDefs: () => ({ triggers: autoTriggers, actions: autoActions }),
     skillDirs: () =>
       [...loaded.values()].flatMap((m) =>
         m.server?.agentSkills === undefined

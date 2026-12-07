@@ -1,5 +1,6 @@
 import { webModule as accounts } from "@desk/module-accounts/web";
 import { webModule as agent } from "@desk/module-agent/web";
+import { webModule as automation } from "@desk/module-automation/web";
 import { webModule as calendar } from "@desk/module-calendar/web";
 import { webModule as contacts } from "@desk/module-contacts/web";
 import type { WebModule } from "@desk/module-sdk/web";
@@ -25,6 +26,7 @@ export const webModules: WebModule[] = [
   calendar,
   contacts,
   agent,
+  automation,
   terminal,
   monitor,
   kdeconnect,

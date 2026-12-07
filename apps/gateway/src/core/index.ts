@@ -67,7 +67,16 @@ import {
   createAgentService,
   type AgentService,
   type AgentSettings,
+  type RunContext,
 } from "../agent/service.ts";
+import {
+  AUTOMATION_EXPIRE_JOB,
+  AUTOMATION_MODULE_ID,
+  AUTOMATION_RUN_JOB,
+  AUTOMATION_TICK_JOB,
+  createAutomationService,
+  type AutomationService,
+} from "../automation/service.ts";
 import {
   extractSkillDirectives,
   loadSkillCatalog,
@@ -236,6 +245,8 @@ export interface Core {
   versions: VersionService;
   /** 공유 링크 (11단계, ADR 048) */
   share: ShareService;
+  /** 자동화 (12단계, ADR 050) */
+  automation: AutomationService;
   /** 모듈 + 코어 서비스 상태 (`/api/modules/health`, monitor) */
   moduleHealth: () => Promise<Record<string, HealthStatus>>;
   /** 현재 적용 중인 IP allowlist */
@@ -278,6 +289,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   const owner = createOwnerService(db);
   const settings = createSettingsService(db, secrets);
   const bus = new NotificationBus();
+  // 12단계: 자동화 (ADR 050). 모듈과 kdeconnect가 먼저 만들어지므로 늦게 연결한다
+  let automationRef: AutomationService | null = null;
 
   const publicOrigin = async () => (await owner.get())?.publicOrigin ?? config.envPublicOrigin;
 
@@ -422,6 +435,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     logger: logger.child({ svc: "kdeconnect" }),
     filesRoot: path.join(config.dataDir, "files"),
     inboxDir: kc?.inboxDir ?? null,
+    emit: (id, e) => automationRef?.emit(id, e),
   });
 
   // 장기 메모리 토큰 (ADR 036): LLM 프록시 토큰과 Hindsight API 키
@@ -490,8 +504,17 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     subscribe: (fn) => settings.subscribe(SHARE_MODULE_ID, fn),
   });
 
+  const versionApi = versions.moduleApi();
   const modules = loadModules({
-    versions: versions.moduleApi(),
+    versions: {
+      ...versionApi,
+      capture: async (p, o) => {
+        // 자동화가 쓴 경로를 기억해 감시자 이벤트가 같은 규칙을 다시 일으키지 않게 한다 (T12.10)
+        if (o.source === "automation") automationRef?.noteWrite(p);
+        return versionApi.capture(p, o);
+      },
+    },
+    automation: { emit: (id, e) => automationRef?.emit(id, e) },
     llm: moduleLlm,
     docs,
     resources,
@@ -608,6 +631,26 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   };
   const agentSettings = () =>
     settings.getValues(AGENT_MODULE_ID).then((v) => agentSettingsSchema.parse(v));
+  const toolProvider = async (ctx: RunContext): Promise<AgentToolEntry[]> => {
+    const entries: AgentToolEntry[] = modules.agentTools().map(fromModuleTool);
+    entries.push(searchTool(search, aiPolicy));
+    entries.push(...skillTools(skills, ctx));
+    entries.push(...memory.tools(ctx.runId, ctx.settings));
+    if (terminalClient !== null) {
+      const ts = await terminal.settings().catch(() => null);
+      if (ts !== null)
+        entries.push(
+          ...terminalTools({ client: terminalClient, settings: ts, catalog: skills, ctx }),
+        );
+    }
+    if (kdeconnect.configured) {
+      const ks = await kdeconnect.settings().catch(() => null);
+      if (ks !== null) entries.push(...kdeconnectTools({ service: kdeconnect, settings: ks }));
+    }
+    const remote = await mcp.tools().catch(() => ({ entries: [], errors: [] }));
+    for (const e of remote.entries) if (!entries.some((x) => x.name === e.name)) entries.push(e);
+    return entries;
+  };
   const agent = createAgentService({
     db,
     llm,
@@ -632,31 +675,51 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
       });
       return { rest: rest === "" ? text : rest, loaded };
     },
-    tools: async (ctx) => {
-      const entries: AgentToolEntry[] = modules.agentTools().map(fromModuleTool);
-      entries.push(searchTool(search, aiPolicy));
-      entries.push(...skillTools(skills, ctx));
-      entries.push(...memory.tools(ctx.runId, ctx.settings));
-      if (terminalClient !== null) {
-        const ts = await terminal.settings().catch(() => null);
-        if (ts !== null)
-          entries.push(
-            ...terminalTools({ client: terminalClient, settings: ts, catalog: skills, ctx }),
-          );
-      }
-      if (kdeconnect.configured) {
-        const ks = await kdeconnect.settings().catch(() => null);
-        if (ks !== null) entries.push(...kdeconnectTools({ service: kdeconnect, settings: ks }));
-      }
-      const remote = await mcp.tools().catch(() => ({ entries: [], errors: [] }));
-      for (const e of remote.entries) if (!entries.some((x) => x.name === e.name)) entries.push(e);
-      return entries;
-    },
+    tools: toolProvider,
   });
   await opts.jobs.register(AGENT_RUN_JOB, async (data) => {
     const { runId } = z.object({ runId: z.uuid() }).parse(data);
     await agent.execute(runId);
   });
+
+  const automation = createAutomationService({
+    db,
+    logger: logger.child({ svc: "automation" }),
+    audit,
+    notifications,
+    bus,
+    jobs: opts.jobs,
+    secrets,
+    llm,
+    agent,
+    resources,
+    aiPolicy,
+    settings: () => settings.getValues(AUTOMATION_MODULE_ID),
+    timezone: async () => (await owner.get())?.timezone ?? "UTC",
+    publicOrigin,
+    moduleDefs: () => modules.automationDefs(),
+    tools: async () =>
+      toolProvider({
+        runId: "00000000-0000-0000-0000-000000000000",
+        settings: await agentSettings(),
+        skills: [],
+        isTainted: () => false,
+        markTainted: () => undefined,
+      }),
+  });
+  automationRef = automation;
+  await opts.jobs.register(AUTOMATION_RUN_JOB, async (data) => {
+    const { runId } = z.object({ runId: z.uuid() }).parse(data);
+    await automation.execute(runId);
+  });
+  await opts.jobs.register(AUTOMATION_TICK_JOB, async (data) => {
+    const { ruleId } = z.object({ ruleId: z.uuid() }).parse(data);
+    await automation.tick(ruleId);
+  });
+  await opts.jobs.register(AUTOMATION_EXPIRE_JOB, async () => {
+    await automation.expire();
+  });
+  await opts.jobs.schedule(AUTOMATION_EXPIRE_JOB, "*/10 * * * *");
 
   // IP allowlist: 환경변수 > 설정 값 > 기본(사설망)
   let allowlist = createAllowlist(config.ipAllowlistOverride ?? DEFAULT_ALLOWLIST);
@@ -789,11 +852,15 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     aiActions,
     versions,
     share,
+    automation,
     moduleHealth,
     allowlist: () => allowlist,
     publicOrigin,
   };
   await modules.init();
+  await automation
+    .syncSchedules()
+    .catch((err: unknown) => logger.warn({ err }, "automation schedule sync failed"));
   enqueueBaseline();
   await search.start();
   kdeconnect.start();

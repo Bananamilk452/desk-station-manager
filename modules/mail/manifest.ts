@@ -9,6 +9,15 @@ export const manifest = defineModule({
   icon: "✉️",
   description: "Gmail/Outlook/IMAP 계정의 메일을 통합 받은편지함으로 읽고 보낸다",
   app: { defaultSize: { w: 1180, h: 740 }, minSize: { w: 720, h: 460 }, singleton: true },
+  widgets: [
+    {
+      id: "mail.unread",
+      name: "안 읽은 메일",
+      size: { w: 4, h: 3, minW: 3, minH: 2 },
+      refreshSec: 60,
+      link: "/app/mail",
+    },
+  ],
   settings: {
     scope: "system",
     schema: z.object({

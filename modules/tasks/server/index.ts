@@ -1,4 +1,4 @@
-import { defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
+import { defineServerModule, defineTrigger, type ModuleContext } from "@desk/module-sdk/server";
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
 import { tasksAgentTools } from "./agent-tools.ts";
@@ -54,6 +54,44 @@ export const serverModule = defineServerModule({
     { id: "tasks", name: "할 일", connector: tasksConnector(serviceOf(ctx)) },
   ],
   agentTools: (ctx) => tasksAgentTools(ctx, serviceOf(ctx)),
+  // 모듈 SDK v9: 자동화 트리거/동작 (ADR 049)
+  automation: () => ({
+    triggers: [
+      defineTrigger({
+        id: "tasks.due",
+        name: "할 일 마감",
+        description: "할 일의 마감(미리 알림) 시각이 되었을 때. 마감 알림을 켠 할 일만",
+        config: z.object({
+          tag: z.string().max(50).default("").meta({ title: "태그 (비우면 모두)" }),
+          minPriority: z.number().int().min(0).max(4).default(0).meta({
+            title: "최소 우선순위 (0 없음 ~ 4 긴급)",
+          }),
+        }),
+        variables: [
+          { path: "task.id", label: "할 일 ID" },
+          { path: "task.title", label: "제목" },
+          { path: "task.due", label: "마감 날짜" },
+          { path: "task.dueTime", label: "마감 시각" },
+          { path: "task.priority", label: "우선순위" },
+          { path: "task.link", label: "링크" },
+        ],
+        untrusted: false,
+        matches: (config, event) => {
+          const t = z
+            .object({ priority: z.number().default(0), tags: z.array(z.string()).default([]) })
+            .safeParse(event.data["task"]);
+          if (!t.success) return false;
+          if (t.data.priority < config.minPriority) return false;
+          return config.tag === "" || t.data.tags.includes(config.tag.replace(/^#/, ""));
+        },
+      }),
+    ],
+    actions: [
+      { id: "tasks.list", name: "할 일 목록", tool: "list_tasks" },
+      { id: "tasks.create", name: "할 일 만들기", tool: "create_task" },
+      { id: "tasks.complete", name: "할 일 완료", tool: "complete_task" },
+    ],
+  }),
   resources: (ctx) => [
     {
       kind: "task",

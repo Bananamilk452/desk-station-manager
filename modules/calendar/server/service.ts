@@ -47,6 +47,8 @@ export class CalendarError extends Error {
 export const LOCAL_SOURCE_ID = "local";
 const LOCAL_DEFAULT_PATH = "calendar/";
 const REMINDER_LAST_KEY = "reminders.last";
+/** 자동화 "일정 시작 N분 전" 트리거가 보는 범위 (N 최대 1440분) */
+export const UPCOMING_MS = 1440 * 60_000;
 /** 서버가 오래 꺼져 있었으면 이 시간까지만 밀린 리마인더를 보낸다 */
 const REMINDER_CATCHUP_MS = 15 * 60_000;
 
@@ -719,6 +721,31 @@ export class CalendarService {
     for (const cal of await this.calendars()) {
       if (!cal.visible) continue;
       for (const e of await this.events(cal.id)) {
+        // 자동화 트리거 "일정 시작 N분 전" (SDK v9): 하루 안에 시작하는 회차를 알리고, 규칙마다 N으로 거른다
+        for (const occ of this.toOccurrences(cal, e, from, now + UPCOMING_MS + 1, displayTz)) {
+          const startMs = e.allDay
+            ? Date.parse(`${occ.start}T00:00:00Z`) - offsetOf(occ.start, displayTz)
+            : Date.parse(occ.start);
+          if (startMs <= from || startMs > now + UPCOMING_MS) continue;
+          this.#ctx.automation.emit("calendar.before_start", {
+            data: {
+              event: {
+                id: occ.id,
+                title: occ.title,
+                start: occ.allDay ? occ.start : occ.wallStart,
+                end: occ.allDay ? occ.end : occ.wallEnd,
+                allDay: occ.allDay,
+                location: occ.location,
+                calendarId: cal.id,
+                calendar: cal.name,
+                startMs,
+                link: `/app/calendar?date=${occ.wallStart.slice(0, 10)}&event=${encodeURIComponent(occ.id)}`,
+              },
+              window: { from, to: now },
+            },
+            summary: `일정: ${occ.title}`.slice(0, 200),
+          });
+        }
         if (e.reminders.length === 0) continue;
         const maxMs = Math.max(...e.reminders) * 60_000;
         for (const occ of this.toOccurrences(cal, e, from, now + maxMs + 1, displayTz)) {

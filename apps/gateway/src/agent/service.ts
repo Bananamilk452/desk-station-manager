@@ -28,6 +28,7 @@ import type { LlmService } from "../llm/service.ts";
 import type { Logger } from "../logger.ts";
 import type { NotificationBus } from "../notifications/bus.ts";
 import type { NotificationService } from "../notifications/service.ts";
+import { automationContext, type AutomationOrigin } from "../automation/context.ts";
 import { gateFor, maxRisk, previewHash, type ApprovalGate } from "./policy.ts";
 import { buildInstructions, buildTurnContext, TURN_CONTEXT_TAG } from "./prompt.ts";
 import type { AgentToolEntry } from "./tools.ts";
@@ -118,6 +119,34 @@ export interface AgentServiceDeps {
   ) => Promise<{ rest: string; loaded: Array<{ name: string; body: string }> }>;
   memory: MemoryHooks | null;
   timezone: () => Promise<string>;
+}
+
+/** 자동화가 시작하는 run (ADR 050) */
+export interface AutomationRunOptions {
+  text: string;
+  title: string;
+  origin: { kind: "automation"; ruleId: string | null; runId: string; depth: number };
+  /** 쓸 수 있는 도구 이름. 빈 배열이면 read 도구만 */
+  toolScope: string[];
+  /** 승인 없이 실행할 write 도구 (규칙 허용 목록) */
+  autoAllow: string[];
+  /** 외부 콘텐츠로 시작했는가 */
+  tainted: boolean;
+}
+
+export interface AgentRunOutcome {
+  status: "completed" | "failed" | "stopped";
+  /** 마지막 답변 */
+  text: string;
+  error: string | null;
+}
+
+/** 도구 범위 적용 (자동화 run). 범위가 없으면 그대로, 빈 배열이면 read 도구만 */
+export function scopeTools(entries: AgentToolEntry[], scope: string[] | null): AgentToolEntry[] {
+  if (scope === null) return entries;
+  if (scope.length === 0) return entries.filter((e) => e.risk === "read" && e.baseRisk === "read");
+  const allow = new Set(scope);
+  return entries.filter((e) => allow.has(e.name));
 }
 
 type RunRow = typeof schema.agentRuns.$inferSelect;
@@ -221,6 +250,10 @@ function errorText(err: unknown): string {
 
 export interface AgentService {
   start: (text: string) => Promise<{ runId: string }>;
+  /** 자동화 단계의 에이전트 실행 (도구 범위, 허용 목록, 오염 표시) */
+  startAutomation: (opts: AutomationRunOptions) => Promise<{ runId: string }>;
+  /** run이 끝날 때 부를 함수 (자동화가 다음 단계로 넘어간다) */
+  onFinished: (fn: (runId: string, outcome: AgentRunOutcome) => Promise<void>) => void;
   send: (runId: string, text: string) => Promise<void>;
   stop: (runId: string) => Promise<void>;
   resume: (runId: string) => Promise<void>;
@@ -282,9 +315,22 @@ function summary(r: RunRow, pending: number): AgentRunSummary {
   };
 }
 
+function automationOriginOf(run: RunRow): AutomationOrigin | null {
+  const p = z
+    .object({ ruleId: z.string().nullable(), runId: z.string(), depth: z.number().default(0) })
+    .safeParse(run.origin);
+  return p.success ? p.data : null;
+}
+
+/** 자동화 run의 허용 목록 (write 도구만 승인 없이, ADR 050) */
+function autoAllowOf(run: RunRow): Set<string> {
+  return new Set(run.origin === null ? [] : run.autoAllow);
+}
+
 export function createAgentService(deps: AgentServiceDeps): AgentService {
   const { db, logger } = deps;
   const controllers = new Map<string, AbortController>();
+  const finishHooks: Array<(runId: string, outcome: AgentRunOutcome) => Promise<void>> = [];
   /** 승인 카드에서 받은 사용자 입력 (저장하지 않는다). approvalId → 값 */
   const userInputs = new Map<string, Record<string, string>>();
 
@@ -457,6 +503,8 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     state: { tainted: boolean; mcpCalls: number; maxMcp: number },
   ) => {
     const set: ToolSet = {};
+    const allowed = autoAllowOf(run);
+    const actor = run.origin === null ? "agent" : "automation";
     for (const e of entries) {
       const inputSchema =
         "jsonSchema" in e.inputSchema
@@ -473,7 +521,12 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
           let userInput: Record<string, string> | undefined;
           let approvalRow: ApprovalRow | undefined;
           const risk = maxRisk(e.risk, (await e.riskFor?.(input)) ?? "read");
-          const gate = gateFor({ risk, baseRisk: e.baseRisk, tainted: state.tainted });
+          const gate = gateFor({
+            risk,
+            baseRisk: e.baseRisk,
+            tainted: state.tainted,
+            autoAllowed: allowed.has(e.name),
+          });
           if (gate !== "auto") {
             approvalRow = await db.query.agentApprovals.findFirst({
               where: and(
@@ -536,11 +589,16 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
             { type: "tool-call", at: now(), id: opts.toolCallId, name: e.name, input, risk },
           ]);
           try {
-            const out = await e.execute(input, {
-              signal,
-              runId: run.id,
-              ...(userInput === undefined ? {} : { userInput }),
-            });
+            const call = () =>
+              e.execute(input, {
+                signal,
+                runId: run.id,
+                actor,
+                ...(userInput === undefined ? {} : { userInput }),
+              });
+            // 자동화가 시작한 run: 도구가 일으킨 트리거 이벤트에 출처를 붙인다 (자기 트리거 방지, ADR 050)
+            const origin = automationOriginOf(run);
+            const out = await (origin === null ? call() : automationContext.run(origin, call));
             if (approvalRow !== undefined)
               await db
                 .update(schema.agentApprovals)
@@ -549,7 +607,14 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
             await deps.audit.record({
               action: "agent.tool",
               target: e.name,
-              meta: { runId: run.id, risk, toolCallId: opts.toolCallId, source: e.source },
+              meta: {
+                runId: run.id,
+                risk,
+                toolCallId: opts.toolCallId,
+                source: e.source,
+                ...(run.origin === null ? {} : { origin: run.origin }),
+                ...(gate === "auto" && risk !== "read" ? { autoAllowed: true } : {}),
+              },
             });
             await pushEvents(run.id, [
               {
@@ -639,6 +704,18 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         .retain(run.id)
         .catch((err: unknown) => logger.warn({ err: errorText(err) }, "memory retain failed"));
     }
+    if (run.origin !== null && finishHooks.length > 0) {
+      const fresh = await runRow(run.id).catch(() => run);
+      const last = fresh.events
+        .toReversed()
+        .map((e) => z.object({ type: z.literal("assistant"), text: z.string() }).safeParse(e))
+        .find((p) => p.success);
+      const outcome: AgentRunOutcome = { status, text: last?.data?.text ?? "", error };
+      for (const fn of finishHooks)
+        await fn(run.id, outcome).catch((err: unknown) =>
+          logger.warn({ err: errorText(err) }, "agent finish hook failed"),
+        );
+    }
   };
 
   const execute = async (runId: string) => {
@@ -669,7 +746,12 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
           state.tainted = true;
         },
       };
-      const entries = await deps.tools(runCtx);
+      // 자동화 run은 규칙이 정한 도구 범위로 좁힌다 (ADR 050)
+      const entries = scopeTools(
+        await deps.tools(runCtx),
+        run.origin === null ? null : run.toolScope,
+      );
+      const allowed = autoAllowOf(run);
       toolFieldsCache = new Map(entries.map((e) => [e.name, e.userFields]));
       const byName = new Map(entries.map((e) => [e.name, e]));
       let messages = parseMessages(run.messages);
@@ -737,7 +819,12 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
           const e = byName.get(toolCall.toolName);
           if (e === undefined) return "denied";
           const risk = maxRisk(e.risk, (await e.riskFor?.(toolCall.input)) ?? "read");
-          return gateFor({ risk, baseRisk: e.baseRisk, tainted: state.tainted }) === "auto"
+          return gateFor({
+            risk,
+            baseRisk: e.baseRisk,
+            tainted: state.tainted,
+            autoAllowed: allowed.has(e.name),
+          }) === "auto"
             ? "not-applicable"
             : "user-approval";
         },
@@ -800,7 +887,12 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
           const gate =
             e === undefined
               ? "approve_reauth"
-              : gateFor({ risk, baseRisk: e.baseRisk, tainted: state.tainted });
+              : gateFor({
+                  risk,
+                  baseRisk: e.baseRisk,
+                  tainted: state.tainted,
+                  autoAllowed: allowed.has(e.name),
+                });
           const r = await createApproval(run, p, e, risk, gate);
           if (r !== null) auto.push(r);
         }
@@ -927,6 +1019,34 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
 
   const service: AgentService = {
     settings,
+    onFinished: (fn) => {
+      finishHooks.push(fn);
+    },
+    startAutomation: async (o) => {
+      const s = await settings();
+      const skills = await deps.skills(s);
+      const [row] = await db
+        .insert(schema.agentRuns)
+        .values({
+          title: o.title.replace(/\s+/g, " ").trim().slice(0, 80) || "자동화",
+          status: "queued",
+          skills,
+          tainted: o.tainted,
+          origin: o.origin,
+          toolScope: o.toolScope,
+          autoAllow: o.autoAllow,
+        })
+        .returning();
+      if (row === undefined) throw new Error("run insert failed");
+      await addUserMessage(row, o.text);
+      await deps.audit.record({
+        action: "agent.automation.start",
+        target: row.id,
+        meta: { origin: o.origin, toolScope: o.toolScope, autoAllow: o.autoAllow },
+      });
+      await enqueue(row.id);
+      return { runId: row.id };
+    },
     start: async (text) => {
       const s = await settings();
       const skills = await deps.skills(s);
@@ -970,6 +1090,13 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await pushEvents(runId, [{ type: "status", at: now(), status: "stopped" }]);
       controllers.get(runId)?.abort();
       await deps.audit.record({ action: "agent.stop", target: runId });
+      if (run.origin !== null)
+        for (const fn of finishHooks)
+          await fn(runId, {
+            status: "stopped",
+            text: "",
+            error: "에이전트 실행을 멈췄습니다",
+          }).catch(() => undefined);
     },
 
     resume: async (runId) => {

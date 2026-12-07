@@ -8,6 +8,24 @@ export const manifest = defineModule({
   icon: "📊",
   description: "컨테이너 상태와 로그, 호스트 지표, 디스크, LLM 비용, 모듈 상태",
   app: { defaultSize: { w: 1080, h: 720 }, minSize: { w: 640, h: 420 }, singleton: true },
+  widgets: [
+    {
+      id: "monitor.system",
+      name: "시스템 자원",
+      description: "CPU, 메모리, 디스크, 컨테이너",
+      size: { w: 4, h: 3, minW: 3, minH: 2 },
+      refreshSec: 30,
+      link: "/app/monitor",
+    },
+    {
+      id: "monitor.backup",
+      name: "백업 상태",
+      description: "마지막 백업 결과 (14단계 전에는 미구성)",
+      size: { w: 3, h: 2, minW: 2, minH: 2 },
+      refreshSec: 300,
+      link: "/app/monitor",
+    },
+  ],
   actions: [
     {
       id: "monitor.open",

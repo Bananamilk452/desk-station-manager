@@ -216,6 +216,14 @@ export const serverModule = defineServerModule({
     },
   ],
   agentTools: (ctx) => notesAgentTools(ctx, vaultOf(ctx), () => readNotesSettings(ctx)),
+  // 모듈 SDK v9: 자동화 동작 (같은 에이전트 도구를 쓴다, ADR 049)
+  automation: () => ({
+    actions: [
+      { id: "notes.read", name: "메모 읽기", tool: "read_note" },
+      { id: "notes.create", name: "메모 만들기", tool: "create_note" },
+      { id: "notes.append", name: "메모에 덧붙이기", tool: "append_note" },
+    ],
+  }),
   // 모듈 SDK v7: 메모 항목 (할 일 링크 검증, AI 액션 입력). ID는 파일 볼륨 가상 경로(`/Notes/a.md`)
   resources: (ctx) => [
     {

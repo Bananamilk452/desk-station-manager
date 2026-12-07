@@ -430,10 +430,13 @@ export function docsAgentTools(ctx: ModuleContext, deps: DocsToolsDeps): AgentTo
                   follow: false,
                 });
                 // 🔒 T11.5: 원본 교체 직전 스냅샷. 실패하면 바꾸지 않는다 (ADR 047)
-                await ctx.versions.capture(target.virtual, { source: "agent", phase: "before" });
+                await ctx.versions.capture(target.virtual, {
+                  source: actorSource(tctx),
+                  phase: "before",
+                });
                 await deps.trash.put(m.replace);
                 await moveInto(out.path, target.real);
-                await afterAgentWrite(ctx, target.virtual);
+                await afterAgentWrite(ctx, target.virtual, tctx);
                 saved.push(target.virtual);
                 await ctx.audit({
                   action: "agent.doc.replace",
@@ -443,7 +446,7 @@ export function docsAgentTools(ctx: ModuleContext, deps: DocsToolsDeps): AgentTo
               } else {
                 const t = await freeTarget(root, m.dest);
                 await moveInto(out.path, t.real);
-                await afterAgentWrite(ctx, t.virtual);
+                await afterAgentWrite(ctx, t.virtual, tctx);
                 saved.push(t.virtual);
                 await ctx.audit({
                   action: "agent.doc.create",
@@ -588,7 +591,10 @@ function createDocumentTool(
         a.overwrite && out.exists
           ? await (async () => {
               // 🔒 T11.5: 덮어쓰기 직전 스냅샷. 실패하면 바꾸지 않는다
-              await ctx.versions.capture(out.virtual, { source: "agent", phase: "before" });
+              await ctx.versions.capture(out.virtual, {
+                source: actorSource(tctx),
+                phase: "before",
+              });
               await deps.trash.put(out.virtual);
               return { virtual: out.virtual, real: out.real };
             })()
@@ -628,7 +634,7 @@ function createDocumentTool(
           await docs.cleanup(id).catch(() => undefined);
         }
       }
-      await afterAgentWrite(ctx, target.virtual);
+      await afterAgentWrite(ctx, target.virtual, tctx);
       await ctx.audit({
         action: "agent.doc.create",
         target: target.virtual,
@@ -644,9 +650,18 @@ function createDocumentTool(
 }
 
 /** 에이전트가 쓴 결과를 버전으로 남긴다. 쓰기는 이미 끝났으므로 실패는 로그만 (ADR 047) */
-async function afterAgentWrite(ctx: ModuleContext, virtual: string): Promise<void> {
+/** 자동화가 부른 도구면 버전 출처를 automation으로 남긴다 (API v9) */
+function actorSource(tctx: AgentToolContext): "agent" | "automation" {
+  return tctx.actor === "automation" ? "automation" : "agent";
+}
+
+async function afterAgentWrite(
+  ctx: ModuleContext,
+  virtual: string,
+  tctx: AgentToolContext,
+): Promise<void> {
   await ctx.versions
-    .capture(virtual, { source: "agent", phase: "after" })
+    .capture(virtual, { source: actorSource(tctx), phase: "after" })
     .catch((err: unknown) => ctx.logger.warn({ err: String(err) }, "version capture failed"));
 }
 

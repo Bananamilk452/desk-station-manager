@@ -224,6 +224,37 @@ export const shareModule = defineModule({
   ],
 });
 
+/** 대시보드 위젯 배치 (SPEC 7.21, ADR 051). 기기마다 따로 저장한다 */
+export const dashboardItemSchema = z.object({
+  /** 위젯 인스턴스 키 (`<widgetId>` 또는 `<widgetId>#2`) */
+  i: z.string().min(3).max(120),
+  widget: z.string().min(3).max(100),
+  x: z.number().int().min(0).max(11),
+  y: z.number().int().min(0).max(500),
+  w: z.number().int().min(1).max(12),
+  h: z.number().int().min(1).max(12),
+});
+
+export const dashboardModule = defineModule({
+  id: "dashboard",
+  name: "대시보드",
+  version: "1.0.0",
+  icon: "🏠",
+  settings: {
+    scope: "device",
+    schema: z.object({
+      enabled: z.boolean().default(true).meta({ title: "바탕화면 위젯" }),
+      hideContent: z.boolean().default(false).meta({
+        title: "내용 가리기",
+        description: "메일 제목, 일정 이름 같은 내용을 숨기고 개수만 보여 준다",
+      }),
+      /** 없으면(처음 보는 기기) 화면 크기에 맞는 기본 배치 */
+      layout: z.array(dashboardItemSchema).max(40).nullable().default(null),
+    }),
+    uiSchema: { layout: { "ui:widget": "hidden" } },
+  },
+});
+
 export const CORE_MODULES = [
   securityModule,
   notificationsModule,
@@ -231,4 +262,5 @@ export const CORE_MODULES = [
   llmModule,
   versionsModule,
   shareModule,
+  dashboardModule,
 ];

@@ -11,7 +11,7 @@ import { LoginLimiter } from "../auth/rate-limit.ts";
 import type { WebAuthnAdapter } from "../auth/webauthn.ts";
 import { createSecretBox } from "../core/crypto/secretbox.ts";
 import { createCore, type Core } from "../core/index.ts";
-import { createInlineJobRunner } from "../jobs/queue.ts";
+import { createInlineJobRunner, type InlineJobRunner } from "../jobs/queue.ts";
 import { DEFAULT_OAUTH_ENDPOINTS, type OAuthEndpoints } from "../accounts/oauth.ts";
 import type { DockerClient } from "../monitor/docker.ts";
 import type { PushSender } from "../notifications/service.ts";
@@ -100,6 +100,8 @@ export interface Harness {
   core: Core;
   app: ReturnType<typeof createApp>;
   push: ReturnType<typeof fakePush>;
+  /** 즉시 실행 작업 큐 (등록된 일정 확인용) */
+  jobs: InlineJobRunner;
   webauthn: ReturnType<typeof fakeWebAuthn>;
   setupToken: string;
   client: (opts?: { ip?: string; origin?: string }) => Client;
@@ -154,6 +156,7 @@ export async function createHarness(
   const push = fakePush();
   const webauthn = fakeWebAuthn();
   const logger = pino({ level: "silent" });
+  const jobs = createInlineJobRunner();
   const core = await createCore({
     config: {
       envPublicOrigin: opts.publicOrigin ?? null,
@@ -177,7 +180,7 @@ export async function createHarness(
     db: tdb.db,
     box: await createSecretBox(new Uint8Array(randomBytes(32))),
     logger,
-    jobs: createInlineJobRunner(),
+    jobs,
     modules: opts.modules ?? [],
     webauthn,
     push: push.sender,
@@ -242,6 +245,7 @@ export async function createHarness(
     core,
     app,
     push,
+    jobs,
     webauthn,
     setupToken,
     client,

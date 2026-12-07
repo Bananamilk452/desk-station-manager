@@ -9,8 +9,20 @@ export interface JobRunner {
     data: Record<string, unknown>,
     opts?: { startAfter?: Date; singletonKey?: string },
   ) => Promise<void>;
-  /** cron 일정 (UTC 기준). 같은 이름이면 덮어쓴다 */
-  schedule: (name: string, cron: string, data?: Record<string, unknown>) => Promise<void>;
+  /**
+   * cron 일정. 시간대를 주지 않으면 UTC. 같은 이름(+key)이면 덮어쓴다.
+   * `key`로 한 큐에 일정을 여러 개 둔다 (자동화 규칙별 스케줄, ADR 050).
+   */
+  schedule: (
+    name: string,
+    cron: string,
+    data?: Record<string, unknown>,
+    opts?: { tz?: string; key?: string },
+  ) => Promise<void>;
+  /** key로 만든 일정을 지운다 */
+  unschedule: (name: string, key: string) => Promise<void>;
+  /** 이 큐의 일정 key 목록 */
+  scheduleKeys: (name: string) => Promise<string[]>;
 }
 
 export interface JobQueue extends JobRunner {
@@ -59,9 +71,19 @@ export async function startJobQueue(connectionString: string, logger: Logger): P
         ...(opts.singletonKey === undefined ? {} : { singletonKey: opts.singletonKey }),
       });
     },
-    schedule: async (name, cron, data) => {
+    schedule: async (name, cron, data, opts = {}) => {
       await ensureQueue(name);
-      await boss.schedule(name, cron, data ?? {});
+      await boss.schedule(name, cron, data ?? {}, {
+        ...(opts.tz === undefined ? {} : { tz: opts.tz }),
+        ...(opts.key === undefined ? {} : { key: opts.key }),
+      });
+    },
+    unschedule: async (name, key) => {
+      await boss.unschedule(name, key);
+    },
+    scheduleKeys: async (name) => {
+      await ensureQueue(name);
+      return (await boss.getSchedules(name)).map((s) => s.key).filter((k) => k !== "");
     },
     stop: async () => {
       ready = false;
@@ -70,10 +92,17 @@ export async function startJobQueue(connectionString: string, logger: Logger): P
   };
 }
 
+export interface InlineJobRunner extends JobRunner {
+  /** 등록된 일정 (`name|key` → cron/tz/data). 테스트에서 확인한다 */
+  schedules: Map<string, { cron: string; tz: string | null; data: Record<string, unknown> }>;
+}
+
 /** 테스트용: 큐 없이 즉시 실행한다. */
-export function createInlineJobRunner(): JobRunner {
+export function createInlineJobRunner(): InlineJobRunner {
   const handlers = new Map<string, (data: unknown) => Promise<void>>();
+  const schedules: InlineJobRunner["schedules"] = new Map();
   return {
+    schedules,
     register: (name, handler) => {
       handlers.set(name, handler);
       return Promise.resolve();
@@ -83,6 +112,20 @@ export function createInlineJobRunner(): JobRunner {
       if (h === undefined) throw new Error(`등록되지 않은 작업: ${name}`);
       await h(data);
     },
-    schedule: () => Promise.resolve(),
+    schedule: (name, cron, data, opts = {}) => {
+      schedules.set(`${name}|${opts.key ?? ""}`, { cron, tz: opts.tz ?? null, data: data ?? {} });
+      return Promise.resolve();
+    },
+    unschedule: (name, key) => {
+      schedules.delete(`${name}|${key}`);
+      return Promise.resolve();
+    },
+    scheduleKeys: (name) =>
+      Promise.resolve(
+        [...schedules.keys()]
+          .filter((k) => k.startsWith(`${name}|`))
+          .map((k) => k.slice(name.length + 1))
+          .filter((k) => k !== ""),
+      ),
   };
 }

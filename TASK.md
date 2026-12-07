@@ -50,8 +50,8 @@
 | R19 ✅ | Hindsight: OSS API 인증, LLM 프록시에 필요한 OpenAI API 범위, RAM/이미지 크기, 오프라인 모델, pgvector 이미지/백업, 한국어 품질 (ADR 032) (ADR 036: API 키 인증, chat/completions json_object/json_schema만, 이미지 1.84GB/RAM 2.2GB, hs-embed-1 첫 기동 다운로드, pgvector 0.8.7-pg18) | 7.10.5 | 6단계 |
 | R21 ✅ | 할 일 저장소: Postgres 원본 vs Radicale VTODO(폰 동기화), 하위 작업/칸반 순서 표현 (Q5 답변 반영) (ADR 043: Postgres 원본, 폰 동기화 없음, 실수 position, 깊이 3) | 7.16 | 10단계 |
 | R22 ✅ | 버전 저장소: 전체 파일 해시 vs 청크 중복 제거(FastCDC), 압축 방식(zstd 등), diff 라이브러리 (ADR 046: 파일 단위 SHA-256 + node:zlib zstd, 자체 줄 diff 재사용) | 7.18 | 11단계 |
-| R23 | 자동화: pg-boss 스케줄의 cron/시간대 처리 범위, 웹훅 서명 방식(HMAC 헤더 형식) | 7.20 | 12단계 |
-| R24 | 대시보드 그리드 라이브러리 (터치, 리사이즈, 유지보수 상태) | 7.21 | 12단계 |
+| R23 ✅ | 자동화: pg-boss 스케줄의 cron/시간대 처리 범위, 웹훅 서명 방식(HMAC 헤더 형식) (ADR 050: pg-boss 12.40.1 `schedule(name, cron, data, { tz, key })`, cron-parser 5.10.7로 검증/DST, 웹훅은 해시 시크릿 또는 `X-Desk-Signature: sha256=HMAC("<ts>.<본문>")` ±5분 + GitHub 형식) | 7.20 | 12단계 |
+| R24 ✅ | 대시보드 그리드 라이브러리 (터치, 리사이즈, 유지보수 상태) (ADR 051: react-grid-layout 2.4.0, MIT, 2026-12 릴리스, 터치 지원) | 7.21 | 12단계 |
 | R25 | Web Share Target 브라우저별 지원 범위, Service Worker 가로채기와 `SameSite=Strict` 쿠키, iOS 단축어 요청 형식 | 7.15.2 | 13단계 |
 | R26 | 백업: restic 대상(로컬/SFTP/S3/REST)과 암호 관리, 단일 아카이브 형식, 서비스 정지 없이 가능한 복원 범위 | 7.22 | 14단계 |
 | R27 | 업그레이드/롤백: 호스트 스크립트 vs 업데이터 컨테이너(Docker 쓰기 권한), 이미지 태그/다이제스트 고정 | 7.22 | 14단계 |
@@ -563,30 +563,30 @@
 **선행**: R23, R24
 
 ### 모듈 SDK v9
-- [ ] T12.1 ADR: 모듈 SDK v9 (`widgets`, `automation.triggers`/`actions`, 매니페스트 변경) (10단계에서 v7, 11단계에서 v8을 썼다, ADR 044, 047)
-- [ ] T12.2 `WidgetDef`, `AutomationTriggerDef`, `AutomationActionDef` 타입과 로더 등록, `GET /api/modules` 직렬화
+- [x] T12.1 ADR: 모듈 SDK v9 (`widgets`, `automation.triggers`/`actions`, 매니페스트 변경) (10단계에서 v7, 11단계에서 v8을 썼다, ADR 044, 047) (ADR 049: 위젯은 매니페스트 + 웹 모듈 lazy 컴포넌트, 트리거/동작은 `ServerModule.automation`, 동작은 같은 모듈 에이전트 도구)
+- [x] T12.2 `WidgetDef`, `AutomationTriggerDef`, `AutomationActionDef` 타입과 로더 등록, `GET /api/modules` 직렬화 (`GET /api/modules`에 `widgets`, 레지스트리 `automationDefs()`, `ctx.automation.emit`)
 
 ### automation (7.20)
-- [ ] T12.3 🔍 `automation_rules`, `automation_runs` 테이블, 규칙 zod 스키마 (트리거, 조건, 동작 목록, 허용 목록, 제한)
-- [ ] T12.4 트리거: 스케줄(cron/간단 편집기, 시간대, pg-boss, R23), 새 메일(계정/폴더/보낸 사람/키워드), 파일 변경(경로 검증, 디바운스)
-- [ ] T12.5 🔒 웹훅 트리거 `/api/hooks/:ruleId`: 규칙별 시크릿(해시 저장, 상수 시간 비교) 또는 HMAC 서명, 본문 크기 제한, rate limit, 본문 untrusted
-- [ ] T12.6 모듈 트리거 추가: 일정 시작 전, 할 일 마감, 폰 이벤트(배터리, 알림)
-- [ ] T12.7 동작: 에이전트 실행(도구 범위 지정), 알림, 노트 생성/덧붙이기, 할 일/일정 생성, AI 액션, 메일 초안. 템플릿 변수(zod 검증, 없는 변수는 오류)
-- [ ] T12.8 🔒 무인 실행 정책: `read`/알림 즉시, `write`는 허용 목록만 자동 실행·나머지는 "제안"(`automation.approval`), `destructive`/`external`은 허용 목록 불가·항상 승인 + 재인증. 규칙 안의 에이전트 실행에도 같은 집행. 승인 대기 만료
-- [ ] T12.9 🔒 허용 목록 변경 재인증 + 감사 로그, 정책 우회 경로 없음 테스트 (규칙 JSON 직접 저장 포함)
-- [ ] T12.10 🔒 안전장치: 규칙별 rate limit/동시 실행 1개, 시간/스텝/비용 상한(규칙별 월 예산), 자동화 출처 표시로 자기 트리거 방지, 연쇄 깊이 제한, 연속 실패 시 자동 끄기 + `automation.failed`, 전체 일시정지
-- [ ] T12.11 외부 콘텐츠(메일/웹훅/파일)를 읽은 run 표시와 이후 `external` 승인 강제, `aiPolicy.check()` 적용
-- [ ] T12.12 🔒 드라이런: 최근 이벤트/샘플 입력, `read`와 LLM은 실제 실행(예상 비용, 캐시 안 함), 쓰기/외부 동작은 미리보기만, 동작별 "자동/제안/승인" 표시. 드라이런에서 쓰기가 일어나지 않음 테스트
-- [ ] T12.13 자동화 앱 UI: 규칙 목록/편집기(트리거, 조건, 동작, 허용 목록), 드라이런 결과, 실행 기록(동작별 결과, 비용, 에이전트 run 링크)
-- [ ] T12.14 예시 규칙 템플릿: "매일 아침 8시 브리핑"(오늘 일정/할 일/안 읽은 메일 요약 → 알림/노트), "특정 메일 → 일정 등록 제안"
+- [x] T12.3 🔍 `automation_rules`, `automation_runs` 테이블, 규칙 zod 스키마 (트리거, 조건, 동작 목록, 허용 목록, 제한) (0009, `@desk/shared` `ruleInputSchema`, 저장 때 카탈로그 검증)
+- [x] T12.4 트리거: 스케줄(cron/간단 편집기, 시간대, pg-boss, R23), 새 메일(계정/폴더/보낸 사람/키워드), 파일 변경(경로 검증, 디바운스) (`automation.tick` 큐에 규칙 ID key, 소유자 시간대 기본. `mail.new`, `files.changed`(글롭 + 경로별 디바운스))
+- [x] T12.5 🔒 웹훅 트리거 `/api/hooks/:ruleId`: 규칙별 시크릿(해시 저장, 상수 시간 비교) 또는 HMAC 서명, 본문 크기 제한, rate limit, 본문 untrusted (secret 해시/HMAC 암호화 저장, 실패는 같은 404, 64KB, IP·규칙당 분당 60회 + 실패 백오프)
+- [x] T12.6 모듈 트리거 추가: 일정 시작 전, 할 일 마감, 폰 이벤트(배터리, 알림) (`calendar.before_start`, `tasks.due`, `kdeconnect.battery_low`/`kdeconnect.notification`)
+- [x] T12.7 동작: 에이전트 실행(도구 범위 지정), 알림, 노트 생성/덧붙이기, 할 일/일정 생성, AI 액션, 메일 초안. 템플릿 변수(zod 검증, 없는 변수는 오류) (코어 알림/AI 액션/에이전트 + 도구 동작, 새 `append_note`. `{{a ?? b}}`, 단계 `when`)
+- [x] T12.8 🔒 무인 실행 정책: `read`/알림 즉시, `write`는 허용 목록만 자동 실행·나머지는 "제안"(`automation.approval`), `destructive`/`external`은 허용 목록 불가·항상 승인 + 재인증. 규칙 안의 에이전트 실행에도 같은 집행. 승인 대기 만료 (`decideMode` 한 곳, 승인 해시 고정, 에이전트는 `tool_scope`/`auto_allow`, 기본 24시간 만료)
+- [x] T12.9 🔒 허용 목록 변경 재인증 + 감사 로그, 정책 우회 경로 없음 테스트 (규칙 JSON 직접 저장 포함) (`automation.allowlist` 감사 로그, DB 직접 저장도 실행 때 다시 판단)
+- [x] T12.10 🔒 안전장치: 규칙별 rate limit/동시 실행 1개, 시간/스텝/비용 상한(규칙별 월 예산), 자동화 출처 표시로 자기 트리거 방지, 연쇄 깊이 제한, 연속 실패 시 자동 끄기 + `automation.failed`, 전체 일시정지 (규칙 행 잠금, AsyncLocalStorage 출처 + 최근 쓴 경로, 기본 깊이 2, 연속 3회 실패)
+- [x] T12.11 외부 콘텐츠(메일/웹훅/파일)를 읽은 run 표시와 이후 `external` 승인 강제, `aiPolicy.check()` 적용 (트리거 `untrusted`/untrusted 도구 결과 → 오염, 트리거 항목이 AI 금지면 LLM 단계 거부)
+- [x] T12.12 🔒 드라이런: 최근 이벤트/샘플 입력, `read`와 LLM은 실제 실행(예상 비용, 캐시 안 함), 쓰기/외부 동작은 미리보기만, 동작별 "자동/제안/승인" 표시. 드라이런에서 쓰기가 일어나지 않음 테스트 (최근 이벤트 `samples` → 샘플, 실행 기록 없음, 에이전트 단계는 정책만)
+- [x] T12.13 자동화 앱 UI: 규칙 목록/편집기(트리거, 조건, 동작, 허용 목록), 드라이런 결과, 실행 기록(동작별 결과, 비용, 에이전트 run 링크)
+- [x] T12.14 예시 규칙 템플릿: "매일 아침 8시 브리핑"(오늘 일정/할 일/안 읽은 메일 요약 → 알림/노트), "특정 메일 → 일정 등록 제안" (`@desk/module-automation/shared/templates`, 파일 알림 템플릿 하나 더)
 
 ### 대시보드 위젯 (7.21)
-- [ ] T12.15 🔍 그리드 라이브러리 선택 ADR (R24)
-- [ ] T12.16 홈 화면: 데스크톱 바탕화면 위젯 영역, 편집 모드(이동/리사이즈/추가/제거/초기화)
-- [ ] T12.17 기기별 레이아웃 저장 (`device` 설정), 처음 보는 기기는 화면 크기별 기본 배치
-- [ ] T12.18 위젯 lazy 로딩, 위젯별 에러 바운더리, 보이는 위젯만 갱신, SSE 실시간 값
-- [ ] T12.19 기본 위젯: 오늘 일정, 오늘 할 일, 안 읽은 메일, 에이전트 작업 상태, LLM 비용, 폰 배터리, 백업 상태(14단계 전에는 "미구성"), 자동화 최근 실행, 시스템 자원
-- [ ] T12.20 위젯 딥링크, "내용 가리기" 옵션
+- [x] T12.15 🔍 그리드 라이브러리 선택 ADR (R24) (ADR 051)
+- [x] T12.16 홈 화면: 데스크톱 바탕화면 위젯 영역, 편집 모드(이동/리사이즈/추가/제거/초기화) (창 뒤 바탕화면 층, 작업표시줄 "위젯 편집" 버튼)
+- [x] T12.17 기기별 레이아웃 저장 (`device` 설정), 처음 보는 기기는 화면 크기별 기본 배치 (코어 설정 모듈 `dashboard`, `layout: null`이면 화면 폭별 기본 배치)
+- [x] T12.18 위젯 lazy 로딩, 위젯별 에러 바운더리, 보이는 위젯만 갱신, SSE 실시간 값 (IntersectionObserver + 탭 가시성으로 `visible`, 에이전트/자동화는 SSE로 무효화)
+- [x] T12.19 기본 위젯: 오늘 일정, 오늘 할 일, 안 읽은 메일, 에이전트 작업 상태, LLM 비용, 폰 배터리, 백업 상태(14단계 전에는 "미구성"), 자동화 최근 실행, 시스템 자원
+- [x] T12.20 위젯 딥링크, "내용 가리기" 옵션
 
 ---
 

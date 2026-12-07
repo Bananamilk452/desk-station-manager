@@ -37,7 +37,21 @@ const updateInput = z
     message: "content와 edits 중 하나만 주세요",
   });
 
+const appendInput = z.object({
+  path: notePath,
+  text: z.string().min(1).max(200_000).describe("끝에 덧붙일 내용 (마크다운)"),
+  createIfMissing: z.boolean().default(true).describe("메모가 없으면 새로 만든다"),
+});
+
 type Settings = { vaultPath: string };
+
+/** 덧붙인 결과: 기존 내용 끝에 빈 줄 하나를 두고 붙인다 */
+export function appendText(before: string, text: string): string {
+  if (before === "") return text.endsWith("\n") ? text : `${text}\n`;
+  const base = before.endsWith("\n") ? before : `${before}\n`;
+  const body = text.endsWith("\n") ? text : `${text}\n`;
+  return `${base}\n${body}`;
+}
 
 export function applyEdits(
   content: string,
@@ -110,14 +124,15 @@ export function notesAgentTools(
         diff: unifiedDiff("", input.content, { fromLabel: "/dev/null", toLabel: input.path }),
       };
     },
-    execute: async (input) => {
+    execute: async (input, tctx) => {
       const s = await settings();
       checkNewPath(input.path);
       const res = await vault.write(s.vaultPath, input.path, input.content, null, {
         agentWrite: true,
       });
+      const source = tctx.actor === "automation" ? "automation" : "agent";
       await ctx.versions
-        .capture(vaultVirtual(s.vaultPath, input.path), { source: "agent", phase: "after" })
+        .capture(vaultVirtual(s.vaultPath, input.path), { source, phase: "after" })
         .catch((err: unknown) => ctx.logger.warn({ err: String(err) }, "version capture failed"));
       void ctx.search
         .changed("note", [vaultVirtual(s.vaultPath, input.path)])
@@ -142,17 +157,18 @@ export function notesAgentTools(
         diff: unifiedDiff(before, next, { fromLabel: input.path, toLabel: input.path }),
       };
     },
-    execute: async (input) => {
+    execute: async (input, tctx) => {
       const s = await settings();
       const { next } = await nextContent(s, input);
       const virtual = vaultVirtual(s.vaultPath, input.path);
+      const source = tctx.actor === "automation" ? "automation" : "agent";
       // 🔒 T11.5: 쓰기 직전 스냅샷. 실패하면 쓰지 않는다 (ADR 047)
-      await ctx.versions.capture(virtual, { source: "agent", phase: "before" });
+      await ctx.versions.capture(virtual, { source, phase: "before" });
       const res = await vault.write(s.vaultPath, input.path, next, input.etag, {
         agentWrite: true,
       });
       await ctx.versions
-        .capture(virtual, { source: "agent", phase: "after" })
+        .capture(virtual, { source, phase: "after" })
         .catch((err: unknown) => ctx.logger.warn({ err: String(err) }, "version capture failed"));
       void ctx.search
         .changed("note", [vaultVirtual(s.vaultPath, input.path)])
@@ -162,5 +178,57 @@ export function notesAgentTools(
     },
   };
 
-  return [readNote, createNote, updateNote] as AgentToolDef[];
+  /** 덧붙이기 전 내용 (없으면 null) */
+  const current = async (s: Settings, rel: string) => {
+    const etag = await vault.currentEtag(s.vaultPath, rel);
+    if (etag === null) return null;
+    return vault.read(s.vaultPath, rel);
+  };
+
+  const appendNote: AgentToolDef<typeof appendInput> = {
+    name: "append_note",
+    description: "메모 끝에 내용을 덧붙인다 (일지, 브리핑 기록). 없으면 새로 만든다",
+    risk: "write",
+    input: appendInput,
+    preview: async (input) => {
+      const s = await settings();
+      checkNewPath(input.path);
+      const cur = await current(s, input.path);
+      if (cur === null && !input.createIfMissing) throw new Error("메모가 없습니다");
+      const before = cur?.content ?? "";
+      return {
+        title: cur === null ? "메모 만들기" : "메모에 덧붙이기",
+        fields: [{ label: "경로", value: vaultVirtual(s.vaultPath, input.path) }],
+        diff: unifiedDiff(before, appendText(before, input.text), {
+          fromLabel: cur === null ? "/dev/null" : input.path,
+          toLabel: input.path,
+        }),
+      };
+    },
+    execute: async (input, tctx) => {
+      const s = await settings();
+      checkNewPath(input.path);
+      const source = tctx.actor === "automation" ? "automation" : "agent";
+      const virtual = vaultVirtual(s.vaultPath, input.path);
+      const cur = await current(s, input.path);
+      if (cur === null && !input.createIfMissing) throw new Error("메모가 없습니다");
+      // 🔒 쓰기 직전 스냅샷. 실패하면 쓰지 않는다 (ADR 047)
+      if (cur !== null) await ctx.versions.capture(virtual, { source, phase: "before" });
+      const res = await vault.write(
+        s.vaultPath,
+        input.path,
+        appendText(cur?.content ?? "", input.text),
+        cur?.etag ?? null,
+        { agentWrite: true },
+      );
+      await ctx.versions
+        .capture(virtual, { source, phase: "after" })
+        .catch((err: unknown) => ctx.logger.warn({ err: String(err) }, "version capture failed"));
+      void ctx.search.changed("note", [virtual]).catch(() => undefined);
+      await ctx.audit({ action: `${source}.append`, target: virtual });
+      return { path: input.path, etag: res.etag, created: cur === null, link: link(s, input.path) };
+    },
+  };
+
+  return [readNote, createNote, updateNote, appendNote] as AgentToolDef[];
 }

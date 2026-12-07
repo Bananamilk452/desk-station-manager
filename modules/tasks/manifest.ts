@@ -9,6 +9,15 @@ export const manifest = defineModule({
   icon: "✅",
   description: "할 일과 하위 작업, 반복, 마감 알림, 칸반 보드. 메일/메모/일정/파일과 연결한다",
   app: { defaultSize: { w: 1100, h: 700 }, minSize: { w: 640, h: 420 }, singleton: true },
+  widgets: [
+    {
+      id: "tasks.today",
+      name: "오늘 할 일",
+      size: { w: 4, h: 3, minW: 3, minH: 2 },
+      refreshSec: 60,
+      link: "/app/tasks?view=today",
+    },
+  ],
   settings: {
     scope: "system",
     schema: z.object({

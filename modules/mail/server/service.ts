@@ -5,6 +5,7 @@ import type { ImapFlow } from "imapflow";
 import { z } from "zod";
 import { manifest } from "../manifest.ts";
 import type { ActionInput, MailAccount, MessageDetail, MessageList } from "../shared/types.ts";
+import { mailEvent } from "./automation.ts";
 import { errorText, isMailAccount } from "./connect.ts";
 import { uidSet } from "./ids.ts";
 import { IdleWatcher } from "./idle.ts";
@@ -121,6 +122,7 @@ export class MailService {
         ...(folderPath === undefined ? {} : { folderPath }),
       });
       await this.#notifyNew(account, folders, settings.notifyNew);
+      this.#emitNew(account, folders);
       this.ctx.publish("changed", { accountId: account.id });
       return folders;
     })().finally(() => this.#running.delete(key));
@@ -154,6 +156,31 @@ export class MailService {
     const list = accounts ?? (await this.mailAccounts());
     const enabled = (await this.settings()).idle;
     this.idle.update(enabled ? list.filter((a) => a.status !== "reauth") : []);
+  }
+
+  /** 자동화 "새 메일" 트리거 (SDK v9). 첫 동기화는 빼고, 한 번에 너무 많으면 최근 것만 */
+  #emitNew(account: AccountInfo, folders: FolderSyncResult[]) {
+    const fresh = folders
+      .filter((f) => !f.initial)
+      .flatMap((f) => f.inserted.map((m) => ({ m, f })))
+      .toSorted((a, b) => b.m.date.getTime() - a.m.date.getTime())
+      .slice(0, 50);
+    for (const { m, f } of fresh)
+      this.ctx.automation.emit(
+        "mail.new",
+        mailEvent({
+          id: m.id,
+          accountId: account.id,
+          accountLabel: account.label,
+          folderPath: f.folder.path,
+          inbox: f.folder.specialUse === "inbox",
+          subject: m.subject,
+          from: m.from,
+          to: m.to,
+          date: m.date,
+          snippet: m.snippet,
+        }),
+      );
   }
 
   /** T4.13: 받은편지함에 새로 온 읽지 않은 메일 (첫 동기화 제외) */

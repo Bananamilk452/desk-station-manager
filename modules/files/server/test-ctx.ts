@@ -30,6 +30,8 @@ export interface FakeCtx extends ModuleContext {
     | { op: "moved"; from: string; to: string }
     | { op: "changed"; paths: string[] }
   >;
+  /** ctx.automation.emit 호출 기록 (API v9) */
+  automationEvents: Array<{ triggerId: string; data: Record<string, unknown> }>;
   base: string;
   settings: Record<string, unknown>;
   cleanup: () => Promise<void>;
@@ -158,6 +160,12 @@ export async function createFakeCtx(
       },
       changed: (events) => {
         ctx.versionCalls.push({ op: "changed", paths: events.map((e) => e.path) });
+      },
+    },
+    automationEvents: [],
+    automation: {
+      emit: (triggerId, event) => {
+        ctx.automationEvents.push({ triggerId, data: event.data });
       },
     },
     cleanup: () => rm(base, { recursive: true, force: true, maxRetries: 3 }),
