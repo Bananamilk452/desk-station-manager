@@ -43,6 +43,7 @@ import { useSpotlightStore } from "../spotlight/store.ts";
 import { appComponent, WindowErrorBoundary } from "../windows/WindowFrame.tsx";
 import { useWindowStore, type WindowState } from "../windows/store.ts";
 import { MoreSheet } from "./MoreSheet.tsx";
+import { appsToUnmount, maxMountedApps } from "./rules.ts";
 
 // 모바일 셸 (SPEC 7.15.1, T13.3~T13.5, ADR 052)
 // - 앱 하나를 전체 화면으로. 하단 내비게이션: 고정 앱 4개(기기별 편집) + 더보기(전체 앱, 최근 앱, 알림 센터, 설정).
@@ -51,29 +52,6 @@ import { MoreSheet } from "./MoreSheet.tsx";
 // - 안전 영역, 가상 키보드(보이는 높이에 맞춤), 당겨서 새로고침은 셸이 공통으로 처리한다.
 
 const Dashboard = lazy(() => import("../dashboard/Dashboard.tsx"));
-
-/** 동시에 마운트해 두는 앱 수. 메모리가 적은 기기는 줄인다 */
-export function maxMountedApps(deviceMemoryGb: number | undefined): number {
-  if (deviceMemoryGb === undefined) return 4;
-  if (deviceMemoryGb <= 2) return 2;
-  if (deviceMemoryGb <= 4) return 3;
-  return 5;
-}
-
-/** 넘치는 앱 중 닫을 것 (가장 오래 전에 본 것부터, 지금 앱은 빼고) */
-export function appsToUnmount(
-  windows: Array<Pick<WindowState, "id" | "z">>,
-  currentId: string | null,
-  max: number,
-): string[] {
-  const extra = windows.length - max;
-  if (extra <= 0) return [];
-  return windows
-    .filter((w) => w.id !== currentId)
-    .toSorted((a, b) => a.z - b.z)
-    .slice(0, extra)
-    .map((w) => w.id);
-}
 
 function deviceMemory(): number | undefined {
   if (typeof navigator === "undefined" || !("deviceMemory" in navigator)) return undefined;

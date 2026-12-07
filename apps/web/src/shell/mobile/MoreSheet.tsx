@@ -18,13 +18,9 @@ import { resolveTheme, useThemeStore } from "../../lib/theme.ts";
 import { webModuleMap } from "../../modules/registry.ts";
 import { useShellPrefs } from "../shell-kind.ts";
 import type { WindowState } from "../windows/store.ts";
+import { togglePinned } from "./rules.ts";
 
 // 모바일 "더보기" (T13.3): 최근 앱 전환, 전체 앱, 알림 센터, 설정, 하단 고정 앱 편집(기기별), 데스크톱 셸로 전환.
-
-export function togglePinned(pinned: string[], id: string): string[] {
-  if (pinned.includes(id)) return pinned.filter((x) => x !== id);
-  return pinned.length >= 4 ? pinned : [...pinned, id];
-}
 
 export function MoreSheet({
   apps,
