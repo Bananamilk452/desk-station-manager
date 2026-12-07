@@ -56,6 +56,7 @@ import {
 } from "@tanstack/react-query";
 import {
   CircleAlertIcon,
+  ListTodoIcon,
   LockIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -64,7 +65,18 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarInfo, Occurrence } from "../shared/types.ts";
-import { addDaysStr, browserTz, calendarApi, wallIn } from "./api.ts";
+import {
+  addDaysStr,
+  browserTz,
+  calendarApi,
+  localDate,
+  localTime,
+  patchTaskDue,
+  TASK_EVENT_PREFIX,
+  TASK_LAYER_KEY,
+  tasksDue,
+  wallIn,
+} from "./api.ts";
 import "./calendar.css";
 import { EventDialog, type Draft } from "./EventDialog.tsx";
 import { errorMessage, relativeTime } from "./util.ts";
@@ -129,6 +141,24 @@ function Calendar({ params }: AppProps) {
   });
   const calendars = useMemo(() => events.data?.calendars ?? [], [events.data]);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["events"] });
+
+  // T10.9: 할 일 마감 레이어 (켜기/끄기, 클릭하면 할 일 열기, 드래그로 마감 변경)
+  const [taskLayer, setTaskLayer] = useState(() => localStorage.getItem(TASK_LAYER_KEY) !== "0");
+  const dueTasks = useQuery({
+    queryKey: ["task-due", range?.from, range?.to],
+    queryFn: () => tasksDue(range?.from ?? "", range?.to ?? ""),
+    enabled: range !== null && taskLayer,
+    placeholderData: (prev) => prev,
+  });
+  const refreshTasks = () => void qc.invalidateQueries({ queryKey: ["task-due"] });
+  const moveTask = useMutation({
+    mutationFn: (v: { id: string; dueDate: string; dueTime: string | null }) =>
+      patchTaskDue(v.id, v.dueDate, v.dueTime),
+    onSettled: refreshTasks,
+    onError: (err) =>
+      host.toast({ title: "마감을 바꾸지 못했습니다", body: errorMessage(err), severity: "error" }),
+  });
+  useEffect(() => host.events.subscribe("tasks", "changed", refreshTasks));
 
   useEffect(() => {
     const off = host.events.subscribe("calendar", "changed", refresh);
@@ -255,6 +285,23 @@ function Calendar({ params }: AppProps) {
         };
       }),
     [events.data, calById],
+  );
+  const taskEvents: EventInput[] = useMemo(
+    () =>
+      taskLayer
+        ? (dueTasks.data ?? []).map((t) => ({
+            id: `${TASK_EVENT_PREFIX}${t.id}`,
+            title: `${t.status === "done" ? "☑" : "☐"} ${t.title}`,
+            start: t.dueTime === null ? t.dueDate : `${t.dueDate}T${t.dueTime}`,
+            allDay: t.dueTime === null,
+            color: "transparent",
+            textColor: "var(--foreground)",
+            className: t.status === "done" ? "desk-task-event is-done" : "desk-task-event",
+            editable: t.status !== "done",
+            durationEditable: false,
+          }))
+        : [],
+    [dueTasks.data, taskLayer],
   );
   const defaultCal = calendars.find((c) => c.isDefault) ?? calendars.find((c) => !c.readOnly);
 
@@ -426,6 +473,22 @@ function Calendar({ params }: AppProps) {
             캘린더가 없습니다. 연결된 계정 앱에서 Google/CalDAV를 연결하거나 구독을 추가하세요.
           </p>
         )}
+        <label
+          className="flex items-center gap-2 rounded-md px-1 py-1 text-sm hover:bg-sidebar-accent/60"
+          data-testid="task-layer-toggle"
+        >
+          <Checkbox
+            checked={taskLayer}
+            onCheckedChange={(v) => {
+              const on = v === true;
+              setTaskLayer(on);
+              localStorage.setItem(TASK_LAYER_KEY, on ? "1" : "0");
+            }}
+            aria-label="할 일 마감 표시"
+          />
+          <ListTodoIcon className="size-3.5 text-muted-foreground" />
+          할 일 마감
+        </label>
         <div className="mt-auto space-y-1.5">
           <Button
             variant="outline"
@@ -483,7 +546,7 @@ function Calendar({ params }: AppProps) {
           selectMirror
           editable
           dayMaxEvents
-          events={fcEvents}
+          events={[...fcEvents, ...taskEvents]}
           datesSet={(info: DatesSetInfo) => {
             const from = info.start.toISOString();
             const to = info.end.toISOString();
@@ -501,6 +564,10 @@ function Calendar({ params }: AppProps) {
             ref.current?.getApi().unselect();
           }}
           eventClick={(info: EventClickInfo) => {
+            if (info.event.id.startsWith(TASK_EVENT_PREFIX)) {
+              host.openApp("tasks", { task: info.event.id.slice(TASK_EVENT_PREFIX.length) });
+              return;
+            }
             const occ = byId.get(info.event.id);
             if (occ !== undefined)
               setDraft({
@@ -512,15 +579,23 @@ function Calendar({ params }: AppProps) {
               });
           }}
           eventDrop={(info: EventDropInfo) =>
-            onMoved(
-              byId.get(info.event.id),
-              info.event.allDay,
-              info.event.start,
-              info.event.end,
-              info.event.startStr,
-              info.event.endStr,
-              info.revert,
-            )
+            info.event.id.startsWith(TASK_EVENT_PREFIX)
+              ? info.event.start === null
+                ? info.revert()
+                : moveTask.mutate({
+                    id: info.event.id.slice(TASK_EVENT_PREFIX.length),
+                    dueDate: localDate(info.event.start),
+                    dueTime: info.event.allDay ? null : localTime(info.event.start),
+                  })
+              : onMoved(
+                  byId.get(info.event.id),
+                  info.event.allDay,
+                  info.event.start,
+                  info.event.end,
+                  info.event.startStr,
+                  info.event.endStr,
+                  info.revert,
+                )
           }
           eventResize={(info: EventResizeDoneInfo) =>
             onMoved(

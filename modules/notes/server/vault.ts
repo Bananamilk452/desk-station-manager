@@ -54,6 +54,11 @@ export class Vault {
     this.#root = root;
   }
 
+  /** 파일 볼륨 루트 (디스크 경로) */
+  get root(): string {
+    return this.#root;
+  }
+
   async resolve(
     vault: string,
     rel: string,

@@ -2,6 +2,7 @@ import {
   serializeManifest,
   type HealthStatus,
   type ModuleManifest,
+  type ResourceKind,
   type SerializedModule,
 } from "@desk/module-sdk";
 import {
@@ -9,6 +10,9 @@ import {
   type AgentToolDef,
   type LocalDav,
   type ModuleAccounts,
+  type ModuleAiPolicy,
+  type ModuleResources,
+  type ResourceProviderDef,
   type ModuleContext,
   type ModuleFetch,
   type ModuleKv,
@@ -46,6 +50,8 @@ export interface ModuleRegistry {
   agentTools: () => Array<AgentToolDef & { moduleId: string }>;
   /** 모듈이 함께 배포하는 스킬 디렉터리 (SDK v6) */
   skillDirs: () => Array<{ moduleId: string; dir: string }>;
+  /** 항목 종류별 제공자 (SDK v7) */
+  resourceProviders: () => ReadonlyMap<ResourceKind, ResourceProviderDef>;
   init: () => Promise<void>;
   stop: () => Promise<void>;
 }
@@ -68,6 +74,8 @@ export interface LoadModulesDeps {
   search: ModuleSearch;
   llm: ModuleLlm;
   docs: ModuleDocRunner | null;
+  resources: ModuleResources;
+  aiPolicy: ModuleAiPolicy;
 }
 
 const KV_KEY_PATTERN = /^[A-Za-z0-9_.:/-]{1,200}$/;
@@ -110,6 +118,7 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
   const loaded = new Map<string, LoadedModule>();
   const sources: Array<SearchSourceDef & { moduleId: string }> = [];
   const tools: Array<AgentToolDef & { moduleId: string }> = [];
+  const providers = new Map<ResourceKind, ResourceProviderDef>();
   // 모듈 SDK v4 (ADR 023): 같은 풀을 쓰는 스키마 없는 핸들. 모듈은 자기 테이블만 쓴다.
   const modDb = moduleDb(deps.db);
 
@@ -135,6 +144,15 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       search: deps.search,
       llm: deps.llm,
       docs: deps.docs,
+      resources: deps.resources,
+      aiPolicy: deps.aiPolicy,
+      onNotificationAction: (category, handler) => {
+        if (!category.startsWith(`${manifest.id}.`))
+          throw new Error(`알림 액션은 자기 카테고리만 처리합니다: ${category}`);
+        deps.notifications.registerActionHandler(category, (notificationId, actionId, info) =>
+          handler({ notificationId, actionId, tag: info.tag, link: info.link }),
+        );
+      },
       publish: (type, data) => {
         if (!MODULE_EVENT_TYPE.test(type)) throw new Error(`이벤트 이름 형식 오류: ${type}`);
         deps.bus.broadcast({ event: "module", data: { moduleId: manifest.id, type, data } });
@@ -204,6 +222,10 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
         throw new Error(`에이전트 도구 이름 중복: ${t.name}`);
       tools.push({ ...t, moduleId: manifest.id });
     }
+    for (const r of server?.resources?.(ctx) ?? []) {
+      if (providers.has(r.kind)) throw new Error(`항목 종류 제공자 중복: ${r.kind}`);
+      providers.set(r.kind, r);
+    }
     loaded.set(manifest.id, { manifest, server, ctx, fetch, builtin });
   };
 
@@ -234,6 +256,7 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
     },
     searchSources: () => sources,
     agentTools: () => tools,
+    resourceProviders: () => providers,
     skillDirs: () =>
       [...loaded.values()].flatMap((m) =>
         m.server?.agentSkills === undefined

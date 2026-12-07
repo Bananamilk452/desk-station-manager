@@ -79,6 +79,9 @@ export class MailService {
     this.store.onChange = (ids) => {
       void ctx.search.changed("mail", ids).catch(() => undefined);
     };
+    this.store.onRemove = (ids) => {
+      void ctx.resources.removed(ids.map((id) => ({ kind: "mail" as const, id })));
+    };
     this.sync = new MailSync(ctx, this.store);
     this.pool = new ImapPool(ctx);
     this.fetch = opts.fetch ?? ((i, init) => fetch(i, init));

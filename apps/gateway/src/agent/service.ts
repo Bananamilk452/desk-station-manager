@@ -191,6 +191,21 @@ function linksOf(value: unknown): Array<{ label: string; uri: string }> {
   return out;
 }
 
+/** 결과(또는 그 안의 목록 항목)가 AI 금지 표시(`aiBlocked`)를 담고 있는가 */
+export function isAiBlocked(out: unknown): boolean {
+  if (Array.isArray(out)) return out.some((x) => isAiBlocked(x));
+  if (typeof out !== "object" || out === null) return false;
+  if ("aiBlocked" in out && out.aiBlocked === true) return true;
+  if ("aiBlockedCount" in out && typeof out.aiBlockedCount === "number" && out.aiBlockedCount > 0)
+    return true;
+  if ("items" in out && Array.isArray(out.items))
+    return out.items.some(
+      (x: unknown) =>
+        typeof x === "object" && x !== null && "aiBlocked" in x && x.aiBlocked === true,
+    );
+  return false;
+}
+
 function errorText(err: unknown): string {
   if (err instanceof AppError) return err.message;
   if (err instanceof Error) {
@@ -545,6 +560,8 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
                 ok: true,
                 summary: summarize(out),
                 ...(e.untrusted ? { untrusted: true } : {}),
+                // AI 금지 항목을 만났다: 메모리 자동 저장이 이 호출의 입력을 남기지 않는다 (T10.18)
+                ...(isAiBlocked(out) ? { aiBlocked: true } : {}),
                 links: linksOf(out),
               },
             ]);

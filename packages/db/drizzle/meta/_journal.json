@@ -50,6 +50,13 @@
       "when": 1796551162718,
       "tag": "0006_phase9_query_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796559449227,
+      "tag": "0007_phase10_tasks_ai",
+      "breakpoints": true
     }
   ]
 }

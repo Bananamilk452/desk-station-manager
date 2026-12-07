@@ -1,5 +1,13 @@
 import {
+  pathPolicy,
+  toggleAiPolicy,
+  useAiPolicies,
+  type AiPolicyItem as AiPolicy,
+} from "@desk/module-ai-actions/web/AiPolicies";
+import { useHost } from "@desk/module-sdk/web";
+import {
   ContextMenu,
+  ContextMenuCheckboxItem,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
@@ -31,6 +39,21 @@ import { useFiles } from "./context.tsx";
 
 // 컨텍스트 메뉴 (T2.16, Radix). 항목 위에서 열면 그 항목(선택에 없으면 선택을 바꾼다), 빈 곳이면 폴더 메뉴.
 
+/** 폴더의 AI 처리 금지 켜기/끄기 (T10.22). 상위 폴더가 막고 있으면 체크된 채로 보인다 */
+function AiPolicyItem({ path, items }: { path: string; items: AiPolicy[] }) {
+  const host = useHost();
+  const current = pathPolicy(items, path);
+  return (
+    <ContextMenuCheckboxItem
+      checked={current !== undefined}
+      data-testid="files-ai-toggle"
+      onSelect={() => void toggleAiPolicy(host, { kind: "path", target: path }, current)}
+    >
+      AI 처리 금지 (하위 폴더 포함)
+    </ContextMenuCheckboxItem>
+  );
+}
+
 export function FileContextMenu({
   children,
   dir,
@@ -43,6 +66,7 @@ export function FileContextMenu({
 }) {
   const files = useFiles();
   const clipboard = useFileClipboard();
+  const policies = useAiPolicies();
   const [target, setTarget] = useState<FileEntry | null>(null);
   const entries = files.entries;
 
@@ -90,6 +114,7 @@ export function FileContextMenu({
               <ClipboardPasteIcon /> 붙여넣기 <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
             </ContextMenuItem>
             <ContextMenuSeparator />
+            <AiPolicyItem path={dir} items={policies.items} />
             <ContextMenuItem onSelect={() => files.actions.properties(dir)}>
               <InfoIcon /> 폴더 정보
             </ContextMenuItem>
@@ -145,6 +170,7 @@ export function FileContextMenu({
                 <StarIcon /> {isFav ? "즐겨찾기에서 빼기" : "즐겨찾기에 추가"}
               </ContextMenuItem>
             )}
+            {target.type === "dir" && <AiPolicyItem path={target.path} items={policies.items} />}
             <ContextMenuSeparator />
             <ContextMenuItem onSelect={() => files.actions.properties(target.path)}>
               <InfoIcon /> 정보 보기

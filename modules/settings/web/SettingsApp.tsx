@@ -11,9 +11,11 @@ import {
   SearchIcon,
   ShieldIcon,
   SmartphoneIcon,
+  SparklesIcon,
 } from "lucide-react";
 import { useState, type ComponentType } from "react";
 import "./rjsf.css";
+import { AiSection } from "./sections/Ai.tsx";
 import { AuditSection } from "./sections/Audit.tsx";
 import { DavSection } from "./sections/Dav.tsx";
 import { GeneralSection } from "./sections/General.tsx";
@@ -45,6 +47,7 @@ const TABS: Array<{
   { id: "dav", label: "캘린더·연락처 동기화", icon: SmartphoneIcon, Section: DavSection },
   { id: "notifications", label: "알림", icon: BellIcon, Section: NotificationsSection },
   { id: "search", label: "검색", icon: SearchIcon, Section: SearchSection },
+  { id: "ai", label: "AI", icon: SparklesIcon, Section: AiSection },
   { id: "audit", label: "감사 로그", icon: ScrollTextIcon, Section: AuditSection },
 ];
 

@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { chmod, copyFile, mkdir, rename, stat, writeFile } from "node:fs/promises";
 import type { AgentToolRisk, ToolPreview } from "@desk/module-sdk";
-import type { AgentToolContext, AgentToolDef, ModuleContext } from "@desk/module-sdk/server";
+import {
+  aiBlockedResult,
+  type AgentToolContext,
+  type AgentToolDef,
+  type ModuleContext,
+} from "@desk/module-sdk/server";
 import { z } from "zod";
+import { checkAiPath } from "./ai-policy.ts";
 import { extName, numberedName, parentPath, baseName } from "../shared/paths.ts";
 import contractJson from "./docrunner-tools.json" with { type: "json" };
 import { markdownToSpecs, MAX_DOC_MARKDOWN } from "./docspec.ts";
@@ -397,6 +403,15 @@ export function docsAgentTools(ctx: ModuleContext, deps: DocsToolsDeps): AgentTo
         };
       },
       execute: async (raw: unknown, tctx: AgentToolContext) => {
+        // 🔒 T10.18: 읽기 동작은 AI 금지 폴더의 문서를 열지 않는다 (내용이 결과로 LLM에 들어간다)
+        const a0 = argsOf(raw);
+        if (!isWrite(a0))
+          for (const k of shape.inputKeys) {
+            const v = a0[k];
+            for (const p of Array.isArray(v) ? v : v === undefined ? [] : [v])
+              if (typeof p === "string" && !(await checkAiPath(ctx, root, p)).allowed)
+                return aiBlockedResult("문서");
+          }
         const { run, moves } = await plan(raw, tctx.userInput);
         const id = jobId();
         try {

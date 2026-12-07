@@ -44,3 +44,18 @@
 
   font-family: var(--font-sans);
 }
+
+/* T10.9 할 일 마감 레이어: 일정과 구분되게 점선 테두리 */
+.desk-calendar .desk-task-event {
+  border: 1px dashed var(--primary) !important;
+  background: color-mix(in oklab, var(--primary) 8%, transparent) !important;
+}
+/* 종일 블록 일정은 테마가 흰 글자를 쓰므로 할 일은 본문 색으로 */
+.desk-calendar .desk-task-event,
+.desk-calendar .desk-task-event * {
+  color: var(--foreground) !important;
+}
+.desk-calendar .desk-task-event.is-done {
+  opacity: 0.55;
+  text-decoration: line-through;
+}

@@ -98,6 +98,8 @@ export class MailStore {
   readonly root: string;
   /** 메시지가 생기거나 바뀌거나(이동, 원문 저장) 지워졌을 때 (검색 인덱스 알림, T5.7) */
   onChange: (ids: string[]) => void = () => undefined;
+  /** 메시지가 지워졌을 때 (AI 액션 캐시 등 파생 데이터 정리, T10.17) */
+  onRemove: (ids: string[]) => void = () => undefined;
 
   constructor(db: ModuleDatabase, dataDir: string) {
     this.db = db;
@@ -163,6 +165,7 @@ export class MailStore {
     );
     await this.db.delete(mailFolders).where(eq(mailFolders.id, f.id));
     this.onChange(ids.map((r) => r.id));
+    this.onRemove(ids.map((r) => r.id));
   }
 
   /** UIDVALIDITY가 바뀌었을 때: 폴더의 메시지를 모두 버린다 */
@@ -178,6 +181,7 @@ export class MailStore {
     await this.db.delete(mailMessages).where(eq(mailMessages.folderId, f.id));
     await this.updateFolder(f.id, { uidValidity, lastUid: 0, minUid: 0, highestModseq: null });
     this.onChange(ids.map((r) => r.id));
+    this.onRemove(ids.map((r) => r.id));
   }
 
   async recount(folderId: string): Promise<{ total: number; unread: number }> {
@@ -263,6 +267,7 @@ export class MailStore {
       ),
     );
     this.onChange(rows.map((r) => r.id));
+    this.onRemove(rows.map((r) => r.id));
   }
 
   /**

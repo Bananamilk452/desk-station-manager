@@ -14,10 +14,12 @@ import {
   type HealthStatus,
   type ModuleManifest,
   type NotifyInput,
+  type ResourceKind,
+  type ResourceRef,
   type ToolPreview,
 } from "./index.ts";
 
-export type { ToolPreview };
+export type { ResourceKind, ResourceRef, ToolPreview };
 
 // 서버 전용 모듈 정의 (ADR 006). gateway가 시작할 때 로드한다.
 
@@ -168,6 +170,92 @@ export interface ModuleContext {
   llm: ModuleLlm;
   /** 문서 실행기. compose에 docrunner가 없으면 null */
   docs: ModuleDocRunner | null;
+  // ── API v7 (ADR 044) ──
+  /** 다른 모듈의 항목을 확인하거나 읽는다 (링크 검증, AI 액션 입력) */
+  resources: ModuleResources;
+  /** AI 금지 폴더 판단 (SPEC 7.17). 에이전트 읽기 도구는 결과 대신 `aiBlockedResult()`를 돌려준다 */
+  aiPolicy: ModuleAiPolicy;
+  /**
+   * 이 모듈 알림 카테고리(`<moduleId>.*`)의 알림 액션 버튼 처리기. 토스트/Push의 버튼을 누르면 불린다.
+   * 같은 카테고리로 다시 부르면 바꾼다.
+   */
+  onNotificationAction: (category: string, handler: NotificationActionHandler) => void;
+}
+
+export interface NotificationActionHandler {
+  (action: {
+    notificationId: string;
+    actionId: string;
+    tag: string | null;
+    link: string | null;
+  }): Promise<void>;
+}
+
+/** AI 금지 판단 범위 (API v7). 메일은 계정 + 메일함 경로, 파일/메모는 파일 볼륨 가상 경로 */
+export type AiScope =
+  | { type: "mail"; accountId: string; folderPath: string; delimiter: string | null }
+  | { type: "path"; path: string };
+
+export interface ResourceInfo {
+  ref: ResourceRef;
+  title: string;
+  /** 앱 딥링크 (`/app/<appId>?...`) */
+  uri: string;
+  /** AI 금지 판단 범위. 없으면 금지 대상이 아니다 (일정, 할 일) */
+  scope?: AiScope;
+}
+
+/** AI 액션 입력용 본문. 메일은 정화한 텍스트다 */
+export interface ResourceContent extends ResourceInfo {
+  text: string;
+  /** 쓰기 충돌 확인용 (메모) */
+  etag?: string;
+}
+
+/**
+ * 모듈이 자기 항목을 다른 모듈에 보여 주는 방법 (API v7). `describe`는 링크 검증에 쓰고 없으면 null,
+ * `read`는 AI 액션처럼 서버가 내용을 직접 읽어야 할 때 쓴다. 둘 다 외부 식별자를 그대로 믿지 않고 검증한다.
+ */
+export interface ResourceProviderDef {
+  kind: ResourceKind;
+  describe: (id: string) => Promise<ResourceInfo | null>;
+  read?: (id: string, opts: { signal?: AbortSignal }) => Promise<ResourceContent | null>;
+}
+
+/** 지워진 항목. 파일/메모 폴더는 접두사로 알린다 */
+export type RemovedResource = ResourceRef | { kind: "file" | "note"; prefix: string };
+
+export interface ModuleResources {
+  describe: (ref: ResourceRef) => Promise<ResourceInfo | null>;
+  read: (ref: ResourceRef, opts?: { signal?: AbortSignal }) => Promise<ResourceContent | null>;
+  /** 항목이 지워졌다 (AI 액션 캐시 등 파생 데이터를 지운다). 실패해도 던지지 않는다 */
+  removed: (items: RemovedResource[]) => Promise<void>;
+}
+
+export interface AiPolicyVerdict {
+  allowed: boolean;
+  /** 금지일 때 화면/에이전트에 보여 줄 이유 */
+  reason?: string;
+}
+
+export interface ModuleAiPolicy {
+  check: (target: ResourceRef | AiScope) => Promise<AiPolicyVerdict>;
+}
+
+/** 에이전트 읽기 도구가 AI 금지 항목 대신 돌려주는 값 (gateway가 `aiBlocked`를 보고 메모리 저장에서 뺀다) */
+export function aiBlockedResult(
+  label: string,
+  reason?: string,
+): {
+  aiBlocked: true;
+  item: string;
+  message: string;
+} {
+  return {
+    aiBlocked: true,
+    item: label,
+    message: reason ?? "AI 금지 항목입니다. 사용자가 이 폴더의 AI 처리를 막아 두었습니다.",
+  };
 }
 
 export interface SearchResult {
@@ -307,6 +395,8 @@ export interface ServerModule<M extends ModuleManifest = ModuleManifest> {
   routes?: (ctx: ModuleContext) => ModuleFetch;
   searchSources?: (ctx: ModuleContext) => SearchSourceDef[];
   agentTools?: (ctx: ModuleContext) => AgentToolDef[];
+  /** 다른 모듈에 보여 줄 항목 종류 (API v7, ADR 044). 종류마다 한 모듈만 */
+  resources?: (ctx: ModuleContext) => ResourceProviderDef[];
   /** 모듈이 함께 배포하는 에이전트 스킬 디렉터리 (API v6, ADR 030). `<dir>/<name>/SKILL.md` */
   agentSkills?: { dir: string };
   health?: (ctx: ModuleContext) => Promise<HealthStatus>;

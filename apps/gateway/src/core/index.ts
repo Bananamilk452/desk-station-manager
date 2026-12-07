@@ -46,7 +46,16 @@ import { fileURLToPath } from "node:url";
 import { generateText } from "@desk/llm";
 import { HindsightClient } from "@desk/memory";
 import { BUNDLED_SKILLS_DIR } from "@desk/module-agent/server";
-import type { ModuleDocRunner, ModuleLlm } from "@desk/module-sdk/server";
+import type { ModuleDocRunner, ModuleLlm, ModuleResources } from "@desk/module-sdk/server";
+import {
+  AI_ACTIONS_MODULE_ID,
+  AI_CACHE_SWEEP_JOB,
+  aiActionSettingsSchema,
+  createAiActionService,
+  type AiActionService,
+} from "../ai/actions.ts";
+import { createAiPolicyService, type AiPolicyService } from "../ai/policy.ts";
+import { createResourceService } from "../ai/resources.ts";
 import { LLM_PURPOSE_IDS, type LlmPurposeId } from "@desk/shared";
 import { searchTool, skillTools } from "../agent/core-tools.ts";
 import { createMcpManager, type McpManager } from "../agent/mcp.ts";
@@ -200,6 +209,12 @@ export interface Core {
   monitor: MonitorService;
   /** 폰 연결 (8단계) */
   kdeconnect: KdeconnectService;
+  /** 모듈 사이 항목 참조 (10단계, ADR 044) */
+  resources: ModuleResources;
+  /** AI 금지 폴더 (10단계, ADR 045) */
+  aiPolicy: AiPolicyService;
+  /** AI 액션 실행기 (10단계, ADR 045) */
+  aiActions: AiActionService;
   /** 모듈 + 코어 서비스 상태 (`/api/modules/health`, monitor) */
   moduleHealth: () => Promise<Record<string, HealthStatus>>;
   /** 현재 적용 중인 IP allowlist */
@@ -415,9 +430,22 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     });
   }
 
+  // 10단계: 모듈 사이 항목 참조와 AI 금지 폴더 (ADR 044, 045). 제공자 목록은 모듈 로드 뒤에 읽는다.
+  let aiActionsRef: AiActionService | null = null;
+  const resources = createResourceService({
+    providers: () => registry?.resourceProviders() ?? new Map(),
+    onRemoved: async (items) => {
+      await aiActionsRef?.onRemoved(items);
+    },
+    logger: logger.child({ svc: "resources" }),
+  });
+  const aiPolicy = createAiPolicyService({ db, resources: () => resources });
+
   const modules = loadModules({
     llm: moduleLlm,
     docs,
+    resources,
+    aiPolicy: { check: (t) => aiPolicy.check(t) },
     builtin: CORE_MODULES,
     modules: opts.modules,
     settings,
@@ -442,6 +470,25 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   });
   registry = modules;
   await llm.seedPrices().catch((err: unknown) => logger.warn({ err }, "price seed failed"));
+
+  const aiActions = createAiActionService({
+    db,
+    llm,
+    resources,
+    policy: aiPolicy,
+    settings: async () =>
+      aiActionSettingsSchema.parse(
+        await settings.getValues(AI_ACTIONS_MODULE_ID).catch(() => ({})),
+      ),
+    timezone: async () => (await owner.get())?.timezone ?? "UTC",
+    logger: logger.child({ svc: "ai-actions" }),
+  });
+  aiActionsRef = aiActions;
+  await opts.jobs.register(AI_CACHE_SWEEP_JOB, async () => {
+    const r = await aiActions.sweep();
+    if (r.expired + r.orphaned > 0) logger.info(r, "ai action cache swept");
+  });
+  await opts.jobs.schedule(AI_CACHE_SWEEP_JOB, "41 4 * * *");
 
   const sessions = createSessionService(db, keys.sessionKey);
 
@@ -518,7 +565,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     },
     tools: async (ctx) => {
       const entries: AgentToolEntry[] = modules.agentTools().map(fromModuleTool);
-      entries.push(searchTool(search));
+      entries.push(searchTool(search, aiPolicy));
       entries.push(...skillTools(skills, ctx));
       entries.push(...memory.tools(ctx.runId, ctx.settings));
       if (terminalClient !== null) {
@@ -666,6 +713,9 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     terminalToken,
     monitor,
     kdeconnect,
+    resources,
+    aiPolicy,
+    aiActions,
     moduleHealth,
     allowlist: () => allowlist,
     publicOrigin,

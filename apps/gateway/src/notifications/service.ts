@@ -80,12 +80,15 @@ export interface NotificationService {
   removeRead: () => Promise<number>;
   getPrefs: (alwaysBoth: boolean) => Promise<NotificationPrefs>;
   setPref: (category: string, enabled: boolean, channel: NotificationChannel) => Promise<void>;
-  registerActionHandler: (
-    category: string,
-    fn: (notificationId: string, actionId: string) => Promise<void>,
-  ) => void;
+  registerActionHandler: (category: string, fn: ActionHandler) => void;
   runAction: (id: string, actionId: string) => Promise<void>;
 }
+
+export type ActionHandler = (
+  notificationId: string,
+  actionId: string,
+  info: { tag: string | null; link: string | null },
+) => Promise<void>;
 
 export interface NotificationServiceDeps {
   db: Database;
@@ -122,7 +125,7 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
   const { db, logger, bus } = deps;
   const categories = new Map<string, RegisteredCategory>();
   const limiter = new CategoryRateLimiter(deps.now);
-  const actionHandlers = new Map<string, (id: string, actionId: string) => Promise<void>>();
+  const actionHandlers = new Map<string, ActionHandler>();
 
   const prefOf = async (category: string) => {
     const def = categories.get(category);
@@ -389,7 +392,7 @@ export function createNotificationService(deps: NotificationServiceDeps): Notifi
       if (!(row.actions ?? []).some((a) => a.id === actionId))
         throw new AppError(ErrorCode.BadRequest, "알 수 없는 액션입니다");
       const handler = actionHandlers.get(row.category);
-      if (handler !== undefined) await handler(id, actionId);
+      if (handler !== undefined) await handler(id, actionId, { tag: row.tag, link: row.link });
       await service.markRead(id);
     },
   };
