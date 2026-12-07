@@ -46,6 +46,8 @@ test("설치 마법사: 토큰 → 기본 정보 → 패스워드 → 패스키 
   await expect(page.getByRole("alert")).toContainText("올바르지 않습니다");
   await page.getByLabel("설정 토큰").fill(TOKEN);
   await page.getByRole("button", { name: "다음" }).click();
+  // 14단계: backup 서비스가 있으면 "새로 설치 / 백업에서 복원"을 먼저 고른다
+  await page.getByTestId("setup-new").click();
 
   await expect(page.getByTestId("https-check")).toContainText("보안 컨텍스트");
   await shot(page, "02-setup-basics");
