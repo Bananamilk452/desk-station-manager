@@ -148,3 +148,25 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* 모바일 공통 (T13.5): 안전 영역(노치, 홈 표시줄)과 가상 키보드.
+   --vvh는 보이는 화면 높이(visualViewport), --keyboard-inset은 키보드가 가린 높이 (useVirtualKeyboard). */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@utility pl-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+@utility pr-safe {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+@utility h-visual {
+  height: var(--vvh, 100dvh);
+}
+@utility touch-target {
+  min-height: 44px;
+  min-width: 44px;
+}

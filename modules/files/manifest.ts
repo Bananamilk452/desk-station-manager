@@ -8,7 +8,20 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "📁",
   description: "파일 볼륨(/data/files)을 탐색하고 관리한다. SMB로도 같은 파일을 볼 수 있다.",
-  app: { defaultSize: { w: 980, h: 620 }, minSize: { w: 520, h: 320 } },
+  app: { defaultSize: { w: 980, h: 620 }, minSize: { w: 520, h: 320 }, mobile: "full" },
+  // 모듈 SDK v10: PWA 공유 타깃 (ADR 052)
+  shareTargets: [
+    {
+      id: "files.save",
+      name: "파일",
+      description: "폴더에 저장한다. 텍스트와 링크는 .md 파일로 저장한다",
+      accepts: {
+        text: true,
+        url: true,
+        files: { accept: ["*/*"], maxBytes: 100 * 1024 * 1024, maxCount: 10 },
+      },
+    },
+  ],
   settings: {
     scope: "system",
     schema: z.object({

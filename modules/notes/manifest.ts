@@ -8,7 +8,25 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "📝",
   description: "파일 볼륨의 마크다운 볼트를 편집한다 (위키링크, 프론트매터, 백링크, 그래프)",
-  app: { defaultSize: { w: 1040, h: 660 }, minSize: { w: 560, h: 360 }, opens: ["md", "markdown"] },
+  app: {
+    defaultSize: { w: 1040, h: 660 },
+    minSize: { w: 560, h: 360 },
+    opens: ["md", "markdown"],
+    mobile: "full",
+  },
+  // 모듈 SDK v10: PWA 공유 타깃 (ADR 052)
+  shareTargets: [
+    {
+      id: "notes.note",
+      name: "메모",
+      description: "새 메모로 만들거나 기존 메모 끝에 덧붙인다. 이미지는 첨부로 넣는다",
+      accepts: {
+        text: true,
+        url: true,
+        files: { accept: ["image/*"], maxBytes: 20 * 1024 * 1024, maxCount: 10 },
+      },
+    },
+  ],
   settings: {
     scope: "system",
     schema: z.object({
