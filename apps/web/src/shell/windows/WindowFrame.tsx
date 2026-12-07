@@ -22,7 +22,8 @@ import { useWindowStore, type WindowState } from "./store.ts";
 // 창 프레임 (T1.45, T1.48): 제목 표시줄 드래그, 8방향 리사이즈, 가장자리 스냅, 창 단위 에러 바운더리, 앱 lazy 로딩.
 
 const lazyCache = new Map<string, LazyExoticComponent<ComponentType<AppProps>>>();
-function appComponent(appId: string) {
+/** 앱 lazy 컴포넌트 (모바일 셸도 같은 것을 쓴다) */
+export function appComponent(appId: string) {
   let c = lazyCache.get(appId);
   if (c === undefined) {
     const entry = webModuleMap.get(appId)?.entry;
@@ -32,7 +33,7 @@ function appComponent(appId: string) {
   return c;
 }
 
-class WindowErrorBoundary extends Component<
+export class WindowErrorBoundary extends Component<
   { children: ReactNode; appName: string },
   { error: Error | null }
 > {

@@ -86,6 +86,33 @@ export function normalize(saved: DashItem[], available: Map<string, WidgetDef>):
   return out;
 }
 
+/** 화면에 보이는 순서 (위 → 아래, 왼쪽 → 오른쪽). 모바일 목록형 대시보드가 쓴다 (T13.6) */
+export function readingOrder(items: DashItem[]): DashItem[] {
+  return items.toSorted((a, b) => a.y - b.y || a.x - b.x);
+}
+
+/** 목록 순서대로 한 줄에 하나씩(전체 폭) 다시 쌓는다 */
+export function stack(items: DashItem[]): DashItem[] {
+  let y = 0;
+  return items.map((it) => {
+    const out = { ...it, x: 0, y, w: WIDGET_GRID_COLS };
+    y += it.h;
+    return out;
+  });
+}
+
+/** 목록형 편집: i번째 위젯을 위(-1)/아래(+1)로 옮긴다 */
+export function moveInList(items: DashItem[], key: string, dir: -1 | 1): DashItem[] {
+  const list = readingOrder(items);
+  const i = list.findIndex((x) => x.i === key);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return stack(list);
+  const next = [...list];
+  const [moved] = next.splice(i, 1);
+  if (moved !== undefined) next.splice(j, 0, moved);
+  return stack(next);
+}
+
 /** 위젯을 맨 아래에 더한다. 같은 위젯이 이미 있으면 `#2`, `#3` 키를 붙인다 */
 export function addWidget(items: DashItem[], def: WidgetDef, viewportWidth: number): DashItem[] {
   let i = def.id;
