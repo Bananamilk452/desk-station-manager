@@ -1,7 +1,7 @@
 import type { WidgetProps } from "@desk/module-sdk/web";
 import { useOverview } from "./widgets.tsx";
 
-// 대시보드 위젯 "백업 상태" (T12.19). 14단계 백업 전에는 "미구성" (ADR 039의 status/lastRunAt/message 형식)
+// 대시보드 위젯 "백업 상태" (T12.19, T14.6). 백업 코어가 ADR 039의 status/lastRunAt/message 형식으로 낸다
 
 const LABEL = { none: "미구성", ok: "정상", failed: "실패", running: "백업 중" } as const;
 

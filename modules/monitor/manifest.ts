@@ -20,10 +20,10 @@ export const manifest = defineModule({
     {
       id: "monitor.backup",
       name: "백업 상태",
-      description: "마지막 백업 결과 (14단계 전에는 미구성)",
+      description: "마지막 백업 결과와 크기, 실패 메시지",
       size: { w: 3, h: 2, minW: 2, minH: 2 },
       refreshSec: 300,
-      link: "/app/monitor",
+      link: "/app/backup",
     },
   ],
   actions: [

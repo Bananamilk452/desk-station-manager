@@ -18,6 +18,8 @@ export const ErrorCode = {
   BudgetExceeded: "BUDGET_EXCEEDED",
   /** 이 용도의 LLM 모델이 설정되지 않았다 */
   LlmNotConfigured: "LLM_NOT_CONFIGURED",
+  /** 유지보수 모드 (전체 복원 중, 14단계) */
+  Maintenance: "MAINTENANCE",
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -41,6 +43,7 @@ export const ERROR_STATUS: Record<ErrorCode, ErrorStatus> = {
   UNAVAILABLE: 503,
   BUDGET_EXCEEDED: 429,
   LLM_NOT_CONFIGURED: 409,
+  MAINTENANCE: 503,
 };
 
 /** 모든 API 에러 응답의 형식: `{ error: { code, message } }` */

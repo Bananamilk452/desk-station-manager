@@ -41,6 +41,20 @@ export const systemStatusSchema = z.object({
   publicOrigin: z.string().nullable(),
   loginPolicy: loginPolicySchema.nullable(),
   passkeyAvailable: z.boolean(),
+  /** 유지보수 모드 (전체 복원 중, 14단계). 켜져 있으면 웹은 안내 화면만 보여 준다 */
+  maintenance: z
+    .object({
+      reason: z.enum(["restore", "restore_interrupted"]),
+      since: z.string(),
+      message: z.string(),
+    })
+    .nullable()
+    .default(null),
+  /** 직전 복원 결과 안내 (복원 후 첫 로그인 화면용) */
+  restoreNotice: z
+    .object({ at: z.string(), fromVersion: z.string(), originChanged: z.boolean() })
+    .nullable()
+    .default(null),
 });
 export type SystemStatus = z.infer<typeof systemStatusSchema>;
 
@@ -66,6 +80,8 @@ export const setupStateSchema = z.object({
   recoveryIssued: z.boolean(),
   httpsCheck: httpsCheckSchema,
   masterKey: z.object({ source: z.string(), path: z.string().nullable() }),
+  /** "백업에서 복원"을 쓸 수 있는가 (backup 서비스 연결, 14단계) */
+  restoreAvailable: z.boolean().default(false),
 });
 export type SetupState = z.infer<typeof setupStateSchema>;
 

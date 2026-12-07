@@ -1,0 +1,29 @@
+{
+  "name": "@desk/module-backup",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./manifest": "./manifest.ts",
+    "./server": "./server/index.ts",
+    "./web": "./web/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@desk/module-sdk": "workspace:*",
+    "@desk/shared": "workspace:*",
+    "@desk/ui": "workspace:*",
+    "@tanstack/react-query": "5.108.4",
+    "lucide-react": "1.86.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "react": "19.3.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}
