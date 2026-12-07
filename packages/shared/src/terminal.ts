@@ -145,6 +145,18 @@ export const monitorOverviewSchema = z.object({
     lastRunAt: z.string().nullable(),
     message: z.string(),
   }),
+  /** 버전 저장소 사용량 (11단계, T11.12) */
+  versions: z
+    .object({
+      enabled: z.boolean(),
+      paths: z.number(),
+      versions: z.number(),
+      storedBytes: z.number(),
+      logicalBytes: z.number(),
+      maxBytes: z.number(),
+      lastPrunedAt: z.string().nullable(),
+    })
+    .nullable(),
   modules: z.record(z.string(), healthEntry),
 });
 export type MonitorOverview = z.infer<typeof monitorOverviewSchema>;

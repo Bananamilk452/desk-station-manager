@@ -19,6 +19,7 @@ import {
   type ModuleDocRunner,
   type ModuleLlm,
   type ModuleSearch,
+  type ModuleVersions,
   type SearchSourceDef,
   type ServerModule,
 } from "@desk/module-sdk/server";
@@ -76,6 +77,7 @@ export interface LoadModulesDeps {
   docs: ModuleDocRunner | null;
   resources: ModuleResources;
   aiPolicy: ModuleAiPolicy;
+  versions: ModuleVersions;
 }
 
 const KV_KEY_PATTERN = /^[A-Za-z0-9_.:/-]{1,200}$/;
@@ -146,6 +148,7 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       docs: deps.docs,
       resources: deps.resources,
       aiPolicy: deps.aiPolicy,
+      versions: deps.versions,
       onNotificationAction: (category, handler) => {
         if (!category.startsWith(`${manifest.id}.`))
           throw new Error(`알림 액션은 자기 카테고리만 처리합니다: ${category}`);

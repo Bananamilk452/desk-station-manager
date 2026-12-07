@@ -90,9 +90,19 @@ export function createNotesApp(ctx: ModuleContext, vault: Vault) {
         // 새 파일이면 마지막 이름을 검사한다
         if (b.baseEtag === null)
           await guard(async () => validateNewName(path.posix.basename(b.path)));
+        const virtual = vaultVirtual(s.vaultPath, b.path);
+        // T11.4: 버전 기록. 버전 저장소 문제로 메모 저장을 막지 않는다 (ADR 047)
+        const version = (phase: "before" | "after") =>
+          ctx.versions
+            .capture(virtual, { source: "web", phase, bundle: phase === "after" })
+            .catch((err: unknown) =>
+              ctx.logger.warn({ err: String(err) }, "note version capture failed"),
+            );
+        if (b.baseEtag !== null) await version("before");
         const res = await guard(() => vault.write(s.vaultPath, b.path, b.content, b.baseEtag));
+        await version("after");
         // 감시자가 꺼져 있어도 검색에 바로 반영한다 (같은 내용이면 인덱서가 건너뛴다)
-        void ctx.search.changed("note", [vaultVirtual(s.vaultPath, b.path)]).catch(() => undefined);
+        void ctx.search.changed("note", [virtual]).catch(() => undefined);
         return c.json(res);
       },
     )

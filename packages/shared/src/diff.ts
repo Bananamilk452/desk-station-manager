@@ -2,7 +2,56 @@
 
 const MAX_CELLS = 4_000_000;
 
-type Op = { kind: " " | "-" | "+"; line: string };
+export type DiffOp = { kind: " " | "-" | "+"; line: string };
+type Op = DiffOp;
+
+/** 줄 단위 연산 (버전 패널의 inline/side-by-side diff, ADR 046). 줄바꿈은 `\n`으로 맞춘다 */
+export function diffLines(before: string, after: string): DiffOp[] {
+  const a = before === "" ? [] : before.replace(/\r\n?/g, "\n").split("\n");
+  const b = after === "" ? [] : after.replace(/\r\n?/g, "\n").split("\n");
+  return lineOps(a, b);
+}
+
+export interface SideBySideRow {
+  left: { no: number; text: string } | null;
+  right: { no: number; text: string } | null;
+  kind: "same" | "del" | "add" | "change";
+}
+
+/** 좌우 비교 행. 연속한 삭제/추가 묶음은 같은 줄에 나란히 놓는다 */
+export function sideBySide(ops: DiffOp[]): SideBySideRow[] {
+  const rows: SideBySideRow[] = [];
+  let la = 1;
+  let lb = 1;
+  let i = 0;
+  while (i < ops.length) {
+    const op = ops[i];
+    if (op === undefined) break;
+    if (op.kind === " ") {
+      rows.push({
+        left: { no: la++, text: op.line },
+        right: { no: lb++, text: op.line },
+        kind: "same",
+      });
+      i++;
+      continue;
+    }
+    const dels: string[] = [];
+    const adds: string[] = [];
+    while (ops[i]?.kind === "-") dels.push(ops[i++]?.line ?? "");
+    while (ops[i]?.kind === "+") adds.push(ops[i++]?.line ?? "");
+    for (let k = 0; k < Math.max(dels.length, adds.length); k++) {
+      const d = dels[k];
+      const a = adds[k];
+      rows.push({
+        left: d === undefined ? null : { no: la++, text: d },
+        right: a === undefined ? null : { no: lb++, text: a },
+        kind: d !== undefined && a !== undefined ? "change" : d !== undefined ? "del" : "add",
+      });
+    }
+  }
+  return rows;
+}
 
 function lineOps(a: string[], b: string[]): Op[] {
   // 공통 앞뒤는 표에서 뺀다

@@ -8,13 +8,15 @@ import {
   CopyIcon,
   FolderIcon,
   HardDriveIcon,
+  HistoryIcon,
+  LinkIcon,
   NetworkIcon,
   StarIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useState } from "react";
 import { filesApi } from "./api.ts";
-import { useFiles } from "./context.tsx";
+import { isSpecial, SPECIAL_VIEWS, useFiles } from "./context.tsx";
 import { DROP_PREFIX } from "./items.tsx";
 
 // 사이드바 (T2.13): 즐겨찾기, 폴더 트리(지연 로딩, 놓기 대상), 휴지통, 네트워크 드라이브 정보
@@ -47,6 +49,16 @@ export function Sidebar() {
         label="휴지통"
         icon={<Trash2Icon className="size-4 text-muted-foreground" />}
       />
+      <SidebarLink
+        path="share:"
+        label="공유 링크"
+        icon={<LinkIcon className="size-4 text-muted-foreground" />}
+      />
+      <SidebarLink
+        path="versions:"
+        label="삭제된 파일의 버전"
+        icon={<HistoryIcon className="size-4 text-muted-foreground" />}
+      />
       <div className="flex-1" />
       <SmbInfo />
     </nav>
@@ -73,27 +85,35 @@ function SidebarLink({
   disabled?: boolean;
 }) {
   const files = useFiles();
+  const special = SPECIAL_VIEWS[path];
   const isTrash = path === "trash:";
   const drop = useDroppable({
     id: `${DROP_PREFIX}side:${path}`,
     data: { path },
-    disabled: isTrash || disabled,
+    disabled: special !== undefined || disabled,
   });
-  const active = isTrash
-    ? files.location.kind === "trash"
-    : files.location.kind === "dir" && files.cwd === path;
+  const active =
+    special !== undefined
+      ? files.location.kind === special.loc.kind
+      : files.location.kind === "dir" && files.cwd === path;
   return (
     <button
       ref={drop.setNodeRef}
       type="button"
       disabled={disabled}
-      onClick={() => files.navigate(isTrash ? { kind: "trash" } : path)}
+      onClick={() => files.navigate(special?.loc ?? path)}
       className={cn(
         "flex h-7 items-center gap-2 rounded-md px-2 text-left hover:bg-sidebar-accent/70 disabled:opacity-50",
         active && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
         drop.isOver && "bg-primary/25 ring-1 ring-primary",
       )}
-      data-testid={isTrash ? "sidebar-trash" : "sidebar-favorite"}
+      data-testid={
+        isTrash
+          ? "sidebar-trash"
+          : special !== undefined
+            ? `sidebar-${special.loc.kind}`
+            : "sidebar-favorite"
+      }
     >
       {icon}
       <span className="truncate">{label}</span>
@@ -115,7 +135,7 @@ function TreeNode({
   const files = useFiles();
   // 현재 폴더의 조상이면 펼친다
   const onPath =
-    files.location.kind !== "trash" &&
+    !isSpecial(files.location) &&
     (path === "/" || files.cwd === path || files.cwd.startsWith(`${path}/`));
   const [open, setOpen] = useState(defaultOpen);
   const expanded = open || onPath;

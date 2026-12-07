@@ -46,6 +46,7 @@ import {
   FolderIcon,
   FolderPlusIcon,
   HashIcon,
+  HistoryIcon,
   LinkIcon,
   ListPlusIcon,
   LoaderIcon,
@@ -64,6 +65,7 @@ import { notesApi, rawUrl, toAbs, toVaultRel } from "./api.ts";
 import { buildGraph, buildTree, stripRelative, tagCounts, type TreeFolder } from "./graph.ts";
 import { GraphView } from "./GraphView.tsx";
 import { NoteAiPanel } from "./NoteAi.tsx";
+import { NoteVersionsPanel } from "./NoteVersions.tsx";
 import { useNote, type SaveStatus } from "./useNote.ts";
 
 // 메모 앱 (SPEC 7.2, T2.24~T2.33)
@@ -301,6 +303,7 @@ function Notes({ windowId, params }: AppProps) {
   const aiAllowed = useAiAllowed(currentAbs === null ? null : { kind: "note", id: currentAbs });
   const linked = useLinkedTasks("note", currentAbs);
   const [creatingTask, setCreatingTask] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
   const [aiFor, setAiFor] = useState<string | null>(null);
   if (aiFor !== current) {
     setAiFor(current);
@@ -370,6 +373,17 @@ function Notes({ windowId, params }: AppProps) {
               >
                 <ListPlusIcon />
               </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="버전 기록"
+                title="버전 기록"
+                aria-pressed={showVersions}
+                onClick={() => setShowVersions((v) => !v)}
+                data-testid="note-versions-toggle"
+              >
+                <HistoryIcon />
+              </Button>
               <AiActionMenu
                 kind="note"
                 allowed={aiAllowed}
@@ -427,6 +441,16 @@ function Notes({ windowId, params }: AppProps) {
         </div>
         {!showGraph && linked.items.length > 0 && (
           <LinkedTasks items={linked.items} className="shrink-0 border-b px-3 py-1.5" />
+        )}
+        {!showGraph && showVersions && current !== null && currentAbs !== null && (
+          <NoteVersionsPanel
+            key={currentAbs}
+            absPath={currentAbs}
+            content={note.content}
+            saveNow={() => note.store.saveNow()}
+            onRestored={() => void note.store.reloadFromDisk()}
+            onClose={() => setShowVersions(false)}
+          />
         )}
         {!showGraph && current !== null && currentAbs !== null && (
           <NoteAiPanel

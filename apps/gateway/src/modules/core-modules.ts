@@ -122,4 +122,113 @@ export const llmModule = defineModule({
   ],
 });
 
-export const CORE_MODULES = [securityModule, notificationsModule, shellModule, llmModule];
+const folderPath = z.string().min(1).max(4096).startsWith("/");
+
+/** 버전 히스토리 (SPEC 7.18, ADR 046, 047). 화면은 설정 앱 "파일 기록·공유" 탭 */
+export const versionsSettingsSchema = z.object({
+  enabled: z.boolean().default(true).meta({ title: "버전 기록" }),
+  trackAllFiles: z.boolean().default(true).meta({
+    title: "모든 파일 기록",
+    description: "끄면 메모(.md)만 기록한다",
+  }),
+  maxFileMb: z.number().int().min(1).max(1024).default(50).meta({ title: "파일 크기 상한(MB)" }),
+  excludeExtensions: z
+    .array(z.string().regex(/^[a-z0-9]{1,16}$/, "점 없이 소문자 확장자"))
+    .max(200)
+    .default([
+      "mp4",
+      "mkv",
+      "mov",
+      "avi",
+      "webm",
+      "m4v",
+      "wmv",
+      "mp3",
+      "flac",
+      "wav",
+      "m4a",
+      "iso",
+      "dmg",
+      "img",
+      "vmdk",
+      "qcow2",
+    ])
+    .meta({ title: "제외 확장자" }),
+  excludeFolderNames: z
+    .array(z.string().min(1).max(255))
+    .max(100)
+    .default(["node_modules", ".git", ".cache", "__pycache__", ".Trash", ".trash"])
+    .meta({
+      title: "제외 폴더 이름",
+      description: "어느 위치에 있든 이 이름의 폴더 아래는 기록하지 않는다",
+    }),
+  disabledFolders: z.array(folderPath).max(500).default([]).meta({ title: "기록하지 않는 폴더" }),
+  baselineFolders: z.array(folderPath).max(100).default([]).meta({
+    title: "기준 버전 폴더",
+    description: "노트 볼트와 함께, 처음 켤 때 지금 내용을 기준 버전으로 남길 폴더",
+  }),
+  noteBundleMinutes: z.number().int().min(0).max(240).default(10).meta({
+    title: "메모 저장 묶음 간격(분)",
+  }),
+  keepAllHours: z.number().int().min(1).max(720).default(24),
+  hourlyDays: z.number().int().min(1).max(3650).default(7),
+  dailyDays: z.number().int().min(1).max(3650).default(30),
+  weeklyDays: z.number().int().min(1).max(3650).default(365),
+  maxTotalGb: z.number().min(0).max(100_000).default(20).meta({
+    title: "전체 용량 상한(GB)",
+    description: "넘으면 오래된 버전부터 지운다. 0이면 상한 없음",
+  }),
+});
+export type VersionsSettings = z.infer<typeof versionsSettingsSchema>;
+
+export const versionsModule = defineModule({
+  id: "versions",
+  name: "버전 기록",
+  version: "1.0.0",
+  icon: "🕘",
+  settings: { scope: "system", schema: versionsSettingsSchema },
+});
+
+/** 공유 링크 (SPEC 7.19, ADR 048). Q7: 공유 경로는 인터넷에서 받는 것이 기본 */
+export const SHARE_DEFAULT_ALLOWLIST = ["0.0.0.0/0", "::/0"] as const;
+
+export const shareSettingsSchema = z.object({
+  enabled: z.boolean().default(false).meta({ title: "공유 링크" }),
+  defaultExpiryDays: z.number().int().min(1).max(365).default(7),
+  maxExpiryDays: z.number().int().min(1).max(365).default(30),
+  ipAllowlist: z
+    .array(z.string().refine((v) => parseCidr(v) !== null, "IP 또는 CIDR 형식이어야 합니다"))
+    .min(1)
+    .max(100)
+    .default([...SHARE_DEFAULT_ALLOWLIST])
+    .meta({ title: "공유 경로 허용 대역" }),
+  accessLogRetentionDays: z.number().int().min(1).max(3650).default(90),
+});
+export type ShareSettings = z.infer<typeof shareSettingsSchema>;
+
+export const shareModule = defineModule({
+  id: "share",
+  name: "공유 링크",
+  version: "1.0.0",
+  icon: "🔗",
+  settings: { scope: "system", schema: shareSettingsSchema },
+  notifications: [
+    {
+      id: "share.accessed",
+      name: "공유 링크 다운로드",
+      description: "알림을 켠 공유 링크로 누군가 파일을 받았을 때",
+      defaultChannel: "both",
+      defaultEnabled: true,
+      rateLimitPerMinute: 6,
+    },
+  ],
+});
+
+export const CORE_MODULES = [
+  securityModule,
+  notificationsModule,
+  shellModule,
+  llmModule,
+  versionsModule,
+  shareModule,
+];

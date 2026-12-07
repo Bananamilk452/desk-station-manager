@@ -145,8 +145,11 @@ export class Uploads {
     }
   }
 
-  /** 최종 위치로 옮긴다. 건너뛰면 null */
-  async complete(id: string): Promise<string | null> {
+  /** 최종 위치로 옮긴다. 건너뛰면 null. 덮어쓸 때는 바꾸기 전에 beforeReplace(가상 경로)를 부른다 (T11.4) */
+  async complete(
+    id: string,
+    hooks: { beforeReplace?: (virtual: string) => Promise<void> } = {},
+  ): Promise<string | null> {
     const s = this.#get(id);
     if (s.received !== s.size)
       throw new UploadError(409, `아직 다 받지 못했습니다 (${s.received}/${s.size})`);
@@ -158,7 +161,10 @@ export class Uploads {
       await this.#drop(id, true);
       return null;
     }
-    if (decided.replace) await rm(decided.dest, { recursive: true, force: true });
+    if (decided.replace) {
+      await hooks.beforeReplace?.(target.virtual);
+      await rm(decided.dest, { recursive: true, force: true });
+    }
     await rename(s.temp, decided.dest);
     if (s.lastModified !== null) {
       const t = new Date(s.lastModified);

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   BellIcon,
   BlocksIcon,
+  HistoryIcon,
   LaptopIcon,
   NetworkIcon,
   PaletteIcon,
@@ -19,6 +20,7 @@ import { AiSection } from "./sections/Ai.tsx";
 import { AuditSection } from "./sections/Audit.tsx";
 import { DavSection } from "./sections/Dav.tsx";
 import { GeneralSection } from "./sections/General.tsx";
+import { HistorySection } from "./sections/History.tsx";
 import { ModulesSection } from "./sections/Modules.tsx";
 import { NetworkDriveSection } from "./sections/NetworkDrive.tsx";
 import { NotificationsSection } from "./sections/Notifications.tsx";
@@ -48,6 +50,7 @@ const TABS: Array<{
   { id: "notifications", label: "알림", icon: BellIcon, Section: NotificationsSection },
   { id: "search", label: "검색", icon: SearchIcon, Section: SearchSection },
   { id: "ai", label: "AI", icon: SparklesIcon, Section: AiSection },
+  { id: "history", label: "파일 기록·공유", icon: HistoryIcon, Section: HistorySection },
   { id: "audit", label: "감사 로그", icon: ScrollTextIcon, Section: AuditSection },
 ];
 

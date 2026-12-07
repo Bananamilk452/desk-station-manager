@@ -11,6 +11,9 @@ import { validate } from "../http/validate.ts";
 
 const moduleParam = z.object({ moduleId: z.string().regex(MODULE_ID_PATTERN) });
 
+/** 저장에 재인증이 필요한 설정 (공유 링크 켜기/허용 대역, T11.13, T11.18) */
+const REAUTH_SETTINGS = new Set(["share"]);
+
 function deviceIdOf(c: Context<AppEnv>, core: Core, moduleId: string): string | undefined {
   if (core.settings.scopeOf(moduleId) !== "device") return undefined;
   const parsed = deviceIdSchema.safeParse(c.req.header(DEVICE_ID_HEADER));
@@ -40,6 +43,11 @@ export function settingsRoutes(core: Core) {
         async (c) => {
           const { moduleId } = c.req.valid("param");
           ensureModule(core, moduleId);
+          if (REAUTH_SETTINGS.has(moduleId)) {
+            const s = c.var.session;
+            if (s === null || !core.sessions.isReauthValid(s))
+              throw new AppError(ErrorCode.ReauthRequired, "이 작업은 본인 확인이 다시 필요합니다");
+          }
           const deviceId = deviceIdOf(c, core, moduleId);
           const { values } = c.req.valid("json");
           const res = await core.settings.save(moduleId, values, {

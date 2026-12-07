@@ -30,12 +30,16 @@ import { filesApi, rawUrl, uploadFile, zipUrl } from "./api.ts";
 import { fileClipboard } from "./clipboard.ts";
 import {
   FilesContext,
+  isSpecial,
+  locationFromPath,
+  specialLabel,
   type FilesActions,
   type FilesController,
   type Location,
   type ViewMode,
 } from "./context.tsx";
 import { useDialogs } from "./dialogs.tsx";
+import { DeletedVersionsView, ShareDialog, SharesView } from "./history.tsx";
 import { FileTypeIcon } from "./icons.tsx";
 import { DRAG_PREFIX } from "./items.tsx";
 import { FileContextMenu } from "./menus.tsx";
@@ -111,9 +115,7 @@ function loadPrefs(): Prefs {
 const ROOT_LOCATION: Location = { kind: "dir", path: "/" };
 
 function initialLocation(params: Record<string, string>): Location {
-  const p = params["path"];
-  if (p === "trash:") return { kind: "trash" };
-  return { kind: "dir", path: p !== undefined && p.startsWith("/") ? p : "/" };
+  return locationFromPath(params["path"]);
 }
 
 export function errorText(err: unknown): string {
@@ -131,7 +133,8 @@ function FilesWindow({ windowId, params }: AppProps) {
     index: 0,
   }));
   const location = history.stack[history.index] ?? ROOT_LOCATION;
-  const cwd = location.kind === "trash" ? "/" : location.path;
+  const cwd = isSpecial(location) ? "/" : location.path;
+  const [shareTarget, setShareTarget] = useState<{ path: string; isDir: boolean } | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [selection, setSelection] = useState<Selection>(emptySelection);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -170,7 +173,7 @@ function FilesWindow({ windowId, params }: AppProps) {
       location.kind === "search"
         ? filesApi.search(location.path, location.query, signal)
         : filesApi.list(cwd, { hidden: prefs.showHidden }, signal),
-    enabled: location.kind !== "trash",
+    enabled: !isSpecial(location),
   });
   const entries = useMemo(
     () => sortEntries(list.data?.entries ?? [], prefs.sort.key, prefs.sort.dir),
@@ -190,14 +193,13 @@ function FilesWindow({ windowId, params }: AppProps) {
   );
 
   // 창 제목
-  const title =
-    location.kind === "trash"
-      ? "휴지통"
-      : location.kind === "search"
-        ? `검색: ${location.query}`
-        : cwd === "/"
-          ? "파일"
-          : baseName(cwd);
+  const title = isSpecial(location)
+    ? specialLabel(location)
+    : location.kind === "search"
+      ? `검색: ${location.query}`
+      : cwd === "/"
+        ? "파일"
+        : baseName(cwd);
   useEffect(() => {
     host.setWindowTitle(windowId, title);
   }, [host, windowId, title]);
@@ -261,12 +263,7 @@ function FilesWindow({ windowId, params }: AppProps) {
   );
 
   const navigate = useCallback((to: Location | string) => {
-    const loc: Location =
-      typeof to === "string"
-        ? to === "trash:"
-          ? { kind: "trash" }
-          : { kind: "dir", path: to }
-        : to;
+    const loc: Location = typeof to === "string" ? locationFromPath(to) : to;
     setHistory((h) => {
       const cur = h.stack[h.index];
       if (cur !== undefined && JSON.stringify(cur) === JSON.stringify(loc)) return h;
@@ -402,6 +399,8 @@ function FilesWindow({ windowId, params }: AppProps) {
         })().catch(toastError("파일을 만들지 못했습니다"));
       },
       properties: (path) => dialogs.properties(path),
+      versions: (path) => dialogs.properties(path, "versions"),
+      share: (path, isDir) => setShareTarget({ path, isDir }),
       toggleFavorite: async (path) => {
         const next = favoritePaths.includes(path)
           ? favoritePaths.filter((p) => p !== path)
@@ -518,7 +517,7 @@ function FilesWindow({ windowId, params }: AppProps) {
       setSelection(emptySelection);
     },
     entries,
-    loading: list.isPending && location.kind !== "trash",
+    loading: list.isPending && !isSpecial(location),
     error: list.isError ? errorText(list.error) : null,
     selection,
     setSelection,
@@ -574,7 +573,7 @@ function FilesWindow({ windowId, params }: AppProps) {
       "mod+i",
     ],
     (e) => {
-      if (location.kind === "trash" || renaming !== null) return;
+      if (isSpecial(location) || renaming !== null) return;
       const sel = [...selection.selected];
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -765,6 +764,10 @@ function FilesWindow({ windowId, params }: AppProps) {
                   confirm={dialogs.confirm}
                   onError={toastError("휴지통 작업에 실패했습니다")}
                 />
+              ) : location.kind === "shares" ? (
+                <SharesView />
+              ) : location.kind === "deleted" ? (
+                <DeletedVersionsView />
               ) : (
                 <FileContextMenu dir={cwd} onUploadClick={() => uploadInput.current?.click()}>
                   <div className="h-full min-h-0">
@@ -826,6 +829,13 @@ function FilesWindow({ windowId, params }: AppProps) {
         }}
       />
       {dialogs.node}
+      {shareTarget !== null && (
+        <ShareDialog
+          path={shareTarget.path}
+          isDir={shareTarget.isDir}
+          onClose={() => setShareTarget(null)}
+        />
+      )}
     </FilesContext.Provider>
   );
 }

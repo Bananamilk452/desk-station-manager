@@ -77,6 +77,8 @@ async function startWatcher(ctx: ModuleContext) {
     usePolling: settings.watchPolling,
     onBatch: (batch) => {
       ctx.publish("changed", batch);
+      // 외부(SMB 등) 변경의 버전 기록 (T11.6). gateway가 경로별로 디바운스한다
+      ctx.versions.changed(batch.paths);
       // 검색 인덱싱 (T5.7): gateway 인덱서가 작업 큐에서 처리한다. `.md`는 notes 커넥터에도 알린다.
       void notifySearch(ctx, batch).catch((err: unknown) => {
         ctx.logger.warn({ err: String(err) }, "failed to enqueue search indexing");

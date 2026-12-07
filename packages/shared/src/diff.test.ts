@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { unifiedDiff } from "./diff.ts";
+import { diffLines, sideBySide, unifiedDiff } from "./diff.ts";
+
+describe("diffLines / sideBySide (T11.10)", () => {
+  it("줄 연산과 좌우 비교 행을 만든다 (삭제/추가 묶음은 같은 줄에)", () => {
+    const ops = diffLines("a\nb\nc\nd", "a\nB\nc\nd\ne");
+    expect(ops.map((o) => `${o.kind}${o.line}`)).toEqual([" a", "-b", "+B", " c", " d", "+e"]);
+    const rows = sideBySide(ops);
+    expect(rows.map((r) => r.kind)).toEqual(["same", "change", "same", "same", "add"]);
+    expect(rows[1]).toEqual({
+      left: { no: 2, text: "b" },
+      right: { no: 2, text: "B" },
+      kind: "change",
+    });
+    expect(rows[4]).toEqual({ left: null, right: { no: 5, text: "e" }, kind: "add" });
+  });
+
+  it("CRLF는 LF로 맞춰 비교한다", () => {
+    expect(diffLines("a\r\nb", "a\nb").every((o) => o.kind === " ")).toBe(true);
+  });
+});
 
 describe("unifiedDiff", () => {
   it("같으면 빈 문자열", () => {

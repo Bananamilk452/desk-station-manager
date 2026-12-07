@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { parentPath, pathCrumbs } from "../shared/paths.ts";
-import { useFiles } from "./context.tsx";
+import { isSpecial, specialLabel, useFiles } from "./context.tsx";
 import { DROP_PREFIX } from "./items.tsx";
 import type { SortKey } from "./selection.ts";
 
@@ -38,7 +38,7 @@ import type { SortKey } from "./selection.ts";
 
 export function Toolbar({ onUpload, right }: { onUpload: () => void; right?: ReactNode }) {
   const files = useFiles();
-  const inTrash = files.location.kind === "trash";
+  const inTrash = isSpecial(files.location);
   return (
     <div
       className="flex h-11 shrink-0 items-center gap-1 border-b px-2"
@@ -148,14 +148,14 @@ function AddressBar() {
     <div
       className="flex h-8 min-w-0 flex-1 cursor-text items-center gap-0.5 overflow-hidden rounded-md border bg-background/60 px-1.5 text-sm"
       onClick={() => {
-        if (loc.kind === "trash") return;
+        if (isSpecial(loc)) return;
         setValue(files.cwd);
         setEditing(true);
       }}
       data-testid="breadcrumb"
     >
-      {loc.kind === "trash" ? (
-        <span className="px-1 font-medium">휴지통</span>
+      {isSpecial(loc) ? (
+        <span className="px-1 font-medium">{specialLabel(loc)}</span>
       ) : (
         <>
           <Crumb path="/" label={<HardDriveIcon className="size-3.5" aria-label="파일 (루트)" />} />

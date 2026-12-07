@@ -50,6 +50,7 @@ async function main(): Promise<void> {
       configDir: env.CONFIG_DIR,
       dataDir: env.DATA_DIR,
       cacheDir: env.CACHE_DIR,
+      ...(env.VERSIONS_DIR === undefined ? {} : { versionsDir: env.VERSIONS_DIR }),
       presetSetupToken: env.DESK_SETUP_TOKEN,
       masterKey: { source: masterKey.source, path: masterKey.path ?? null },
       pushSubject: env.PUSH_SUBJECT,
@@ -188,6 +189,7 @@ async function main(): Promise<void> {
     core.kdeconnect.stop();
     await core.mcp.closeAll().catch(() => undefined);
     core.search.stop();
+    core.versions.stop();
     await core.modules.stop();
     await queue.stop().catch((err: unknown) => logger.error({ err }, "queue stop failed"));
     await dbHandle.close().catch((err: unknown) => logger.error({ err }, "db close failed"));

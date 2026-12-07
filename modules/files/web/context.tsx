@@ -7,7 +7,36 @@ import type { Selection, SortDir, SortKey } from "./selection.ts";
 export type Location =
   | { kind: "dir"; path: string }
   | { kind: "trash" }
+  /** 공유 링크 목록 (T11.19) */
+  | { kind: "shares" }
+  /** 삭제된 파일의 버전 (T11.8) */
+  | { kind: "deleted" }
   | { kind: "search"; path: string; query: string };
+
+export type SpecialLocation = Extract<Location, { kind: "trash" | "shares" | "deleted" }>;
+
+/** 폴더가 아닌 화면 (주소 `trash:`, `share:`, `versions:`) */
+export const SPECIAL_VIEWS: Record<string, { loc: SpecialLocation; label: string }> = {
+  "trash:": { loc: { kind: "trash" }, label: "휴지통" },
+  "share:": { loc: { kind: "shares" }, label: "공유 링크" },
+  "versions:": { loc: { kind: "deleted" }, label: "삭제된 파일의 버전" },
+};
+
+export function isSpecial(loc: Location): loc is SpecialLocation {
+  return loc.kind === "trash" || loc.kind === "shares" || loc.kind === "deleted";
+}
+
+export function specialLabel(loc: SpecialLocation): string {
+  return Object.values(SPECIAL_VIEWS).find((v) => v.loc.kind === loc.kind)?.label ?? "";
+}
+
+export function locationFromPath(p: string | undefined): Location {
+  if (p !== undefined) {
+    const special = SPECIAL_VIEWS[p];
+    if (special !== undefined) return special.loc;
+  }
+  return { kind: "dir", path: p !== undefined && p.startsWith("/") ? p : "/" };
+}
 
 export type ViewMode = "list" | "icons" | "columns";
 
@@ -27,6 +56,10 @@ export interface FilesActions {
   upload: (files: Array<{ file: File; relDir: string }>, dir: string) => Promise<void>;
   openWith: (entry: FileEntry, target: "app" | "viewer") => void;
   copyText: (text: string, label: string) => void;
+  /** 공유 링크 만들기 다이얼로그 (T11.19) */
+  share: (path: string, isDir: boolean) => void;
+  /** 버전 기록 (T11.9): 파일 정보 보기의 버전 탭 */
+  versions: (path: string) => void;
 }
 
 export interface FilesController {

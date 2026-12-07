@@ -183,6 +183,34 @@ describe("docsAgentTools", () => {
     await t.execute(input, { signal });
     expect(await readFile(path.join(root, "Docs", "b.docx"), "utf8")).toBe("made by docx_edit");
     expect(await new Trash(root).list()).toHaveLength(1);
+    // 🔒 T11.5: 교체 직전 스냅샷(agent/before) → 교체 → 결과(agent/after)
+    expect(ctx.versionCalls).toEqual([
+      { op: "capture", path: "/Docs/b.docx", source: "agent", phase: "before", bundle: false },
+      { op: "capture", path: "/Docs/b.docx", source: "agent", phase: "after", bundle: false },
+    ]);
+  });
+
+  it("🔒 원본 교체/덮어쓰기는 쓰기 직전 스냅샷이 실패하면 원본을 건드리지 않는다", async () => {
+    ctx.versions = {
+      ...ctx.versions,
+      capture: () => Promise.reject(new Error("version store unavailable")),
+    };
+    tools = docsAgentTools(ctx, { root, trash: new Trash(root) });
+    const t = tool("docx_edit");
+    await expect(
+      t.execute(t.input.parse({ input: "/Docs/b.docx", replaceOriginal: true, op: "normalize" }), {
+        signal,
+      }),
+    ).rejects.toThrow(/version store/);
+    expect(await readFile(path.join(root, "Docs", "b.docx"), "utf8")).toBe("docx original");
+    expect(await new Trash(root).list()).toHaveLength(0);
+    const c = tool("create_document");
+    await expect(
+      c.execute(c.input.parse({ path: "/Docs/b.docx", markdown: "# x", overwrite: true }), {
+        signal,
+      }),
+    ).rejects.toThrow(/version store/);
+    expect(await readFile(path.join(root, "Docs", "b.docx"), "utf8")).toBe("docx original");
   });
 
   it("pdf_secure 비밀번호는 승인 카드 입력(userInput)으로만 들어간다", async () => {

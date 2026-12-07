@@ -97,6 +97,19 @@ import {
   TERMINAL_MODULE_ID,
   type TerminalService,
 } from "../terminal/service.ts";
+import {
+  createShareService,
+  SHARE_MODULE_ID,
+  SHARE_SWEEP_JOB,
+  type ShareService,
+} from "../share/service.ts";
+import {
+  createVersionService,
+  VERSIONS_BASELINE_JOB,
+  VERSIONS_MODULE_ID,
+  VERSIONS_PRUNE_JOB,
+  type VersionService,
+} from "../versions/service.ts";
 
 /** docrunner 컨테이너 사용자/그룹 (ADR 037). gateway는 compose group_add로 이 그룹에 들어 있다 */
 const DOCRUNNER_GID = 10001;
@@ -170,6 +183,10 @@ export interface CoreConfig {
   monitor?: { dockerProxyUrl: string | null; project: string };
   /** 폰 연결 (8단계, ADR 040). url이 없으면 kdeconnect 기능이 꺼진다 */
   kdeconnect?: { url: string | null; tokenFile: string | null; inboxDir: string | null };
+  /** 버전 저장소 (11단계, ADR 046). 없으면 `<dataDir>/versions`. 파일 볼륨 밖이어야 한다 */
+  versionsDir?: string;
+  /** 테스트: 외부 변경 디바운스 */
+  versionsDebounceMs?: number;
 }
 
 export interface Core {
@@ -215,6 +232,10 @@ export interface Core {
   aiPolicy: AiPolicyService;
   /** AI 액션 실행기 (10단계, ADR 045) */
   aiActions: AiActionService;
+  /** 버전 히스토리 (11단계, ADR 046, 047) */
+  versions: VersionService;
+  /** 공유 링크 (11단계, ADR 048) */
+  share: ShareService;
   /** 모듈 + 코어 서비스 상태 (`/api/modules/health`, monitor) */
   moduleHealth: () => Promise<Record<string, HealthStatus>>;
   /** 현재 적용 중인 IP allowlist */
@@ -441,7 +462,36 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   });
   const aiPolicy = createAiPolicyService({ db, resources: () => resources });
 
+  // 11단계: 버전 히스토리 (ADR 046, 047)와 공유 링크 (ADR 048)
+  const filesRoot = path.join(config.dataDir, "files");
+  const versions = createVersionService({
+    db,
+    logger: logger.child({ svc: "versions" }),
+    audit,
+    filesRoot,
+    versionsDir: config.versionsDir ?? path.join(config.dataDir, "versions"),
+    getSettings: () => settings.getValues(VERSIONS_MODULE_ID),
+    saveSettings: async (values) => {
+      await settings.save(VERSIONS_MODULE_ID, values, {});
+    },
+    notesVault: async () => {
+      if (!settings.has("notes")) return null;
+      const v = (await settings.getValues("notes"))["vaultPath"];
+      return typeof v === "string" ? v : "/Notes";
+    },
+    ...(config.versionsDebounceMs === undefined ? {} : { debounceMs: config.versionsDebounceMs }),
+  });
+  const share = createShareService({
+    db,
+    logger: logger.child({ svc: "share" }),
+    audit,
+    filesRoot,
+    getSettings: () => settings.getValues(SHARE_MODULE_ID),
+    subscribe: (fn) => settings.subscribe(SHARE_MODULE_ID, fn),
+  });
+
   const modules = loadModules({
+    versions: versions.moduleApi(),
     llm: moduleLlm,
     docs,
     resources,
@@ -470,6 +520,25 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   });
   registry = modules;
   await llm.seedPrices().catch((err: unknown) => logger.warn({ err }, "price seed failed"));
+
+  await opts.jobs.register(VERSIONS_PRUNE_JOB, async () => {
+    await versions.prune();
+  });
+  await opts.jobs.schedule(VERSIONS_PRUNE_JOB, "23 3 * * *");
+  await opts.jobs.register(VERSIONS_BASELINE_JOB, async () => {
+    await versions.baseline();
+  });
+  const enqueueBaseline = () =>
+    void opts.jobs
+      .enqueue(VERSIONS_BASELINE_JOB, {}, { singletonKey: VERSIONS_BASELINE_JOB })
+      .catch((err: unknown) => logger.warn({ err }, "versions baseline enqueue failed"));
+  // 처음 켤 때와 대상(노트 볼트, 기준 폴더, 켜기)이 바뀔 때 기준 버전을 만든다 (T11.6)
+  settings.subscribe(VERSIONS_MODULE_ID, enqueueBaseline);
+  settings.subscribe("notes", enqueueBaseline);
+  await opts.jobs.register(SHARE_SWEEP_JOB, async () => {
+    await share.sweep();
+  });
+  await opts.jobs.schedule(SHARE_SWEEP_JOB, "37 3 * * *");
 
   const aiActions = createAiActionService({
     db,
@@ -673,8 +742,10 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
       { label: "메일", path: path.join(config.dataDir, "mail") },
       { label: "설정", path: config.configDir },
       { label: "캐시", path: config.cacheDir },
+      { label: "버전", path: config.versionsDir ?? path.join(config.dataDir, "versions") },
     ],
     usage: async () => llm.usageSummary("month", (await owner.get())?.timezone ?? "UTC"),
+    versions: () => versions.usage(),
     moduleHealth,
   });
 
@@ -716,11 +787,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     resources,
     aiPolicy,
     aiActions,
+    versions,
+    share,
     moduleHealth,
     allowlist: () => allowlist,
     publicOrigin,
   };
   await modules.init();
+  enqueueBaseline();
   await search.start();
   kdeconnect.start();
   await agent.recover().catch((err: unknown) => logger.warn({ err }, "agent recover failed"));

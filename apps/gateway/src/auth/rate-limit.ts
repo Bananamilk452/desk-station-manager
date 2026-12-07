@@ -120,4 +120,19 @@ export class LoginLimiter {
   reset(): void {
     this.#entries.clear();
   }
+
+  /** 잠기지 않았고 창이 지난 항목을 지운다 (공개 경로처럼 키가 계속 늘 수 있는 곳에서 주기적으로 부른다) */
+  prune(): void {
+    const now = this.#now();
+    for (const [key, e] of this.#entries) {
+      const idle = now - Math.max(e.lastFailureAt, e.windowStart);
+      if (e.lockedUntil <= now && now - e.windowStart >= this.#policy.windowMs) {
+        if (e.failures === 0 || idle > this.#policy.forgetAfterMs) this.#entries.delete(key);
+      }
+    }
+  }
+
+  get size(): number {
+    return this.#entries.size;
+  }
 }

@@ -28,11 +28,20 @@ export function requestContext(opts: {
   };
 }
 
-/** IP allowlist (T1.27). 웹 셸 정적 파일까지 포함해 모든 요청에 적용한다. */
+/** 공개 공유 경로 (T11.15). 인증 밖이고 허용 대역도 따로 쓴다 */
+export function isSharePath(path: string): boolean {
+  return path === "/s" || path.startsWith("/s/");
+}
+
+/**
+ * IP allowlist (T1.27). 웹 셸 정적 파일까지 포함해 모든 요청에 적용한다.
+ * 공유 경로(`/s/*`)만 공유 전용 허용 대역을 쓴다 (T11.18, Q7: 기본은 인터넷).
+ */
 export function ipAllowlist(core: Core): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const ip = c.var.req.ip;
-    if (!core.allowlist().allows(ip)) {
+    const list = isSharePath(c.req.path) ? core.share.allowlist() : core.allowlist();
+    if (!list.allows(ip)) {
       core.logger.warn({ ip, path: c.req.path }, "blocked by ip allowlist");
       throw new AppError(ErrorCode.Forbidden, "허용되지 않은 네트워크에서의 접속입니다");
     }
