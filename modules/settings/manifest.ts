@@ -7,7 +7,12 @@ export const manifest = defineModule({
   version: "1.0.0",
   icon: "⚙️",
   description: "모듈 설정, 보안, 세션, 알림, 감사 로그",
-  app: { defaultSize: { w: 860, h: 600 }, minSize: { w: 560, h: 400 }, singleton: true },
+  app: {
+    defaultSize: { w: 860, h: 600 },
+    minSize: { w: 560, h: 400 },
+    singleton: true,
+    mobile: "full",
+  },
   actions: [
     {
       id: "settings.security",

@@ -1,4 +1,4 @@
-import type { AppProps } from "@desk/module-sdk/web";
+import { useBackStep, useNarrow, type AppProps } from "@desk/module-sdk/web";
 import { cn } from "@desk/ui/lib/utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -10,6 +10,7 @@ import {
   PaletteIcon,
   ScrollTextIcon,
   SearchIcon,
+  Share2Icon,
   ShieldIcon,
   SmartphoneIcon,
   SparklesIcon,
@@ -18,6 +19,7 @@ import { useState, type ComponentType } from "react";
 import "./rjsf.css";
 import { AiSection } from "./sections/Ai.tsx";
 import { AuditSection } from "./sections/Audit.tsx";
+import { CaptureSection } from "./sections/Capture.tsx";
 import { DavSection } from "./sections/Dav.tsx";
 import { GeneralSection } from "./sections/General.tsx";
 import { HistorySection } from "./sections/History.tsx";
@@ -47,6 +49,7 @@ const TABS: Array<{
     Section: NetworkDriveSection,
   },
   { id: "dav", label: "캘린더·연락처 동기화", icon: SmartphoneIcon, Section: DavSection },
+  { id: "capture", label: "빠른 메모·공유", icon: Share2Icon, Section: CaptureSection },
   { id: "notifications", label: "알림", icon: BellIcon, Section: NotificationsSection },
   { id: "search", label: "검색", icon: SearchIcon, Section: SearchSection },
   { id: "ai", label: "AI", icon: SparklesIcon, Section: AiSection },
@@ -61,26 +64,47 @@ const queryClient = new QueryClient({
 
 export default function SettingsApp({ params }: AppProps) {
   const [tab, setTab] = useState(params["tab"] ?? "general");
+  // 좁은 화면 (T13.6): 메뉴 → 항목 한 화면씩. 딥링크(tab)로 열리면 항목부터
+  const [rootRef, narrow] = useNarrow();
+  const [open, setOpen] = useState(params["tab"] !== undefined);
   // 딥링크로 다시 열리면(params.tab 변경) 해당 탭으로 이동한다
   const [lastParam, setLastParam] = useState(params["tab"]);
   if (params["tab"] !== lastParam) {
     setLastParam(params["tab"]);
-    if (params["tab"] !== undefined) setTab(params["tab"]);
+    if (params["tab"] !== undefined) {
+      setTab(params["tab"]);
+      setOpen(true);
+    }
   }
   const current = TABS.find((t) => t.id === tab) ?? TABS[0];
+  useBackStep(narrow && open, () => setOpen(false));
+  const pane = !narrow ? "all" : open ? "section" : "menu";
 
   return (
     <QueryClientProvider client={queryClient}>
-      <div className="flex h-full min-h-0">
+      <div
+        ref={rootRef}
+        className="flex h-full min-h-0"
+        data-testid="settings-app"
+        data-narrow={narrow}
+        data-pane={pane}
+      >
         <nav
-          className="flex w-44 shrink-0 flex-col gap-0.5 border-r bg-sidebar p-2"
+          className={cn(
+            "flex w-44 shrink-0 flex-col gap-0.5 border-r bg-sidebar p-2",
+            narrow && "w-full overflow-y-auto border-r-0 [&>button]:min-h-11",
+            narrow && pane !== "menu" && "hidden",
+          )}
           aria-label="설정 메뉴"
         >
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                setTab(t.id);
+                setOpen(true);
+              }}
               className={cn(
                 "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors",
                 t.id === current?.id
@@ -94,7 +118,13 @@ export default function SettingsApp({ params }: AppProps) {
             </button>
           ))}
         </nav>
-        <div className="min-w-0 flex-1 overflow-auto p-5">
+        <div
+          className={cn(
+            "min-w-0 flex-1 overflow-auto p-5",
+            narrow && "p-3",
+            narrow && pane !== "section" && "hidden",
+          )}
+        >
           {current !== undefined && <current.Section />}
         </div>
       </div>
