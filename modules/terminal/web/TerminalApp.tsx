@@ -3,12 +3,14 @@ import {
   apiRequest,
   ApiRequestError,
   useHost,
+  useNarrow,
   type AppProps,
   type HostApi,
 } from "@desk/module-sdk/web";
 import { terminalServerMessageSchema, terminalStatusSchema } from "@desk/shared";
 import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
+import { cn } from "@desk/ui/lib/utils";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { ClipboardPasteIcon, CopyIcon, PlugIcon, RotateCcwIcon } from "lucide-react";
@@ -68,6 +70,9 @@ interface Ctl {
   fit: FitAddon | null;
   sock: WebSocket | null;
   pendingRun: { run: string; rid: string } | null;
+  /** 보조 키 줄의 Ctrl: 켜져 있으면 다음 입력 한 글자를 Ctrl 조합으로 보낸다 */
+  ctrl: boolean;
+  setCtrl: (on: boolean) => void;
   setState: (s: State) => void;
   setMessage: (m: string | null | ((prev: string | null) => string | null)) => void;
 }
@@ -77,6 +82,30 @@ function send(ctl: Ctl, m: unknown) {
   if (ws !== null && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
 }
 
+/** 한 글자를 Ctrl 조합 제어 문자로 (a → \x01, [ → ESC). 해당이 없으면 그대로 */
+function withCtrl(data: string): string {
+  if (data.length !== 1) return data;
+  const c = data.toUpperCase().charCodeAt(0);
+  if (c >= 0x40 && c <= 0x5f) return String.fromCharCode(c & 0x1f);
+  if (data === " ") return "\x00";
+  if (data === "?") return "\x7f";
+  return data;
+}
+
+// 좁은 화면 (모바일) 보조 키 줄: 폰 키보드에 없는 키
+const EXTRA_KEYS: { label: string; aria: string; seq: (appCursor: boolean) => string }[] = [
+  { label: "Esc", aria: "Esc", seq: () => "\x1b" },
+  { label: "Tab", aria: "Tab", seq: () => "\t" },
+  { label: "←", aria: "왼쪽", seq: (a) => (a ? "\x1bOD" : "\x1b[D") },
+  { label: "↑", aria: "위", seq: (a) => (a ? "\x1bOA" : "\x1b[A") },
+  { label: "↓", aria: "아래", seq: (a) => (a ? "\x1bOB" : "\x1b[B") },
+  { label: "→", aria: "오른쪽", seq: (a) => (a ? "\x1bOC" : "\x1b[C") },
+  { label: "|", aria: "파이프", seq: () => "|" },
+  { label: "-", aria: "빼기", seq: () => "-" },
+  { label: "/", aria: "슬래시", seq: () => "/" },
+  { label: "~", aria: "물결", seq: () => "~" },
+];
+
 async function copySelection(ctl: Ctl) {
   const sel = ctl.term?.getSelection() ?? "";
   if (sel !== "") await navigator.clipboard.writeText(sel).catch(() => undefined);
@@ -85,6 +114,22 @@ async function copySelection(ctl: Ctl) {
 async function pasteClipboard(ctl: Ctl) {
   const text = await navigator.clipboard.readText().catch(() => "");
   if (text !== "") ctl.term?.paste(text);
+}
+
+function toggleCtrl(ctl: Ctl) {
+  ctl.ctrl = !ctl.ctrl;
+  ctl.setCtrl(ctl.ctrl);
+}
+
+function setFontSize(ctl: Ctl, size: number) {
+  const t = ctl.term;
+  if (t === null || t.options.fontSize === size) return;
+  t.options.fontSize = size;
+  try {
+    ctl.fit?.fit();
+  } catch {
+    // 크기가 0일 때
+  }
 }
 
 async function connect(ctl: Ctl, host: HostApi) {
@@ -182,7 +227,15 @@ function mountTerminal(ctl: Ctl, el: HTMLElement, host: HostApi, windowId: strin
     }
     return true;
   });
-  const d1 = t.onData((data) => send(ctl, { type: "input", data }));
+  const d1 = t.onData((data) => {
+    if (ctl.ctrl) {
+      ctl.ctrl = false;
+      ctl.setCtrl(false);
+      send(ctl, { type: "input", data: withCtrl(data) });
+      return;
+    }
+    send(ctl, { type: "input", data });
+  });
   const d2 = t.onResize(({ cols, rows }) => send(ctl, { type: "resize", cols, rows }));
   const ro = new ResizeObserver(() => {
     try {
@@ -210,16 +263,21 @@ export default function TerminalApp({ windowId, params }: AppProps) {
   const box = useRef<HTMLDivElement | null>(null);
   const [state, setState] = useState<State>("idle");
   const [message, setMessage] = useState<string | null>(null);
+  const [ctrlOn, setCtrl] = useState(false);
   const [ctl] = useState<Ctl>(() => ({
     term: null,
     fit: null,
     sock: null,
     pendingRun: takeRun(params),
+    ctrl: false,
+    setCtrl,
     setState,
     setMessage,
   }));
+  const [rootRef, narrow] = useNarrow();
   const copy = () => copySelection(ctl);
   const paste = () => pasteClipboard(ctl);
+  const press = (seq: string) => ctl.term?.input(seq, true);
 
   useEffect(() => {
     const el = box.current;
@@ -227,13 +285,23 @@ export default function TerminalApp({ windowId, params }: AppProps) {
     return mountTerminal(ctl, el, host, windowId);
   }, [ctl, host, windowId]);
 
+  // 좁은 화면 (모바일): 글자를 조금 줄여 열 수를 확보한다. 키보드로 높이가 바뀌는 것은 ResizeObserver가 맞춘다
+  useEffect(() => setFontSize(ctl, narrow ? 12 : 13), [ctl, narrow]);
+
   return (
     <div
+      ref={rootRef}
       className="flex h-full min-h-0 flex-col bg-[#1d1722]"
       data-testid="terminal"
       data-state={state}
+      data-narrow={narrow}
     >
-      <div className="flex items-center gap-2 border-b border-white/10 bg-background px-3 py-1.5 text-xs">
+      <div
+        className={cn(
+          "flex items-center gap-2 border-b border-white/10 bg-background px-3 py-1.5 text-xs",
+          narrow && "py-1 pr-1",
+        )}
+      >
         <Badge
           variant={state === "open" ? "secondary" : state === "closed" ? "destructive" : "outline"}
         >
@@ -254,30 +322,45 @@ export default function TerminalApp({ windowId, params }: AppProps) {
             {message}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-1">
-          <Button size="sm" variant="ghost" onClick={() => void copy()} title="복사 (Ctrl+Shift+C)">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <Button
+            size={narrow ? "icon" : "sm"}
+            variant="ghost"
+            className={cn(narrow && "touch-target")}
+            onClick={() => void copy()}
+            title="복사 (Ctrl+Shift+C)"
+            aria-label={narrow ? "복사" : undefined}
+          >
             <CopyIcon />
-            복사
+            {!narrow && "복사"}
           </Button>
           <Button
-            size="sm"
+            size={narrow ? "icon" : "sm"}
             variant="ghost"
+            className={cn(narrow && "touch-target")}
             onClick={() => void paste()}
             title="붙여넣기 (Ctrl+Shift+V)"
+            aria-label={narrow ? "붙여넣기" : undefined}
           >
             <ClipboardPasteIcon />
-            붙여넣기
+            {!narrow && "붙여넣기"}
           </Button>
           {state === "closed" ? (
-            <Button size="sm" onClick={() => void connect(ctl, host)}>
+            <Button
+              size="sm"
+              className={cn(narrow && "h-9")}
+              onClick={() => void connect(ctl, host)}
+            >
               <RotateCcwIcon />
               다시 연결
             </Button>
           ) : (
-            <Button size="sm" variant="ghost" disabled>
-              <PlugIcon />
-              세션
-            </Button>
+            !narrow && (
+              <Button size="sm" variant="ghost" disabled>
+                <PlugIcon />
+                세션
+              </Button>
+            )
           )}
         </div>
       </div>
@@ -286,6 +369,39 @@ export default function TerminalApp({ windowId, params }: AppProps) {
         className="min-h-0 flex-1 overflow-hidden p-1.5"
         data-testid="terminal-screen"
       />
+      {narrow && (
+        <div
+          className="flex shrink-0 gap-1 overflow-x-auto border-t border-white/10 bg-background p-1"
+          role="toolbar"
+          aria-label="보조 키"
+          data-testid="terminal-extra-keys"
+        >
+          <Button
+            size="sm"
+            variant={ctrlOn ? "default" : "outline"}
+            className="h-10 min-w-11 shrink-0 font-mono"
+            aria-pressed={ctrlOn}
+            // 누를 때 터미널 포커스(폰 키보드)를 뺏지 않게
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => toggleCtrl(ctl)}
+          >
+            Ctrl
+          </Button>
+          {EXTRA_KEYS.map((k) => (
+            <Button
+              key={k.label}
+              size="sm"
+              variant="outline"
+              className="h-10 min-w-11 shrink-0 font-mono"
+              aria-label={k.aria}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => press(k.seq(ctl.term?.modes.applicationCursorKeysMode === true))}
+            >
+              {k.label}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

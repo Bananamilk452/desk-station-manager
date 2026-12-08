@@ -8,7 +8,7 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "⌨️",
   description: "터미널 컨테이너(작업 환경) 셸. 열 때마다 본인 확인",
-  app: { defaultSize: { w: 900, h: 560 }, minSize: { w: 420, h: 260 } },
+  app: { defaultSize: { w: 900, h: 560 }, minSize: { w: 420, h: 260 }, mobile: "full" },
   settings: { scope: "system", schema: terminalSettingsSchema },
   actions: [
     {
