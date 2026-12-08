@@ -7,7 +7,12 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "📊",
   description: "컨테이너 상태와 로그, 호스트 지표, 디스크, LLM 비용, 모듈 상태",
-  app: { defaultSize: { w: 1080, h: 720 }, minSize: { w: 640, h: 420 }, singleton: true },
+  app: {
+    defaultSize: { w: 1080, h: 720 },
+    minSize: { w: 640, h: 420 },
+    singleton: true,
+    mobile: "full",
+  },
   widgets: [
     {
       id: "monitor.system",

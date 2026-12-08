@@ -1,4 +1,11 @@
-import { apiRequest, ApiRequestError, useHost, type AppProps } from "@desk/module-sdk/web";
+import {
+  apiRequest,
+  ApiRequestError,
+  useBackStep,
+  useHost,
+  useNarrow,
+  type AppProps,
+} from "@desk/module-sdk/web";
 import {
   containerListSchema,
   containerLogsSchema,
@@ -12,8 +19,9 @@ import { Button } from "@desk/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@desk/ui/components/card";
 import { Progress } from "@desk/ui/components/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@desk/ui/components/tabs";
+import { cn } from "@desk/ui/lib/utils";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { RefreshCwIcon, ScrollTextIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, RefreshCwIcon, ScrollTextIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 // 모니터 앱 (T7.9~T7.12): 개요(호스트/디스크/Docker/LLM 비용/백업/모듈 상태) + 컨테이너(상태, CPU/메모리, 로그 tail)
@@ -68,24 +76,36 @@ export default function MonitorApp(props: AppProps) {
 
 function Monitor({ params }: AppProps) {
   const [tab, setTab] = useState<Tab>(TABS.find((t) => t === params["tab"]) ?? "overview");
+  const [ref, narrow] = useNarrow();
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="monitor">
+    <div
+      ref={ref}
+      className="flex h-full min-h-0 flex-col"
+      data-testid="monitor"
+      data-narrow={narrow}
+    >
       <Tabs
         value={tab}
         onValueChange={(v) => setTab(TABS.find((t) => t === v) ?? "overview")}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="flex items-center gap-2 border-b px-4 py-2">
+        <div className={cn("flex items-center gap-2 border-b py-2", narrow ? "px-3" : "px-4")}>
           <TabsList>
             <TabsTrigger value="overview">개요</TabsTrigger>
             <TabsTrigger value="containers">컨테이너</TabsTrigger>
           </TabsList>
         </div>
-        <TabsContent value="overview" className="min-h-0 flex-1 overflow-auto p-4">
-          <Overview />
+        <TabsContent
+          value="overview"
+          className={cn("min-h-0 flex-1 overflow-auto", narrow ? "p-3" : "p-4")}
+        >
+          <Overview narrow={narrow} />
         </TabsContent>
-        <TabsContent value="containers" className="min-h-0 flex-1 overflow-auto p-4">
-          <Containers />
+        <TabsContent
+          value="containers"
+          className={cn("min-h-0 flex-1 overflow-auto", narrow ? "p-3" : "p-4")}
+        >
+          <Containers narrow={narrow} />
         </TabsContent>
       </Tabs>
     </div>
@@ -106,16 +126,18 @@ function Meter({
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex justify-between text-xs">
-        <span>{label}</span>
-        <span className="text-muted-foreground">{text}</span>
+      <div className="flex justify-between gap-2 text-xs">
+        <span className="min-w-0 truncate" title={label}>
+          {label}
+        </span>
+        <span className="shrink-0 text-muted-foreground">{text}</span>
       </div>
       <Progress value={pct} className={pct > 90 ? "[&>*]:bg-destructive" : ""} />
     </div>
   );
 }
 
-function Overview() {
+function Overview({ narrow }: { narrow: boolean }) {
   const q = useQuery({
     queryKey: ["monitor", "overview"],
     queryFn: () => apiRequest("/api/monitor/overview", { schema: monitorOverviewSchema }),
@@ -126,7 +148,7 @@ function Overview() {
   if (d === undefined) return <p className="text-sm text-muted-foreground">불러오는 중…</p>;
   return (
     <div
-      className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3"
+      className={cn("grid grid-cols-1 gap-3", !narrow && "md:grid-cols-2 xl:grid-cols-3")}
       data-testid="monitor-overview"
     >
       <HostCard d={d} />
@@ -135,7 +157,7 @@ function Overview() {
       <LlmCard d={d} />
       <BackupCard d={d} />
       <VersionsCard d={d} />
-      <ModulesCard d={d} />
+      <ModulesCard d={d} narrow={narrow} />
     </div>
   );
 }
@@ -338,19 +360,27 @@ function VersionsCard({ d }: { d: MonitorOverview }) {
   );
 }
 
-function ModulesCard({ d }: { d: MonitorOverview }) {
+function ModulesCard({ d, narrow }: { d: MonitorOverview; narrow: boolean }) {
   const entries = Object.entries(d.modules).toSorted(([a], [b]) => a.localeCompare(b));
   return (
-    <Card data-testid="monitor-modules" className="md:col-span-2 xl:col-span-3">
+    <Card
+      data-testid="monitor-modules"
+      className={narrow ? undefined : "md:col-span-2 xl:col-span-3"}
+    >
       <CardHeader>
         <CardTitle>모듈/서비스 상태</CardTitle>
       </CardHeader>
-      <CardContent className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm md:grid-cols-2 xl:grid-cols-3">
+      <CardContent
+        className={cn(
+          "grid grid-cols-1 gap-x-6 gap-y-1 text-sm",
+          !narrow && "md:grid-cols-2 xl:grid-cols-3",
+        )}
+      >
         {entries.length === 0 && (
           <p className="text-muted-foreground">상태를 알려 준 모듈이 없습니다</p>
         )}
         {entries.map(([id, h]) => (
-          <div key={id} className="flex items-center gap-2" data-testid="module-health">
+          <div key={id} className="flex min-w-0 items-center gap-2" data-testid="module-health">
             <Badge
               variant={
                 h.status === "ok" ? "secondary" : h.status === "down" ? "destructive" : "default"
@@ -378,7 +408,12 @@ function stateVariant(c: ContainerInfo): "secondary" | "destructive" | "outline"
   return "secondary";
 }
 
-function Containers() {
+// 모듈 수준 함수라 마운트 때 한 번만 불린다 (목록 아래쪽에서 로그를 열어도 처음부터 보이게)
+function scrollToTop(el: HTMLElement | null) {
+  el?.scrollIntoView({ block: "start" });
+}
+
+function Containers({ narrow }: { narrow: boolean }) {
   const host = useHost();
   const q = useQuery({
     queryKey: ["monitor", "containers"],
@@ -387,6 +422,8 @@ function Containers() {
   });
   const [logs, setLogs] = useState<ContainerLogs | null>(null);
   const [logError, setLogError] = useState<string | null>(null);
+  // 좁은 화면 (모바일): 로그는 목록 대신 한 화면으로 열고 뒤로 가기로 닫는다
+  useBackStep(narrow && logs !== null, () => setLogs(null));
   const openLogs = async (c: ContainerInfo) => {
     setLogError(null);
     try {
@@ -405,11 +442,50 @@ function Containers() {
   const d = q.data;
   if (d === undefined) return <p className="text-sm text-muted-foreground">불러오는 중…</p>;
   if (!d.available) return <p className="text-sm text-destructive">{d.error}</p>;
+  if (narrow && logs !== null)
+    return (
+      <div
+        ref={scrollToTop}
+        className="flex flex-col rounded-md border"
+        data-testid="container-logs"
+      >
+        <div className="flex items-center gap-2 border-b px-1 py-1 text-xs">
+          <Button
+            size="icon"
+            variant="ghost"
+            className="touch-target"
+            aria-label="컨테이너 목록"
+            onClick={() => setLogs(null)}
+            data-testid="container-logs-back"
+          >
+            <ChevronLeftIcon />
+          </Button>
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-medium">{logs.name}</div>
+            <div className="text-muted-foreground">
+              최근 {logs.lines.length}줄 · 시크릿 값은 가려집니다
+            </div>
+          </div>
+        </div>
+        <pre className="bg-[#1d1722] p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-[#f3e8ee]">
+          {logs.lines.map((l, i) => (
+            <div key={i} className={l.stream === "stderr" ? "text-[#ff9aac]" : undefined}>
+              {l.text}
+            </div>
+          ))}
+        </pre>
+      </div>
+    );
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span>컨테이너 {d.items.length}개 · 10초마다 갱신</span>
-        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => void q.refetch()}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className={cn("ml-auto", narrow && "h-11")}
+          onClick={() => void q.refetch()}
+        >
           <RefreshCwIcon />
           새로고침
         </Button>
@@ -441,66 +517,111 @@ function Containers() {
           </pre>
         </div>
       )}
-      <table className="w-full text-sm" data-testid="container-table">
-        <thead className="text-left text-xs text-muted-foreground">
-          <tr className="border-b">
-            <th className="py-1.5 font-normal">서비스</th>
-            <th className="font-normal">상태</th>
-            <th className="font-normal">CPU</th>
-            <th className="font-normal">메모리</th>
-            <th className="font-normal">이미지</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
+      {narrow ? (
+        <ul className="flex flex-col divide-y rounded-md border" data-testid="container-table">
           {d.items.map((c) => (
-            <tr
+            <li
               key={c.id}
-              className="border-b last:border-0"
+              className="flex items-start gap-2 p-3 text-sm"
               data-testid="container-row"
               data-service={c.service ?? c.name}
             >
-              <td className="py-1.5">
-                <div className="font-medium">{c.service ?? c.name}</div>
-                <div className="text-xs text-muted-foreground">{c.name}</div>
-              </td>
-              <td>
-                <Badge variant={stateVariant(c)}>
-                  {c.state}
-                  {c.health !== null ? ` · ${c.health}` : ""}
-                </Badge>
-                <div className="text-xs text-muted-foreground">{c.status}</div>
-              </td>
-              <td className="tabular-nums">
-                {c.cpuPercent === null ? "-" : `${c.cpuPercent.toFixed(1)}%`}
-              </td>
-              <td className="tabular-nums">
-                {formatBytes(c.memUsage)}
-                {c.memLimit !== null && c.memUsage !== null && (
-                  <span className="text-xs text-muted-foreground">
-                    {" "}
-                    / {formatBytes(c.memLimit)}
-                  </span>
-                )}
-              </td>
-              <td className="max-w-48 truncate text-xs text-muted-foreground" title={c.image}>
-                {c.image}
-              </td>
-              <td className="text-right">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void openLogs(c)}
-                  aria-label={`${c.service ?? c.name} 로그`}
-                >
-                  <ScrollTextIcon />
-                  로그
-                </Button>
-              </td>
-            </tr>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="min-w-0 truncate font-medium">{c.service ?? c.name}</span>
+                  <Badge variant={stateVariant(c)} className="shrink-0">
+                    {c.state}
+                    {c.health !== null ? ` · ${c.health}` : ""}
+                  </Badge>
+                </div>
+                <div className="truncate text-xs text-muted-foreground">
+                  {c.name} · {c.status}
+                </div>
+                <div className="text-xs tabular-nums">
+                  CPU {c.cpuPercent === null ? "-" : `${c.cpuPercent.toFixed(1)}%`} · 메모리{" "}
+                  {formatBytes(c.memUsage)}
+                  {c.memLimit !== null && c.memUsage !== null && (
+                    <span className="text-muted-foreground"> / {formatBytes(c.memLimit)}</span>
+                  )}
+                </div>
+                <div className="truncate text-xs text-muted-foreground" title={c.image}>
+                  {c.image}
+                </div>
+              </div>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="touch-target shrink-0"
+                onClick={() => void openLogs(c)}
+                aria-label={`${c.service ?? c.name} 로그`}
+              >
+                <ScrollTextIcon />
+              </Button>
+            </li>
           ))}
-        </tbody>
-      </table>
+        </ul>
+      ) : (
+        <table className="w-full text-sm" data-testid="container-table">
+          <thead className="text-left text-xs text-muted-foreground">
+            <tr className="border-b">
+              <th className="py-1.5 font-normal">서비스</th>
+              <th className="font-normal">상태</th>
+              <th className="font-normal">CPU</th>
+              <th className="font-normal">메모리</th>
+              <th className="font-normal">이미지</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {d.items.map((c) => (
+              <tr
+                key={c.id}
+                className="border-b last:border-0"
+                data-testid="container-row"
+                data-service={c.service ?? c.name}
+              >
+                <td className="py-1.5">
+                  <div className="font-medium">{c.service ?? c.name}</div>
+                  <div className="text-xs text-muted-foreground">{c.name}</div>
+                </td>
+                <td>
+                  <Badge variant={stateVariant(c)}>
+                    {c.state}
+                    {c.health !== null ? ` · ${c.health}` : ""}
+                  </Badge>
+                  <div className="text-xs text-muted-foreground">{c.status}</div>
+                </td>
+                <td className="tabular-nums">
+                  {c.cpuPercent === null ? "-" : `${c.cpuPercent.toFixed(1)}%`}
+                </td>
+                <td className="tabular-nums">
+                  {formatBytes(c.memUsage)}
+                  {c.memLimit !== null && c.memUsage !== null && (
+                    <span className="text-xs text-muted-foreground">
+                      {" "}
+                      / {formatBytes(c.memLimit)}
+                    </span>
+                  )}
+                </td>
+                <td className="max-w-48 truncate text-xs text-muted-foreground" title={c.image}>
+                  {c.image}
+                </td>
+                <td className="text-right">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void openLogs(c)}
+                    aria-label={`${c.service ?? c.name} 로그`}
+                  >
+                    <ScrollTextIcon />
+                    로그
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
