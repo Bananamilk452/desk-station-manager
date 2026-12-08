@@ -691,8 +691,10 @@ function ConfirmStep({ state, onDone }: { state: SetupState; onDone: () => void 
 function OptionalStep() {
   const navigate = useNavigate();
   const [pushMsg, setPushMsg] = useState<string | null>(null);
-  // 딥링크(/app/llm-settings)로 가면 셸이 로그인 뒤 그 앱 창을 연다 (router.tsx)
-  const [openLlm, setOpenLlm] = useState(false);
+  // 딥링크(/app/<appId>)로 가면 셸이 로그인 뒤 그 앱 창을 연다 (router.tsx). 딥링크는 앱 하나만 열 수 있다
+  const [openAfter, setOpenAfter] = useState<"llm-settings" | "accounts" | null>(null);
+  const toggleOpen = (appId: "llm-settings" | "accounts", on: boolean) =>
+    setOpenAfter(on ? appId : (cur) => (cur === appId ? null : cur));
   const { busy, run } = useAction();
   return (
     <>
@@ -747,8 +749,8 @@ function OptionalStep() {
               </p>
               <label className="mt-2 flex items-center gap-2 text-sm">
                 <Checkbox
-                  checked={openLlm}
-                  onCheckedChange={(v) => setOpenLlm(v === true)}
+                  checked={openAfter === "llm-settings"}
+                  onCheckedChange={(v) => toggleOpen("llm-settings", v === true)}
                   data-testid="setup-open-llm"
                 />
                 바탕화면에서 LLM 설정 열기
@@ -756,22 +758,33 @@ function OptionalStep() {
             </div>
           </div>
         </div>
-        <div className="flex items-center justify-between gap-3 rounded-md border p-3 opacity-70">
+        <div className="flex items-start justify-between gap-3 rounded-md border p-3">
           <div className="flex items-start gap-2">
-            <LinkIcon className="mt-0.5 size-4" />
+            <LinkIcon className="mt-0.5 size-4 text-primary" />
             <div>
               <p className="text-sm font-medium">외부 계정 연결 (Google, Microsoft 등)</p>
-              <p className="text-xs text-muted-foreground">3단계(연결된 계정)에서 제공됩니다.</p>
+              <p className="text-xs text-muted-foreground">
+                메일, 캘린더, 연락처에 쓸 Google, Microsoft, IMAP/SMTP, CalDAV/CardDAV 계정은
+                바탕화면의 “연결된 계정” 앱에서 연결합니다. Google과 Microsoft는 OAuth 클라이언트
+                등록과 HTTPS 공개 주소가 필요하며, 등록 방법은 앱 안에서 안내합니다.
+              </p>
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={openAfter === "accounts"}
+                  onCheckedChange={(v) => toggleOpen("accounts", v === true)}
+                  data-testid="setup-open-accounts"
+                />
+                바탕화면에서 연결된 계정 열기
+              </label>
             </div>
           </div>
-          <Badge variant="outline">준비 중</Badge>
         </div>
       </CardContent>
       <CardFooter className="justify-end">
         <Button
           onClick={() =>
-            void (openLlm
-              ? navigate({ to: "/app/$appId", params: { appId: "llm-settings" } })
+            void (openAfter !== null
+              ? navigate({ to: "/app/$appId", params: { appId: openAfter } })
               : navigate({ to: "/" }))
           }
         >
