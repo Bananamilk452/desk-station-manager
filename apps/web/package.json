@@ -18,8 +18,6 @@
     "@desk/module-backup": "workspace:*",
     "@desk/module-calendar": "workspace:*",
     "@desk/module-contacts": "workspace:*",
-    "@desk/module-demo-clock": "workspace:*",
-    "@desk/module-demo-notepad": "workspace:*",
     "@desk/module-files": "workspace:*",
     "@desk/module-kdeconnect": "workspace:*",
     "@desk/module-llm-settings": "workspace:*",

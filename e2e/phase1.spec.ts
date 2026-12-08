@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// 1단계 완료 기준 (TASK): 마법사를 마친 뒤 로그인하고, 더미 모듈 창 2개를 띄우고, 테스트 알림을 받는다.
+// 1단계 완료 기준 (TASK): 마법사를 마친 뒤 로그인하고, 모듈 창 여러 개를 띄우고, 테스트 알림을 받는다.
+// (데모 모듈 demo-clock/demo-notepad는 제거되어 모니터/메모/할 일 앱으로 대신 검증한다)
 // 새로 설치된 인스턴스가 필요하다 (DESK_SETUP_TOKEN=E2E_SETUP_TOKEN으로 띄운 gateway).
 // E2E_SCREENSHOTS=1이면 docs/screenshots/phase-1/에 화면을 남긴다.
 
@@ -133,23 +134,18 @@ async function openFromLauncher(page: Page, name: string) {
     .click();
 }
 
-test("셸: 더미 모듈 창 2개, singleton, 드래그 스냅, 최소화/복원, 레이아웃 복원", async ({
-  page,
-}) => {
+test("셸: 창 여러 개, singleton, 드래그 스냅, 최소화/복원, 레이아웃 복원", async ({ page }) => {
   await login(page);
-  await openFromLauncher(page, "시계 (데모)");
-  await expect(page.getByTestId("clock-time")).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
-  await openFromLauncher(page, "메모장 (데모)");
-  await openFromLauncher(page, "메모장 (데모)");
+  await openFromLauncher(page, "모니터");
+  await openFromLauncher(page, "메모");
+  await openFromLauncher(page, "메모");
   const windows = page.getByTestId("window");
   await expect(windows).toHaveCount(3);
-  // singleton: 시계는 다시 열어도 하나
-  await openFromLauncher(page, "시계 (데모)");
-  await expect(page.locator('[data-testid=window][data-app="demo-clock"]')).toHaveCount(1);
+  // singleton: 모니터는 다시 열어도 하나
+  await openFromLauncher(page, "모니터");
+  await expect(page.locator('[data-testid=window][data-app="monitor"]')).toHaveCount(1);
 
-  const notepads = page.locator('[data-testid=window][data-app="demo-notepad"]');
-  await notepads.first().getByLabel("메모 내용").fill("벚꽃 구경 계획\n- 토요일 오전\n- 도시락");
-  await expect(page.getByTestId("taskbar")).toContainText("벚꽃 구경 계획");
+  const notepads = page.locator('[data-testid=window][data-app="notes"]');
 
   // 제목 표시줄을 화면 왼쪽 끝으로 끌면 왼쪽 반으로 스냅
   const desktop = (await page.getByTestId("desktop").boundingBox()) ?? {
@@ -166,23 +162,23 @@ test("셸: 더미 모듈 창 2개, singleton, 드래그 스냅, 최소화/복원
     await page.mouse.move(x, y, { steps: 12 });
     await page.mouse.up();
   };
-  // 겹친 창 뒤에 있을 수 있으므로 작업표시줄에서 먼저 앞으로 가져온다 (순서: 시계, 메모장1, 메모장2)
+  // 겹친 창 뒤에 있을 수 있으므로 작업표시줄에서 먼저 앞으로 가져온다 (순서: 모니터, 메모1, 메모2)
   const taskbarItems = page.getByTestId("taskbar-item");
   await taskbarItems.nth(1).click();
   await dragTo(notepads.first().getByTestId("window-titlebar"), desktop.x + 2, desktop.y + 300);
   await expect(notepads.first()).toHaveCSS("left", "0px");
   await expect(notepads.first()).toHaveCSS("width", `${Math.round(desktop.width / 2)}px`);
 
-  const clock = page.locator('[data-testid=window][data-app="demo-clock"]');
+  const monitor = page.locator('[data-testid=window][data-app="monitor"]');
   await taskbarItems.nth(0).click();
   await dragTo(
-    clock.getByTestId("window-titlebar"),
+    monitor.getByTestId("window-titlebar"),
     desktop.x + desktop.width - 2,
     desktop.y + 300,
   );
-  await expect(clock).toHaveCSS("left", `${Math.round(desktop.width / 2)}px`);
+  await expect(monitor).toHaveCSS("left", `${Math.round(desktop.width / 2)}px`);
 
-  // 두 번째 메모장은 가운데 쪽으로 옮긴다
+  // 두 번째 메모는 가운데 쪽으로 옮긴다
   await taskbarItems.nth(2).click();
   await dragTo(
     notepads.nth(1).getByTestId("window-titlebar"),
@@ -201,13 +197,13 @@ test("셸: 더미 모듈 창 2개, singleton, 드래그 스냅, 최소화/복원
   await page.waitForTimeout(1200);
   await page.reload();
   await expect(page.getByTestId("window")).toHaveCount(3);
-  await expect(page.locator('[data-testid=window][data-app="demo-clock"]')).toHaveCSS(
+  await expect(page.locator('[data-testid=window][data-app="monitor"]')).toHaveCSS(
     "left",
     `${Math.round(desktop.width / 2)}px`,
   );
 });
 
-test("알림: 테스트 알림 토스트 + 알림 센터, 모듈 알림, 딥링크", async ({ page }) => {
+test("알림: 테스트 알림 토스트 + 알림 센터, 딥링크", async ({ page }) => {
   await login(page);
   await openFromLauncher(page, "설정");
   const settings = page.locator('[data-testid=window][data-app="settings"]');
@@ -218,15 +214,9 @@ test("알림: 테스트 알림 토스트 + 알림 센터, 모듈 알림, 딥링�
   await expect(toast).toBeVisible();
   await shot(page, "11-notification-toast");
 
-  // 모듈(시계)이 보낸 알림
-  await openFromLauncher(page, "시계 (데모)");
-  await page.getByRole("button", { name: "알람 알림 보내기" }).click();
-  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "알람" })).toBeVisible();
-
   await page.getByTestId("notification-bell").click();
   const center = page.getByRole("dialog", { name: "알림 센터" });
   await expect(center).toContainText("테스트 알림");
-  await expect(center).toContainText("⏰ 알람");
   await shot(page, "12-notification-center");
   await center.getByRole("button", { name: "모두 읽음" }).click();
   await expect(page.getByTestId("notification-bell")).toHaveAccessibleName(
@@ -257,10 +247,10 @@ test("설정: 모듈 설정 폼, 보안(재인증), 기기 목록, 테마", asyn
   await settings.getByRole("button", { name: "최대화" }).click();
 
   await settings.getByRole("button", { name: "앱 설정" }).click();
-  const clockCard = settings.getByTestId("module-settings-demo-clock");
-  await expect(clockCard).toBeVisible();
-  await clockCard.getByLabel("알람 알림 문구", { exact: true }).fill("벚꽃이 피었습니다");
-  await clockCard.getByRole("button", { name: "저장" }).click();
+  const tasksCard = settings.getByTestId("module-settings-tasks");
+  await expect(tasksCard).toBeVisible();
+  await tasksCard.getByLabel("날짜만 있는 마감의 알림 시각", { exact: true }).fill("08:30");
+  await tasksCard.getByRole("button", { name: "저장" }).click();
   await expect(
     page.locator("[data-sonner-toast]").filter({ hasText: "설정을 저장했습니다" }),
   ).toBeVisible();
@@ -278,8 +268,7 @@ test("설정: 모듈 설정 폼, 보안(재인증), 기기 목록, 테마", asyn
   await settings.getByRole("button", { name: "다크" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await settings.getByRole("button", { name: "이전 크기로" }).click();
-  await openFromLauncher(page, "메모장 (데모)");
-  await page.getByLabel("메모 내용").last().fill("밤 벚꽃 🌸");
+  await openFromLauncher(page, "메모");
   await expect(page.getByRole("dialog", { name: "앱 런처" })).toBeHidden();
   await shot(page, "17-dark-theme");
   await page.getByTestId("taskbar-item").first().click();

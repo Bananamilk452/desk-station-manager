@@ -5,8 +5,6 @@ import { webModule as backup } from "@desk/module-backup/web";
 import { webModule as calendar } from "@desk/module-calendar/web";
 import { webModule as contacts } from "@desk/module-contacts/web";
 import type { WebModule } from "@desk/module-sdk/web";
-import { webModule as demoClock } from "@desk/module-demo-clock/web";
-import { webModule as demoNotepad } from "@desk/module-demo-notepad/web";
 import { webModule as files } from "@desk/module-files/web";
 import { webModule as kdeconnect } from "@desk/module-kdeconnect/web";
 import { webModule as llmSettings } from "@desk/module-llm-settings/web";
@@ -35,8 +33,6 @@ export const webModules: WebModule[] = [
   accounts,
   llmSettings,
   settings,
-  demoClock,
-  demoNotepad,
 ];
 
 export const webModuleMap = new Map(webModules.map((m) => [m.manifest.id, m]));

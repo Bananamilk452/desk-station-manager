@@ -245,12 +245,6 @@ importers:
       '@desk/module-contacts':
         specifier: workspace:*
         version: link:../../modules/contacts
-      '@desk/module-demo-clock':
-        specifier: workspace:*
-        version: link:../../modules/demo-clock
-      '@desk/module-demo-notepad':
-        specifier: workspace:*
-        version: link:../../modules/demo-notepad
       '@desk/module-files':
         specifier: workspace:*
         version: link:../../modules/files
@@ -366,12 +360,6 @@ importers:
       '@desk/module-contacts':
         specifier: workspace:*
         version: link:../../modules/contacts
-      '@desk/module-demo-clock':
-        specifier: workspace:*
-        version: link:../../modules/demo-clock
-      '@desk/module-demo-notepad':
-        specifier: workspace:*
-        version: link:../../modules/demo-notepad
       '@desk/module-files':
         specifier: workspace:*
         version: link:../../modules/files
@@ -737,53 +725,6 @@ importers:
       '@types/papaparse':
         specifier: 5.5.2
         version: 5.5.2
-      '@types/react':
-        specifier: 19.3.3
-        version: 19.3.3
-      react:
-        specifier: 19.3.1
-        version: 19.3.1
-
-  modules/demo-clock:
-    dependencies:
-      '@desk/module-sdk':
-        specifier: workspace:*
-        version: link:../../packages/module-sdk
-      '@desk/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
-      '@desk/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-      hono:
-        specifier: 4.13.23
-        version: 4.13.23
-      lucide-react:
-        specifier: 1.86.0
-        version: 1.86.0(@types/react@19.3.3)(react@19.3.1)
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@types/react':
-        specifier: 19.3.3
-        version: 19.3.3
-      react:
-        specifier: 19.3.1
-        version: 19.3.1
-
-  modules/demo-notepad:
-    dependencies:
-      '@desk/module-sdk':
-        specifier: workspace:*
-        version: link:../../packages/module-sdk
-      '@desk/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
       '@types/react':
         specifier: 19.3.3
         version: 19.3.3
