@@ -38,7 +38,8 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: true
+      # 한 이미지가 실패해도 나머지 결과를 끝까지 본다 (릴리스 작업은 모두 성공해야 돈다)
+      fail-fast: false
       matrix:
         include:
           - { svc: gateway, context: ., file: apps/gateway/Dockerfile, target: runtime }
