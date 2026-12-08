@@ -6,7 +6,7 @@ import {
   type AiPolicyItem,
 } from "@desk/module-ai-actions/web/AiPolicies";
 import type { AppProps } from "@desk/module-sdk/web";
-import { useHost } from "@desk/module-sdk/web";
+import { useBackStep, useHost, useNarrow, useRefreshHandler } from "@desk/module-sdk/web";
 import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
 import {
@@ -87,6 +87,9 @@ const FOLDER_ICON: Record<string, ReactNode> = {
 function Mail({ params, windowId }: AppProps) {
   const host = useHost();
   const qc = useQueryClient();
+  // 좁은 화면 (T13.6): 메일함 → 목록 → 읽기/작성을 한 화면씩. 뒤로 가기는 히스토리와 맞춘다
+  const [rootRef, narrow] = useNarrow();
+  const [showFolders, setShowFolders] = useState(false);
   const accounts = useQuery({ queryKey: ["mail", "accounts"], queryFn: mailApi.accounts });
   const identities = useQuery({ queryKey: ["mail", "identities"], queryFn: mailApi.identities });
   const [view, setView] = useState<View>({ type: "unified" });
@@ -204,7 +207,8 @@ function Mail({ params, windowId }: AppProps) {
     });
     if (action === "trash" || action === "delete" || action === "move" || action === "unseen") {
       const next = items[idx + 1] ?? items[idx - 1] ?? null;
-      setSelected(action === "unseen" ? null : (next?.id ?? null));
+      // 좁은 화면에서는 다음 메일을 열지 않고 목록으로 돌아간다
+      setSelected(action === "unseen" || narrow ? null : (next?.id ?? null));
     }
     refresh();
   };
@@ -227,6 +231,22 @@ function Mail({ params, windowId }: AppProps) {
     }
   };
 
+  useBackStep(narrow && showFolders, () => setShowFolders(false));
+  useBackStep(narrow && selected !== null, () => setSelected(null));
+  useBackStep(narrow && draft !== null, () => setDraft(null));
+  useRefreshHandler(windowId, sync);
+  const pane = !narrow
+    ? "all"
+    : draft !== null || selected !== null
+      ? "detail"
+      : showFolders
+        ? "folders"
+        : "list";
+  const chooseView = (v: View) => {
+    setView(v);
+    setShowFolders(false);
+  };
+
   const data = accounts.data;
   const unifiedUnread =
     data?.accounts.reduce(
@@ -235,9 +255,22 @@ function Mail({ params, windowId }: AppProps) {
     ) ?? 0;
 
   return (
-    <div className="flex h-full min-h-0 bg-background text-foreground" data-testid="mail-app">
+    <div
+      ref={rootRef}
+      className="flex h-full min-h-0 bg-background text-foreground"
+      data-testid="mail-app"
+      data-narrow={narrow}
+      data-pane={pane}
+    >
       {/* 사이드바 */}
-      <aside className="flex w-56 shrink-0 flex-col border-r bg-muted/30" aria-label="메일함">
+      <aside
+        className={cn(
+          "flex w-56 shrink-0 flex-col border-r bg-muted/30",
+          narrow && "w-full border-r-0",
+          narrow && pane !== "folders" && "hidden",
+        )}
+        aria-label="메일함"
+      >
         <div className="flex gap-1 p-2">
           <Button className="flex-1" onClick={() => void openCompose("new")}>
             <MailPlusIcon /> 새 메일
@@ -258,7 +291,7 @@ function Mail({ params, windowId }: AppProps) {
             icon={<InboxIcon className="size-4" />}
             label="통합 받은편지함"
             count={unifiedUnread}
-            onClick={() => setView({ type: "unified" })}
+            onClick={() => chooseView({ type: "unified" })}
           />
           {data?.accounts.map((a) => (
             <AccountTree
@@ -266,8 +299,8 @@ function Mail({ params, windowId }: AppProps) {
               account={a}
               view={view}
               policies={aiPolicies.items}
-              onSelectAccount={() => setView({ type: "account", accountId: a.id })}
-              onSelectFolder={(f) => setView({ type: "folder", folderId: f.id })}
+              onSelectAccount={() => chooseView({ type: "account", accountId: a.id })}
+              onSelectFolder={(f) => chooseView({ type: "folder", folderId: f.id })}
             />
           ))}
           {data !== undefined && data.accounts.length === 0 && (
@@ -298,8 +331,26 @@ function Mail({ params, windowId }: AppProps) {
       </aside>
 
       {/* 목록 */}
-      <section className="flex w-[22rem] shrink-0 flex-col border-r" aria-label="메일 목록">
+      <section
+        className={cn(
+          "flex w-[22rem] shrink-0 flex-col border-r",
+          narrow && "w-full border-r-0",
+          narrow && pane !== "list" && "hidden",
+        )}
+        aria-label="메일 목록"
+      >
         <div className="flex items-center gap-2 border-b p-2">
+          {narrow && (
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="메일함"
+              data-testid="mail-folders-button"
+              onClick={() => setShowFolders(true)}
+            >
+              <FolderIcon />
+            </Button>
+          )}
           <div className="relative flex-1">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -318,6 +369,11 @@ function Mail({ params, windowId }: AppProps) {
           >
             안 읽음
           </Button>
+          {narrow && (
+            <Button size="icon" aria-label="새 메일" onClick={() => void openCompose("new")}>
+              <MailPlusIcon />
+            </Button>
+          )}
         </div>
         <MessageList
           items={items}
@@ -334,7 +390,7 @@ function Mail({ params, windowId }: AppProps) {
       </section>
 
       {/* 읽기/작성 */}
-      <main className="min-w-0 flex-1">
+      <main className={cn("min-w-0 flex-1", narrow && pane !== "detail" && "hidden")}>
         {draft !== null ? (
           <Composer
             key={draft.id}

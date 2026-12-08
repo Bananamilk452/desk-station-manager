@@ -25,7 +25,9 @@ import {
   type AutomationTriggerDef,
   type AutomationActionDef,
   type ModuleAutomation,
+  type ShareHandlerDef,
 } from "@desk/module-sdk/server";
+import type { ShareTargetEntry } from "../share-target/service.ts";
 import { QUALIFIED_ID_PATTERN } from "@desk/module-sdk";
 import { and, eq, moduleDb, schema, sql, type Database } from "@desk/db";
 import type { AuditService } from "../core/audit.ts";
@@ -62,6 +64,13 @@ export interface ModuleRegistry {
     triggers: Array<AutomationTriggerDef & { moduleId: string }>;
     actions: Array<AutomationActionDef & { moduleId: string }>;
   };
+  /** 공유 타깃: 매니페스트 shareTargets + 저장 핸들러가 짝을 이룬 것 (SDK v10) */
+  shareTargets: () => ShareTargetEntry[];
+  /**
+   * 코어가 저장하는 공유 타깃 핸들러 (에이전트 새 대화처럼 실행 루프가 코어에 있는 모듈). 해당 모듈 매니페스트에
+   * 같은 ID가 있어야 하고 모듈 핸들러와 겹치면 안 된다
+   */
+  addCoreShareHandler: (handler: ShareHandlerDef) => void;
   init: () => Promise<void>;
   stop: () => Promise<void>;
 }
@@ -133,6 +142,7 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
   const providers = new Map<ResourceKind, ResourceProviderDef>();
   const autoTriggers: Array<AutomationTriggerDef & { moduleId: string }> = [];
   const autoActions: Array<AutomationActionDef & { moduleId: string }> = [];
+  const shareHandlers = new Map<string, ShareHandlerDef>();
   // 모듈 SDK v4 (ADR 023): 같은 풀을 쓰는 스키마 없는 핸들. 모듈은 자기 테이블만 쓴다.
   const modDb = moduleDb(deps.db);
 
@@ -265,6 +275,16 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
       if (autoActions.some((x) => x.id === a.id)) throw new Error(`자동화 동작 중복: ${a.id}`);
       autoActions.push({ ...a, moduleId: manifest.id });
     }
+    // SDK v10: 공유 타깃 저장 핸들러는 자기 매니페스트 shareTargets의 ID만
+    const declared = new Set((manifest.shareTargets ?? []).map((t) => t.id));
+    for (const h of server?.shareHandlers?.(ctx) ?? []) {
+      if (!declared.has(h.id))
+        throw new Error(
+          `공유 핸들러 '${h.id}'가 '${manifest.id}' 매니페스트 shareTargets에 없습니다`,
+        );
+      if (shareHandlers.has(h.id)) throw new Error(`공유 핸들러 중복: ${h.id}`);
+      shareHandlers.set(h.id, h);
+    }
     loaded.set(manifest.id, { manifest, server, ctx, fetch, builtin });
   };
 
@@ -297,6 +317,23 @@ export function loadModules(deps: LoadModulesDeps): ModuleRegistry {
     agentTools: () => tools,
     resourceProviders: () => providers,
     automationDefs: () => ({ triggers: autoTriggers, actions: autoActions }),
+    shareTargets: () =>
+      [...loaded.values()].flatMap((m) =>
+        (m.manifest.shareTargets ?? []).flatMap((def) => {
+          const handler = shareHandlers.get(def.id);
+          return handler === undefined
+            ? []
+            : [{ moduleId: m.manifest.id, icon: m.manifest.icon, def, handler }];
+        }),
+      ),
+    addCoreShareHandler: (h) => {
+      const owner = [...loaded.values()].find((m) =>
+        (m.manifest.shareTargets ?? []).some((t) => t.id === h.id),
+      );
+      if (owner === undefined) throw new Error(`공유 타깃 '${h.id}'를 선언한 모듈이 없습니다`);
+      if (shareHandlers.has(h.id)) throw new Error(`공유 핸들러 중복: ${h.id}`);
+      shareHandlers.set(h.id, h);
+    },
     skillDirs: () =>
       [...loaded.values()].flatMap((m) =>
         m.server?.agentSkills === undefined

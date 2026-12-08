@@ -1,5 +1,12 @@
 import { apiRequest } from "@desk/module-sdk/web";
-import { DEFAULT_SPOTLIGHT_HOTKEYS, settingsResponseSchema, SPOTLIGHT_HOTKEYS } from "@desk/shared";
+import {
+  DEFAULT_MOBILE_PINNED,
+  DEFAULT_SPOTLIGHT_HOTKEYS,
+  settingsResponseSchema,
+  SHELL_MODES,
+  SPOTLIGHT_HOTKEYS,
+} from "@desk/shared";
+import { useShellPrefs } from "./shell-kind.ts";
 import { useSpotlightStore } from "./spotlight/store.ts";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -26,6 +33,12 @@ const shellValues = z.object({
   restoreLayout: z.boolean().catch(true),
   layout: z.array(savedWindowSchema).catch([]),
   spotlightHotkeys: z.array(z.enum(SPOTLIGHT_HOTKEYS)).catch(DEFAULT_SPOTLIGHT_HOTKEYS),
+  // T13.2, T13.3
+  shellMode: z.enum(SHELL_MODES).catch("auto"),
+  mobilePinned: z
+    .array(z.string())
+    .max(4)
+    .catch([...DEFAULT_MOBILE_PINNED]),
 });
 
 function specs(): Map<string, AppWindowSpec> {
@@ -49,6 +62,8 @@ async function save(values: {
   restoreLayout: boolean;
   layout: SavedWindow[];
   spotlightHotkeys: string[];
+  shellMode: string;
+  mobilePinned: string[];
 }) {
   await apiRequest("/api/settings/shell", {
     method: "PUT",
@@ -72,6 +87,8 @@ export function useShellLayout(): boolean {
         if (v.theme !== useThemeStore.getState().preference)
           useThemeStore.getState().setPreference(v.theme);
         useSpotlightStore.getState().setHotkeys(v.spotlightHotkeys);
+        useShellPrefs.getState().setMode(v.shellMode);
+        useShellPrefs.getState().setPinned(v.mobilePinned);
         if (v.restoreLayout && useWindowStore.getState().windows.length === 0)
           useWindowStore.getState().hydrate(v.layout, specs());
       })
@@ -93,11 +110,16 @@ export function useShellLayout(): boolean {
           restoreLayout: restoreRef.current,
           layout: useWindowStore.getState().serialize(),
           spotlightHotkeys: useSpotlightStore.getState().hotkeys,
+          shellMode: useShellPrefs.getState().mode,
+          mobilePinned: useShellPrefs.getState().pinned,
         }).catch(() => undefined);
       }, 800);
     };
     const unsubHotkeys = useSpotlightStore.subscribe((s, prev) => {
       if (s.hotkeys !== prev.hotkeys) schedule();
+    });
+    const unsubPrefs = useShellPrefs.subscribe((s, prev) => {
+      if (s.mode !== prev.mode || s.pinned !== prev.pinned) schedule();
     });
     const unsubWindows = useWindowStore.subscribe((s, prev) => {
       if (s.windows !== prev.windows) schedule();
@@ -110,6 +132,7 @@ export function useShellLayout(): boolean {
       unsubWindows();
       unsubTheme();
       unsubHotkeys();
+      unsubPrefs();
     };
   }, [ready]);
 

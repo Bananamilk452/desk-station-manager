@@ -33,6 +33,8 @@ export function useItem(entry: FileEntry, opts: { onClick?: (e: React.MouseEvent
     onClick: (e) => {
       e.stopPropagation();
       if (opts.onClick !== undefined) opts.onClick(e);
+      // 좁은 화면(터치)에서는 한 번 누르면 연다 (선택은 길게 눌러 메뉴로)
+      else if (files.touch && !e.shiftKey && !e.ctrlKey && !e.metaKey) files.open(entry);
       else files.select(entry.path, { shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey });
     },
     onDoubleClick: (e) => {

@@ -26,6 +26,7 @@ import { Launcher } from "./Launcher.tsx";
 import { parseAppLink } from "./links.ts";
 import { useSpotlightStore } from "./spotlight/store.ts";
 import { useShellLayout } from "./layout.ts";
+import { useShellPrefs } from "./shell-kind.ts";
 import { NotificationCenter } from "./notifications/NotificationCenter.tsx";
 import { useNotificationStream } from "./notifications/stream.ts";
 import { ReauthDialog } from "./reauth.tsx";
@@ -40,7 +41,10 @@ const Spotlight = lazy(() =>
 // 바탕화면 위젯 (T12.16): 그리드 라이브러리와 위젯은 별도 청크로 지연 로드한다 (ADR 051)
 const Dashboard = lazy(() => import("./dashboard/Dashboard.tsx"));
 
-function LazySpotlight({ onLogout }: { onLogout: () => void }) {
+// 모바일 셸 (T13.2, T13.3): 좁은 화면/터치 기기에서만 받는다
+const MobileShell = lazy(() => import("./mobile/MobileShell.tsx"));
+
+export function LazySpotlight({ onLogout }: { onLogout: () => void }) {
   const open = useSpotlightStore((s) => s.open);
   const [loaded, setLoaded] = useState(open);
   if (open && !loaded) setLoaded(true);
@@ -52,14 +56,31 @@ function LazySpotlight({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-/** 셸 경로 컴포넌트 (router.tsx에서 lazyRouteComponent로 로드) */
+/**
+ * 셸 경로 컴포넌트 (router.tsx에서 lazyRouteComponent로 로드). 화면 폭/터치와 설정으로 데스크톱/모바일 셸을 고른다
+ * (T13.2). 두 셸은 같은 창 스토어와 앱 컴포넌트를 쓴다.
+ */
 export function ShellRoute() {
   const location = useLocation();
   const link = location.pathname.startsWith("/app/") ? location.href : undefined;
-  return <Desktop initialLink={link} />;
+  const layoutReady = useShellLayout();
+  const kind = useShellPrefs((s) => s.kind);
+  if (kind === "mobile")
+    return (
+      <Suspense fallback={null}>
+        <MobileShell initialLink={link} layoutReady={layoutReady} />
+      </Suspense>
+    );
+  return <Desktop initialLink={link} layoutReady={layoutReady} />;
 }
 
-export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
+export function Desktop({
+  initialLink,
+  layoutReady,
+}: {
+  initialLink?: string | undefined;
+  layoutReady: boolean;
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const modules = useQuery(modulesQuery);
@@ -68,7 +89,6 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
     queryFn: () => fetchHealth(),
     refetchInterval: 30_000,
   });
-  const layoutReady = useShellLayout();
   const { windows, focusedId } = useWindowStore(
     useShallow((s) => ({ windows: s.windows, focusedId: s.focusedId })),
   );
@@ -262,7 +282,7 @@ export function Desktop({ initialLink }: { initialLink?: string | undefined }) {
   );
 }
 
-function Clock() {
+export function Clock() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 15_000);

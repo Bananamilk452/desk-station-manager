@@ -33,14 +33,25 @@ export function isSharePath(path: string): boolean {
   return path === "/s" || path.startsWith("/s/");
 }
 
+/** 빠른 메모 공개 경로 (T13.13) */
+export function isCapturePath(path: string): boolean {
+  return path === "/api/capture" || path === "/api/capture/";
+}
+
 /**
  * IP allowlist (T1.27). 웹 셸 정적 파일까지 포함해 모든 요청에 적용한다.
- * 공유 경로(`/s/*`)만 공유 전용 허용 대역을 쓴다 (T11.18, Q7: 기본은 인터넷).
+ * 공유 경로(`/s/*`)는 공유 전용 허용 대역을 쓴다 (T11.18, Q7: 기본은 인터넷).
+ * 빠른 메모(`/api/capture`)는 빠른 메모 전용 허용 대역을 쓴다 (T13.13, 기본은 사설망).
  */
 export function ipAllowlist(core: Core): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const ip = c.var.req.ip;
-    const list = isSharePath(c.req.path) ? core.share.allowlist() : core.allowlist();
+    const path = c.req.path;
+    const list = isSharePath(path)
+      ? core.share.allowlist()
+      : isCapturePath(path)
+        ? core.capture.allowlist()
+        : core.allowlist();
     if (!list.allows(ip)) {
       core.logger.warn({ ip, path: c.req.path }, "blocked by ip allowlist");
       throw new AppError(ErrorCode.Forbidden, "허용되지 않은 네트워크에서의 접속입니다");

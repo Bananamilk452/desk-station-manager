@@ -259,6 +259,58 @@ export function defineTrigger<C extends z.ZodObject>(
   return def;
 }
 
+// ── 공유 타깃 (API v10, ADR 052, 053) ──
+
+/** 공유로 받은 파일. 크기/형식은 gateway가 매니페스트 `accepts.files`로 이미 확인했다. 이름은 검증 전 값이다 */
+export interface ShareFile {
+  name: string;
+  /** MIME 형식 (브라우저가 준 값, 믿지 않는다) */
+  type: string;
+  size: number;
+  data: Uint8Array;
+}
+
+/**
+ * 공유 내용. 폰의 다른 앱(또는 iOS 단축어)에서 온 외부 콘텐츠다. 에이전트에 넘길 때는 untrusted로 다룬다.
+ * 매니페스트 `accepts`에 없는 형식은 gateway가 빼고 넘긴다.
+ */
+export interface ShareInput {
+  title: string | null;
+  text: string | null;
+  url: string | null;
+  files: ShareFile[];
+}
+
+export interface ShareResult {
+  /** 저장 결과 한 줄 (예: "메모 '받은 메모'에 덧붙였습니다") */
+  summary: string;
+  /** 저장한 항목 딥링크 (`/app/<appId>?...`) */
+  link?: string;
+}
+
+/**
+ * 공유 타깃 저장 핸들러 (API v10). 매니페스트 `shareTargets`의 같은 ID와 짝을 이룬다.
+ * `options`는 `/share` 화면에서 고른 값(저장 폴더, 덧붙일 메모 등)이고 저장 전에 이 스키마로 검증한다.
+ * `via`가 `capture`면 iOS 단축어의 `/api/capture`에서 온 요청이다(세션 없음, 범위 `capture` 토큰).
+ */
+export interface ShareHandlerDef<O extends z.ZodObject = z.ZodObject> {
+  /** `<moduleId>.<name>` (매니페스트 shareTargets에 있어야 한다) */
+  id: string;
+  options: O;
+  save(
+    input: ShareInput,
+    options: z.infer<O>,
+    ctx: { signal: AbortSignal; via: "share" | "capture" },
+  ): Promise<ShareResult>;
+}
+
+/** 공유 핸들러 정의 (타입 추론용) */
+export function defineShareHandler<O extends z.ZodObject>(
+  def: ShareHandlerDef<O>,
+): ShareHandlerDef {
+  return def;
+}
+
 /** 모듈이 남길 수 있는 버전 출처 (API v8). 코어는 `restore`, `baseline`도 쓴다 */
 export type ModuleVersionSource = "web" | "upload" | "agent" | "automation" | "external";
 
@@ -511,6 +563,8 @@ export interface ServerModule<M extends ModuleManifest = ModuleManifest> {
   resources?: (ctx: ModuleContext) => ResourceProviderDef[];
   /** 자동화 트리거/동작 (API v9, ADR 049) */
   automation?: (ctx: ModuleContext) => ModuleAutomationDefs;
+  /** 공유 타깃 저장 핸들러 (API v10, ADR 052). 매니페스트 `shareTargets`와 ID가 짝을 이룬다 */
+  shareHandlers?: (ctx: ModuleContext) => ShareHandlerDef[];
   /** 모듈이 함께 배포하는 에이전트 스킬 디렉터리 (API v6, ADR 030). `<dir>/<name>/SKILL.md` */
   agentSkills?: { dir: string };
   health?: (ctx: ModuleContext) => Promise<HealthStatus>;

@@ -13,6 +13,8 @@ import type { SortKey } from "../selection.ts";
 // 목록 보기 (T2.15): 가상화된 행, 열 머리글로 정렬
 
 const ROW = 30;
+/** 좁은 화면(터치): 이름 + 아랫줄(날짜 · 크기)로 크게 (T13.6) */
+const TOUCH_ROW = 56;
 const dateFmt = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 
 export function formatDate(ms: number): string {
@@ -41,14 +43,19 @@ export function ListView() {
   const virt = useVirtualizer({
     count: files.entries.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW,
+    estimateSize: () => (files.touch ? TOUCH_ROW : ROW),
     overscan: 12,
   });
   const { key, dir } = files.sort;
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="files-list-view">
-      <div className="flex h-8 shrink-0 items-center border-b bg-muted/40 px-3 text-xs font-medium text-muted-foreground select-none">
+      <div
+        className={cn(
+          "flex h-8 shrink-0 items-center border-b bg-muted/40 px-3 text-xs font-medium text-muted-foreground select-none",
+          files.touch && "hidden",
+        )}
+      >
         {COLUMNS.map((c) => (
           <button
             key={c.key}
@@ -75,7 +82,7 @@ export function ListView() {
       <div
         ref={scrollRef}
         className="relative min-h-0 flex-1 overflow-auto"
-        onPointerDown={marquee.onPointerDown}
+        onPointerDown={files.touch ? undefined : marquee.onPointerDown}
         role="listbox"
         aria-multiselectable
         aria-label="파일 목록"
@@ -101,6 +108,33 @@ export function ListView() {
 function Row({ entry, top, even }: { entry: FileEntry; top: number; even: boolean }) {
   const files = useFiles();
   const item = useItem(entry);
+  if (files.touch)
+    return (
+      <div
+        ref={item.setRef}
+        {...item.props}
+        className={cn(
+          "absolute right-0 left-0 flex items-center gap-3 border-b px-4 outline-none active:bg-accent",
+          item.selected && "bg-primary/15",
+          entry.hidden && "opacity-70",
+        )}
+        style={{ top, height: TOUCH_ROW }}
+        data-testid="file-row"
+      >
+        <FileTypeIcon entry={entry} className="size-6 shrink-0" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {files.renaming === entry.path ? (
+            <RenameInput entry={entry} />
+          ) : (
+            <span className="truncate text-sm">{entry.name}</span>
+          )}
+          <span className="truncate text-xs text-muted-foreground tabular-nums">
+            {formatDate(entry.mtime)}
+            {entry.type === "dir" ? "" : ` · ${formatBytes(entry.size)}`}
+          </span>
+        </div>
+      </div>
+    );
   return (
     <div
       ref={item.setRef}

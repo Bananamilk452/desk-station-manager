@@ -1,5 +1,5 @@
 import type { AppProps } from "@desk/module-sdk/web";
-import { useHost } from "@desk/module-sdk/web";
+import { useBackStep, useHost, useNarrow, useRefreshHandler } from "@desk/module-sdk/web";
 import { Button } from "@desk/ui/components/button";
 import {
   DropdownMenu,
@@ -22,6 +22,7 @@ import {
   CheckCircle2Icon,
   InboxIcon,
   KanbanSquareIcon,
+  ListIcon,
   MoreHorizontalIcon,
   PlusIcon,
   SearchIcon,
@@ -61,9 +62,12 @@ function isView(v: string | undefined): v is TaskView {
   return VIEWS.some((x) => x.id === v);
 }
 
-function Tasks({ params }: AppProps) {
+function Tasks({ params, windowId }: AppProps) {
   const host = useHost();
   const qc = useQueryClient();
+  // 좁은 화면 (T13.6): 보기 목록 → 할 일 목록 → 상세를 한 화면씩
+  const [rootRef, narrow] = useNarrow();
+  const [showNav, setShowNav] = useState(false);
   const quickRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<TaskView>(isView(params["view"]) ? params["view"] : "today");
   const [project, setProject] = useState<string | undefined>(params["project"]);
@@ -172,6 +176,13 @@ function Tasks({ params }: AppProps) {
       ? currentProject.name
       : (VIEWS.find((v) => v.id === view)?.label ?? "할 일");
 
+  useBackStep(narrow && showNav, () => setShowNav(false));
+  useBackStep(narrow && selected !== null, () => setSelected(null));
+  useRefreshHandler(windowId, () => qc.invalidateQueries());
+  const pane = !narrow ? "all" : selected !== null ? "detail" : showNav ? "nav" : "list";
+  // 좁은 화면에서는 보기를 고르면 목록으로 돌아간다
+  const picked = () => setShowNav(false);
+
   const row = (t: TaskItem) => (
     <TaskRow
       key={t.id}
@@ -185,9 +196,19 @@ function Tasks({ params }: AppProps) {
   );
 
   return (
-    <div className="flex h-full min-h-0" data-testid="tasks-app">
+    <div
+      ref={rootRef}
+      className="flex h-full min-h-0"
+      data-testid="tasks-app"
+      data-narrow={narrow}
+      data-pane={pane}
+    >
       <aside
-        className="flex w-52 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-sidebar p-2"
+        className={cn(
+          "flex w-52 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-sidebar p-2",
+          narrow && "w-full border-r-0 [&_button]:min-h-10",
+          narrow && pane !== "nav" && "hidden",
+        )}
         aria-label="할 일 보기"
       >
         <nav className="space-y-0.5">
@@ -204,6 +225,7 @@ function Tasks({ params }: AppProps) {
                 setView(v.id);
                 setProject(undefined);
                 setTag(undefined);
+                picked();
               }}
             >
               {v.icon}
@@ -249,6 +271,7 @@ function Tasks({ params }: AppProps) {
                   onClick={() => {
                     setProject(p.id);
                     if (view !== "board") setView("all");
+                    picked();
                   }}
                   onRemove={() => removeProject.mutate(p.id)}
                 />
@@ -267,7 +290,10 @@ function Tasks({ params }: AppProps) {
                     "rounded-full border px-2 py-0.5 text-xs hover:bg-sidebar-accent/60",
                     tag === t && "border-primary bg-primary/10 text-primary",
                   )}
-                  onClick={() => setTag(tag === t ? undefined : t)}
+                  onClick={() => {
+                    setTag(tag === t ? undefined : t);
+                    picked();
+                  }}
                 >
                   #{t}
                 </button>
@@ -277,9 +303,20 @@ function Tasks({ params }: AppProps) {
         )}
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className={cn("flex min-w-0 flex-1 flex-col", narrow && pane !== "list" && "hidden")}>
         <header className="flex items-center gap-2 border-b px-3 py-2">
-          <h2 className="text-base font-semibold">
+          {narrow && (
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="보기 고르기"
+              data-testid="tasks-nav-button"
+              onClick={() => setShowNav(true)}
+            >
+              <ListIcon />
+            </Button>
+          )}
+          <h2 className="min-w-0 truncate text-base font-semibold">
             {currentProject !== undefined && (
               <span
                 className="mr-1.5 inline-block size-2.5 rounded-full"
@@ -303,7 +340,7 @@ function Tasks({ params }: AppProps) {
               칸반
             </Button>
           )}
-          <div className="relative w-48">
+          <div className={cn("relative", narrow ? "w-32" : "w-48")}>
             <SearchIcon className="absolute top-2 left-2 size-4 text-muted-foreground" />
             <Input
               value={search}
@@ -358,6 +395,7 @@ function Tasks({ params }: AppProps) {
           projects={projects}
           onSelect={setSelected}
           onClose={() => setSelected(null)}
+          fullWidth={narrow}
         />
       )}
     </div>

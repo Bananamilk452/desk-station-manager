@@ -6,12 +6,18 @@ import { applyUpdate, getPwaState, promptInstall, subscribePwa } from "../lib/pw
 import { useThemeStore } from "../lib/theme.ts";
 import { registerPasskey } from "../lib/webauthn.ts";
 import { webModuleMap } from "../modules/registry.ts";
+import { backStack } from "./back.ts";
 import { subscribeModuleEvent } from "./events.ts";
+import { registerRefresh } from "./refresh.ts";
 import { useReauthStore } from "./reauth.tsx";
+import { getShellKind, subscribeShellKind, useShellPrefs } from "./shell-kind.ts";
 import { useSpotlightStore } from "./spotlight/store.ts";
 import { useWindowStore } from "./windows/store.ts";
 
-/** 앱 이름/크기는 매니페스트에서 가져온다 */
+/**
+ * 앱 이름/크기는 매니페스트에서 가져온다. 모바일 셸에서는 앱마다 화면 하나라 모든 앱을 singleton처럼 연다
+ * (이미 열려 있으면 앞으로 가져오고 딥링크 파라미터만 바꾼다).
+ */
 export function openApp(appId: string, params: Record<string, string> = {}): void {
   const mod = webModuleMap.get(appId);
   const app = mod?.manifest.app;
@@ -25,7 +31,7 @@ export function openApp(appId: string, params: Record<string, string> = {}): voi
       title: mod.manifest.name,
       defaultSize: app.defaultSize,
       minSize: app.minSize,
-      singleton: app.singleton,
+      singleton: app.singleton === true || getShellKind() === "mobile",
     },
     params,
   );
@@ -82,6 +88,14 @@ export const hostApi: HostApi = {
     install: promptInstall,
     applyUpdate,
   },
+  shell: {
+    kind: getShellKind,
+    subscribe: subscribeShellKind,
+    mode: () => useShellPrefs.getState().mode,
+    setMode: (m) => useShellPrefs.getState().setMode(m),
+  },
+  back: { push: (onBack) => backStack.push(onBack) },
+  refresh: { register: registerRefresh },
 };
 
 /** 매니페스트 app.opens로 파일을 열 앱을 찾는다 (T2.21) */

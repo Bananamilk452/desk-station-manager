@@ -1,5 +1,11 @@
 import { defineModule } from "@desk/module-sdk";
-import { DEFAULT_SPOTLIGHT_HOTKEYS, llmSettingsSchema, SPOTLIGHT_HOTKEYS } from "@desk/shared";
+import {
+  DEFAULT_MOBILE_PINNED,
+  DEFAULT_SPOTLIGHT_HOTKEYS,
+  llmSettingsSchema,
+  SHELL_MODES,
+  SPOTLIGHT_HOTKEYS,
+} from "@desk/shared";
 import { z } from "zod";
 import { DEFAULT_ALLOWLIST, parseCidr } from "../security/ip.ts";
 
@@ -98,8 +104,19 @@ export const shellModule = defineModule({
         .max(SPOTLIGHT_HOTKEYS.length)
         .default(DEFAULT_SPOTLIGHT_HOTKEYS)
         .meta({ title: "스포트라이트 단축키" }),
+      // T13.2: 셸 선택. auto는 화면 폭(768px 미만)이나 터치 전용 기기면 모바일 셸
+      shellMode: z
+        .enum(SHELL_MODES)
+        .default("auto")
+        .meta({ title: "셸", description: "auto: 화면 폭/터치로 자동 선택" }),
+      // T13.3: 모바일 하단 내비게이션 고정 앱 4개 (`home`은 대시보드)
+      mobilePinned: z
+        .array(z.string().regex(/^[a-z][a-z0-9-]{1,31}$/))
+        .max(4)
+        .default([...DEFAULT_MOBILE_PINNED])
+        .meta({ title: "하단 고정 앱" }),
     }),
-    uiSchema: { layout: { "ui:widget": "hidden" } },
+    uiSchema: { layout: { "ui:widget": "hidden" }, mobilePinned: { "ui:widget": "hidden" } },
   },
 });
 
@@ -255,6 +272,62 @@ export const dashboardModule = defineModule({
   },
 });
 
+/** 빠른 메모 `/api/capture` (SPEC 7.15.2, ADR 053). iOS 단축어가 API 토큰으로 부른다 */
+export const captureSettingsSchema = z.object({
+  noteInbox: z
+    .string()
+    .max(1024)
+    .regex(/^\/[^\\]*\.md$/i, "/로 시작하고 .md로 끝나는 파일 볼륨 경로")
+    .default("/Inbox/빠른 메모.md")
+    .meta({ title: "받은 메모", description: "빠른 메모를 덧붙일 메모 (없으면 만든다)" }),
+  taskProject: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .default("받은 할 일")
+    .meta({ title: "받은 할 일 프로젝트", description: "없으면 만든다" }),
+  fileFolder: folderPath.default("/Inbox").meta({ title: "받은 파일 폴더" }),
+  maxFileMb: z.number().int().min(1).max(200).default(25).meta({ title: "파일 크기 상한(MB)" }),
+  ipAllowlist: z
+    .array(z.string().refine((v) => parseCidr(v) !== null, "IP 또는 CIDR 형식이어야 합니다"))
+    .min(1)
+    .max(100)
+    .default([...DEFAULT_ALLOWLIST])
+    .meta({
+      title: "빠른 메모 허용 대역",
+      description: "/api/capture를 받을 IP 대역. 휴대폰 데이터망에서 쓰려면 넓혀야 한다",
+    }),
+});
+export type CaptureSettings = z.infer<typeof captureSettingsSchema>;
+
+export const captureModule = defineModule({
+  id: "capture",
+  name: "빠른 메모",
+  version: "1.0.0",
+  icon: "📥",
+  settings: { scope: "system", schema: captureSettingsSchema },
+});
+
+/** `/share` 화면의 최근 저장 위치 (기기별, T13.10) */
+export const shareTargetSettingsSchema = z.object({
+  lastTarget: z.string().max(100).nullable().default(null),
+  /** 저장 위치별 최근 옵션 */
+  lastOptions: z.record(z.string().max(100), z.record(z.string(), z.unknown())).default({}),
+});
+
+export const shareTargetModule = defineModule({
+  id: "share-target",
+  name: "공유 받기",
+  version: "1.0.0",
+  icon: "📤",
+  settings: {
+    scope: "device",
+    schema: shareTargetSettingsSchema,
+    uiSchema: { lastTarget: { "ui:widget": "hidden" }, lastOptions: { "ui:widget": "hidden" } },
+  },
+});
+
 export const CORE_MODULES = [
   securityModule,
   notificationsModule,
@@ -263,4 +336,6 @@ export const CORE_MODULES = [
   versionsModule,
   shareModule,
   dashboardModule,
+  captureModule,
+  shareTargetModule,
 ];

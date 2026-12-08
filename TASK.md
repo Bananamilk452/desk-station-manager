@@ -20,7 +20,7 @@
 - [x] Q5. 할 일을 폰 할 일 앱(DAVx⁵ + tasks.org 등)과 동기화해야 하는지 (R21 저장소 결정) → 10단계 전까지 (답: 하지 않음, Postgres만)
 - [ ] Q6. 백업 저장 위치 (별도 디스크, NAS(SFTP), S3 호환 등) → 14단계 전까지
 - [x] Q7. 공유 링크를 사설망 밖에서 받게 할 계획이 있는지 (공유 경로 허용 대역) → 11단계 전까지 (답: 인터넷 공개를 기본으로, 공유 경로만 별도 허용 대역)
-- [ ] Q8. 사용하는 폰 종류 (안드로이드 공유 타깃 / iOS 단축어 중 먼저 검증할 것) → 13단계 전까지
+- [x] Q8. 사용하는 폰 종류 (안드로이드 공유 타깃 / iOS 단축어 중 먼저 검증할 것) → 13단계 전까지 (답: 둘 다)
 
 ## 사전 조사 (SPEC 11절)
 
@@ -52,7 +52,7 @@
 | R22 ✅ | 버전 저장소: 전체 파일 해시 vs 청크 중복 제거(FastCDC), 압축 방식(zstd 등), diff 라이브러리 (ADR 046: 파일 단위 SHA-256 + node:zlib zstd, 자체 줄 diff 재사용) | 7.18 | 11단계 |
 | R23 ✅ | 자동화: pg-boss 스케줄의 cron/시간대 처리 범위, 웹훅 서명 방식(HMAC 헤더 형식) (ADR 050: pg-boss 12.40.1 `schedule(name, cron, data, { tz, key })`, cron-parser 5.10.7로 검증/DST, 웹훅은 해시 시크릿 또는 `X-Desk-Signature: sha256=HMAC("<ts>.<본문>")` ±5분 + GitHub 형식) | 7.20 | 12단계 |
 | R24 ✅ | 대시보드 그리드 라이브러리 (터치, 리사이즈, 유지보수 상태) (ADR 051: react-grid-layout 2.4.0, MIT, 2026-12 릴리스, 터치 지원) | 7.21 | 12단계 |
-| R25 | Web Share Target 브라우저별 지원 범위, Service Worker 가로채기와 `SameSite=Strict` 쿠키, iOS 단축어 요청 형식 | 7.15.2 | 13단계 |
+| R25 ✅ | Web Share Target 브라우저별 지원 범위, Service Worker 가로채기와 `SameSite=Strict` 쿠키, iOS 단축어 요청 형식 (ADR 053: Chromium 계열만(Firefox/Safari 미지원), SW가 받아 IndexedDB 보관 → 쿠키 불필요, 단축어 POST + Bearer + JSON/양식) | 7.15.2 | 13단계 |
 | R26 | 백업: restic 대상(로컬/SFTP/S3/REST)과 암호 관리, 단일 아카이브 형식, 서비스 정지 없이 가능한 복원 범위 | 7.22 | 14단계 |
 | R27 | 업그레이드/롤백: 호스트 스크립트 vs 업데이터 컨테이너(Docker 쓰기 권한), 이미지 태그/다이제스트 고정 | 7.22 | 14단계 |
 
@@ -596,24 +596,24 @@
 **선행**: T9.1, Q8, R25
 
 ### 모듈 SDK v10
-- [ ] T13.1 ADR: 모듈 SDK v10 (`app.mobile`, `shareTargets`, 매니페스트 변경)
+- [x] T13.1 ADR: 모듈 SDK v10 (`app.mobile`, `shareTargets`, 매니페스트 변경) (ADR 052: 매니페스트 `app.mobile`/`shareTargets`, 서버 `shareHandlers`, 웹 `shareOptions`, HostApi `shell`/`back`/`refresh`)
 
 ### 모바일 셸 (7.15.1)
-- [ ] T13.2 셸 전환: 화면 폭/터치 기준 자동 선택, `device` 설정으로 강제
-- [ ] T13.3 모바일 셸: 앱 하나 전체 화면, 하단 내비게이션(고정 앱 4개 + 더보기, 기기별 편집), 최근 앱 전환(오래된 앱 언마운트), 상단 스포트라이트 버튼
-- [ ] T13.4 뒤로 가기와 브라우저 히스토리 연동 (앱 안 목록 → 상세, 안드로이드 제스처, iOS 스와이프)
-- [ ] T13.5 안전 영역, 가상 키보드, 당겨서 새로고침, 시트형 다이얼로그 공통 처리 (`packages/ui`)
-- [ ] T13.6 앱별 좁은 레이아웃: mail, notes, tasks, calendar, files, agent, 알림 센터, 홈(대시보드). 미지원 앱은 안내 후 그대로 표시
-- [ ] T13.7 Playwright 모바일 뷰포트 핵심 흐름
+- [x] T13.2 셸 전환: 화면 폭/터치 기준 자동 선택, `device` 설정으로 강제 (768px 미만 또는 `(hover: none) and (pointer: coarse)`, `shell.shellMode`)
+- [x] T13.3 모바일 셸: 앱 하나 전체 화면, 하단 내비게이션(고정 앱 4개 + 더보기, 기기별 편집), 최근 앱 전환(오래된 앱 언마운트), 상단 스포트라이트 버튼 (창 스토어를 그대로 쓰고 기기 메모리에 맞춰 2~5개 마운트, 고정 앱은 `shell.mobilePinned`, 홈은 목록형 대시보드)
+- [x] T13.4 뒤로 가기와 브라우저 히스토리 연동 (앱 안 목록 → 상세, 안드로이드 제스처, iOS 스와이프) (`useBackStep` + 같은 URL 히스토리 항목, 비동기 back 대기 처리)
+- [x] T13.5 안전 영역, 가상 키보드, 당겨서 새로고침, 시트형 다이얼로그 공통 처리 (`packages/ui`) (`pt-safe` 등 유틸리티, `useVirtualKeyboard`(--vvh), `PullToRefresh`, 640px 미만 Dialog는 아래 시트)
+- [x] T13.6 앱별 좁은 레이아웃: mail, notes, tasks, calendar, files, agent, 알림 센터, 홈(대시보드). 미지원 앱은 안내 후 그대로 표시 (`useNarrow`, 설정 앱도 포함. `app.mobile: basic`은 안내 띠)
+- [x] T13.7 Playwright 모바일 뷰포트 핵심 흐름 (`e2e/phase13.spec.ts`, Pixel 7)
 
 ### 공유 타깃과 빠른 메모 (7.15.2)
-- [ ] T13.8 🔍 웹 앱 매니페스트 `share_target`(POST, multipart, title/text/url/files), 브라우저별 동작 확인 (R25)
-- [ ] T13.9 🔒 Service Worker가 공유 요청을 가로채 IndexedDB 임시 보관 → `/share` 이동. 서버 직접 쓰기 없음, 보관 내용 만료/삭제, 비로그인 시 로그인 후 복귀
-- [ ] T13.10 `/share` 화면: 저장 위치(노트 새로/덧붙이기, 파일 폴더, 할 일, 에이전트 새 대화) 선택, 최근 선택 기억. 매니페스트 `shareTargets`로 목록 구성
-- [ ] T13.11 🔒 저장 핸들러: 파일 경로 검증/이름 충돌, 크기 제한, 에이전트로 보낸 내용은 untrusted. 링크 제목 가져오기는 하지 않거나 사설망/내부 호스트 거부 fetch만 사용
-- [ ] T13.12 🔒 `api_tokens` 테이블과 발급 UI: 재인증, 1회 표시, 해시 저장, 범위 `capture` 고정, 마지막 사용 시각, 폐기
-- [ ] T13.13 🔒 `POST /api/capture`: Bearer 토큰(상수 시간 비교), 다른 API 호출 불가 테스트, zod 입력(`note`/`task`/`file`), 받은편지함 노트/받은 할 일/지정 폴더 저장, 에이전트 실행 없음, rate limit, IP allowlist, 감사 로그
-- [ ] T13.14 iOS 단축어 안내 화면 (예시 요청, 공유 시트 단축어 만들기)
+- [x] T13.8 🔍 웹 앱 매니페스트 `share_target`(POST, multipart, title/text/url/files), 브라우저별 동작 확인 (R25) (ADR 053)
+- [x] T13.9 🔒 Service Worker가 공유 요청을 가로채 IndexedDB 임시 보관 → `/share` 이동. 서버 직접 쓰기 없음, 보관 내용 만료/삭제, 비로그인 시 로그인 후 복귀 (`desk-share` DB, 1시간, SW 없으면 서버가 303 안내만)
+- [x] T13.10 `/share` 화면: 저장 위치(노트 새로/덧붙이기, 파일 폴더, 할 일, 에이전트 새 대화) 선택, 최근 선택 기억. 매니페스트 `shareTargets`로 목록 구성 (기기별 `share-target` 설정)
+- [x] T13.11 🔒 저장 핸들러: 파일 경로 검증/이름 충돌, 크기 제한, 에이전트로 보낸 내용은 untrusted. 링크 제목 가져오기는 하지 않거나 사설망/내부 호스트 거부 fetch만 사용 (제목 가져오기 안 함, untrusted 감싸기 + tainted run)
+- [x] T13.12 🔒 `api_tokens` 테이블과 발급 UI: 재인증, 1회 표시, 해시 저장, 범위 `capture` 고정, 마지막 사용 시각, 폐기 (0010, `dsk_cap_` + SHA-256, scope CHECK 제약)
+- [x] T13.13 🔒 `POST /api/capture`: Bearer 토큰(상수 시간 비교), 다른 API 호출 불가 테스트, zod 입력(`note`/`task`/`file`), 받은편지함 노트/받은 할 일/지정 폴더 저장, 에이전트 실행 없음, rate limit, IP allowlist, 감사 로그 (전용 허용 대역 기본 사설망, IP/토큰 분당 30회 + 실패 백오프)
+- [x] T13.14 iOS 단축어 안내 화면 (예시 요청, 공유 시트 단축어 만들기) (설정 > 빠른 메모·공유)
 
 ---
 

@@ -14,7 +14,13 @@ export default defineConfig({
     tailwindcss(),
     bundleReport({ initialGzipBudgetKb: 160 }),
     swPrecache({
-      shellModules: ["src/auth/LoginPage.tsx", "src/shell/Desktop.tsx"],
+      shellModules: [
+        "src/auth/LoginPage.tsx",
+        "src/shell/Desktop.tsx",
+        // 13단계: 폰에서 오프라인으로 열 때와 공유 받기 화면
+        "src/shell/mobile/MobileShell.tsx",
+        "src/share/route.tsx",
+      ],
       staticFiles: ["favicon.svg", "manifest.webmanifest", "icons/icon-192.png"],
     }),
     precompress(),

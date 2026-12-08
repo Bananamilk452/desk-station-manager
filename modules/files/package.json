@@ -15,6 +15,7 @@
     "./download": "./server/download.ts",
     "./streams": "./server/streams.ts",
     "./docs-tools": "./server/docs-tools.ts",
+    "./share": "./server/share.ts",
     "./http": "./server/http.ts",
     "./test-ctx": "./server/test-ctx.ts",
     "./shared/*": "./shared/*.ts"

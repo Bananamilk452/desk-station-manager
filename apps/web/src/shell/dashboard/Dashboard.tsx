@@ -12,7 +12,15 @@ import {
 import { Switch } from "@desk/ui/components/switch";
 import { cn } from "@desk/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, GripVerticalIcon, PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  GripVerticalIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  XIcon,
+} from "lucide-react";
 import {
   Component,
   createElement,
@@ -34,7 +42,14 @@ import { deviceHeaders } from "../../lib/device.ts";
 import { webModuleMap } from "../../modules/registry.ts";
 import { hostApi } from "../host.ts";
 import { parseAppLink } from "../links.ts";
-import { addWidget, defaultLayout, normalize, type DashItem } from "./layout.ts";
+import {
+  addWidget,
+  defaultLayout,
+  moveInList,
+  normalize,
+  readingOrder,
+  type DashItem,
+} from "./layout.ts";
 import { useDashboardStore } from "./store.ts";
 
 // 바탕화면 대시보드 (SPEC 7.21, T12.16~T12.20, ADR 051). 창 뒤에 깔린다.
@@ -134,12 +149,15 @@ function WidgetFrame({
   editing,
   hidden,
   onRemove,
+  onMove,
 }: {
   item: DashItem;
   def: WidgetDef;
   editing: boolean;
   hidden: boolean;
   onRemove: () => void;
+  /** 목록형(모바일) 편집: 위/아래로 옮기기. 없으면 끌어서 옮긴다 */
+  onMove?: ((dir: -1 | 1) => void) | undefined;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const visible = useVisible(ref);
@@ -156,7 +174,7 @@ function WidgetFrame({
       )}
     >
       <div className="flex shrink-0 items-center gap-1.5 px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">
-        {editing && (
+        {editing && onMove === undefined && (
           <GripVerticalIcon
             className="widget-drag size-3.5 cursor-move"
             aria-label="끌어서 옮기기"
@@ -174,14 +192,37 @@ function WidgetFrame({
         ) : (
           <span className={cn("truncate", editing && "widget-drag cursor-move")}>{def.name}</span>
         )}
+        {editing && onMove !== undefined && (
+          <span className="ml-auto flex gap-1">
+            <button
+              type="button"
+              aria-label={`${def.name} 위로`}
+              className="touch-target flex items-center justify-center rounded hover:bg-accent"
+              onClick={() => onMove(-1)}
+            >
+              <ArrowUpIcon className="size-4" />
+            </button>
+            <button
+              type="button"
+              aria-label={`${def.name} 아래로`}
+              className="touch-target flex items-center justify-center rounded hover:bg-accent"
+              onClick={() => onMove(1)}
+            >
+              <ArrowDownIcon className="size-4" />
+            </button>
+          </span>
+        )}
         {editing && (
           <button
             type="button"
             aria-label={`${def.name} 제거`}
-            className="ml-auto rounded p-0.5 hover:bg-destructive/15 hover:text-destructive"
+            className={cn(
+              "rounded p-0.5 hover:bg-destructive/15 hover:text-destructive",
+              onMove === undefined ? "ml-auto" : "touch-target flex items-center justify-center",
+            )}
             onClick={onRemove}
           >
-            <XIcon className="size-3.5" />
+            <XIcon className={onMove === undefined ? "size-3.5" : "size-4"} />
           </button>
         )}
       </div>
@@ -219,7 +260,11 @@ async function saveValues(values: z.infer<typeof valuesSchema>) {
   });
 }
 
-export default function Dashboard() {
+/**
+ * `grid`: 데스크톱 바탕화면(끌어서 배치). `list`: 모바일 셸 홈(T13.6) — 한 줄에 하나씩 세로로 쌓고, 편집은 위/아래 버튼으로
+ * 한다(터치 끌기는 스크롤과 겹친다).
+ */
+export default function Dashboard({ variant = "grid" }: { variant?: "grid" | "list" }) {
   const modules = useQuery(modulesQuery);
   const { editing, setEditing } = useDashboardStore();
   const [containerRef, width] = useElementWidth();
@@ -313,13 +358,19 @@ export default function Dashboard() {
   return (
     <HostContext.Provider value={hostApi}>
       <div
-        className="absolute inset-0 overflow-auto"
+        className={variant === "list" ? "min-h-full" : "absolute inset-0 overflow-auto"}
         data-testid="dashboard"
+        data-variant={variant}
         data-editing={editing}
       >
         {editing && (
           <div
-            className="sticky top-0 z-10 mx-auto mt-2 flex w-fit items-center gap-2 rounded-full border bg-background/90 px-3 py-1.5 text-sm shadow backdrop-blur"
+            className={cn(
+              "sticky top-0 z-10 mx-auto mt-2 flex items-center gap-2 border bg-background/90 px-3 py-1.5 text-sm shadow backdrop-blur",
+              variant === "list"
+                ? "mx-3 flex-wrap justify-center rounded-xl"
+                : "w-fit rounded-full",
+            )}
             data-testid="dashboard-toolbar"
           >
             <DropdownMenu>
@@ -363,8 +414,35 @@ export default function Dashboard() {
             </Button>
           </div>
         )}
-        <div ref={containerRef} className="mx-2 pt-2 pb-24">
-          {mounted && (
+        {variant === "list" && (
+          <div className="flex flex-col gap-3 px-3 pt-3 pb-6" data-testid="dashboard-list">
+            {readingOrder(items).map((it) => {
+              const def = available.get(it.widget);
+              if (def === undefined) return null;
+              // 폰 화면에서는 줄 높이를 줄이고 4줄까지만 (나머지는 위젯 안에서 스크롤)
+              const h = Math.min(it.h, 4);
+              return (
+                <div key={it.i} style={{ height: h * 60 + (h - 1) * 8 }}>
+                  <WidgetFrame
+                    item={it}
+                    def={def}
+                    editing={editing}
+                    hidden={values.hideContent}
+                    onRemove={() =>
+                      persist({ ...values, layout: items.filter((x) => x.i !== it.i) })
+                    }
+                    onMove={(dir) => persist({ ...values, layout: moveInList(items, it.i, dir) })}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div
+          ref={variant === "grid" ? containerRef : undefined}
+          className={variant === "grid" ? "mx-2 pt-2 pb-24" : "hidden"}
+        >
+          {variant === "grid" && mounted && (
             <ReactGridLayout
               width={width}
               layout={layout}

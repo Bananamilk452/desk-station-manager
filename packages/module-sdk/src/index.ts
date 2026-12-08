@@ -3,7 +3,7 @@ import { z } from "zod";
 // 모듈 매니페스트 (SPEC 5.2, ADR 006). 매니페스트는 안정 계약이다. 필드를 바꿀 때는 ADR을 남긴다.
 // 이 파일은 서버와 웹이 함께 import하는 공통 부분이다. 서버 전용 필드는 ./server, 웹 전용 필드는 ./web에 있다.
 
-export const MODULE_SDK_API_VERSION = 9;
+export const MODULE_SDK_API_VERSION = 10;
 
 export const MODULE_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 /** 알림 카테고리, 액션 ID: `<moduleId>.<name>` */
@@ -28,6 +28,54 @@ export interface AppDef {
    * (API v2, ADR 012).
    */
   opens?: string[];
+  /**
+   * 모바일 셸 지원 (API v10, ADR 052). `full`은 좁은 화면 레이아웃(목록 → 상세, 큰 터치 영역)을 제공하고,
+   * `basic`(기본)은 그대로 띄우면서 "데스크톱에서 열기 권장" 안내를 붙인다.
+   */
+  mobile?: AppMobileSupport;
+}
+
+export const APP_MOBILE_SUPPORT = ["full", "basic"] as const;
+export type AppMobileSupport = (typeof APP_MOBILE_SUPPORT)[number];
+
+/** 공유 타깃이 받는 파일 (API v10) */
+export interface ShareTargetFiles {
+  /** MIME 형식 (`image/*`, `application/pdf`, `*\/*`) */
+  accept: string[];
+  /** 파일 하나의 최대 크기 (바이트) */
+  maxBytes: number;
+  /** 한 번에 받는 최대 개수 */
+  maxCount: number;
+}
+
+/**
+ * PWA 공유 타깃 저장 위치 (API v10, ADR 052, SPEC 7.15.2). `/share` 화면이 이 목록으로 저장 위치를 보여 주고,
+ * 저장은 서버 모듈의 `shareHandlers`(같은 ID)가 한다.
+ */
+export interface ShareTargetDef {
+  /** `<moduleId>.<name>` */
+  id: string;
+  name: string;
+  description?: string;
+  /** 받는 형식. 공유 내용에 받을 수 있는 것이 하나라도 있어야 목록에 나온다 */
+  accepts: { text?: boolean; url?: boolean; files?: ShareTargetFiles };
+}
+
+/** 공유 타깃 파일 크기 상한 (API v10) */
+export const SHARE_MAX_FILE_BYTES = 200 * 1024 * 1024;
+export const SHARE_MAX_FILES = 20;
+
+const MIME_PATTERN = /^(\*\/\*|[a-z0-9.+-]+\/(\*|[a-z0-9.+-]+))$/;
+
+/** MIME 형식이 accept 목록에 맞는가 (`image/*` 같은 와일드카드 포함). 형식을 모르면(빈 값) `*\/*`만 받는다 */
+export function mimeAccepted(accept: readonly string[], mime: string): boolean {
+  const m = mime.toLowerCase().split(";")[0]?.trim() ?? "";
+  return accept.some((a) => {
+    if (a === "*/*") return true;
+    if (m === "") return false;
+    if (a.endsWith("/*")) return m.startsWith(a.slice(0, -1));
+    return a === m;
+  });
 }
 
 /**
@@ -145,6 +193,8 @@ export interface ModuleManifest {
   notifications?: NotificationCategoryDef[];
   /** API v9 */
   widgets?: WidgetDef[];
+  /** API v10 */
+  shareTargets?: ShareTargetDef[];
 }
 
 export class ManifestError extends Error {
@@ -199,6 +249,24 @@ export function validateManifest(m: ModuleManifest): void {
     if (w.link !== undefined && !w.link.startsWith("/app/"))
       fail(`위젯 '${w.id}'의 link는 /app/으로 시작해야 합니다`);
   }
+  if (m.app?.mobile !== undefined && !APP_MOBILE_SUPPORT.includes(m.app.mobile))
+    fail("app.mobile은 full 또는 basic이어야 합니다");
+  for (const t of m.shareTargets ?? []) {
+    if (!QUALIFIED_ID_PATTERN.test(t.id) || !t.id.startsWith(`${m.id}.`))
+      fail(`공유 타깃 '${t.id}'는 '${m.id}.'으로 시작해야 합니다`);
+    const a = t.accepts;
+    if (a.text !== true && a.url !== true && a.files === undefined)
+      fail(`공유 타깃 '${t.id}'가 받는 형식이 없습니다`);
+    if (a.files !== undefined) {
+      const f = a.files;
+      if (f.accept.length === 0 || !f.accept.every((x) => MIME_PATTERN.test(x)))
+        fail(`공유 타깃 '${t.id}'의 files.accept는 MIME 형식이어야 합니다`);
+      if (!(Number.isInteger(f.maxBytes) && f.maxBytes >= 1 && f.maxBytes <= SHARE_MAX_FILE_BYTES))
+        fail(`공유 타깃 '${t.id}'의 files.maxBytes 범위 오류`);
+      if (!(Number.isInteger(f.maxCount) && f.maxCount >= 1 && f.maxCount <= SHARE_MAX_FILES))
+        fail(`공유 타깃 '${t.id}'의 files.maxCount는 1~${SHARE_MAX_FILES}이어야 합니다`);
+    }
+  }
 }
 
 /** 매니페스트를 정의한다. 타입 추론과 형식 검사를 함께 한다. */
@@ -221,6 +289,7 @@ export const serializedModuleSchema = z.object({
       minSize: z.object({ w: z.number(), h: z.number() }).optional(),
       singleton: z.boolean().optional(),
       opens: z.array(z.string()).optional(),
+      mobile: z.enum(APP_MOBILE_SUPPORT).optional(),
     })
     .optional(),
   settings: z
@@ -284,6 +353,22 @@ export const serializedModuleSchema = z.object({
       }),
     )
     .optional(),
+  shareTargets: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        description: z.string().optional(),
+        accepts: z.object({
+          text: z.boolean().optional(),
+          url: z.boolean().optional(),
+          files: z
+            .object({ accept: z.array(z.string()), maxBytes: z.number(), maxCount: z.number() })
+            .optional(),
+        }),
+      }),
+    )
+    .optional(),
   health: z
     .object({ status: z.enum(["ok", "degraded", "down"]), message: z.string().optional() })
     .optional(),
@@ -319,5 +404,15 @@ export function serializeManifest(m: ModuleManifest): SerializedModule {
     }));
   }
   if (m.widgets !== undefined) out.widgets = m.widgets.map((w) => ({ ...w, size: { ...w.size } }));
+  if (m.shareTargets !== undefined)
+    out.shareTargets = m.shareTargets.map((t) => ({
+      ...t,
+      accepts: {
+        ...t.accepts,
+        ...(t.accepts.files === undefined
+          ? {}
+          : { files: { ...t.accepts.files, accept: [...t.accepts.files.accept] } }),
+      },
+    }));
   return out;
 }

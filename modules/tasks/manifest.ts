@@ -8,7 +8,21 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "✅",
   description: "할 일과 하위 작업, 반복, 마감 알림, 칸반 보드. 메일/메모/일정/파일과 연결한다",
-  app: { defaultSize: { w: 1100, h: 700 }, minSize: { w: 640, h: 420 }, singleton: true },
+  app: {
+    defaultSize: { w: 1100, h: 700 },
+    minSize: { w: 640, h: 420 },
+    singleton: true,
+    mobile: "full",
+  },
+  // 모듈 SDK v10: PWA 공유 타깃 (ADR 052)
+  shareTargets: [
+    {
+      id: "tasks.task",
+      name: "할 일",
+      description: "제목과 메모, 링크로 할 일을 만든다",
+      accepts: { text: true, url: true },
+    },
+  ],
   widgets: [
     {
       id: "tasks.today",

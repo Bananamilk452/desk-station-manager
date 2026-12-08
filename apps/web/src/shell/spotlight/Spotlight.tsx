@@ -528,7 +528,8 @@ export function Spotlight({ onLogout }: { onLogout: () => void }) {
           data-testid="spotlight"
           // 뒤의 앱(메일 작성기 등)이 코드로 포커스를 가져가도 닫지 않는다. 바깥 클릭/Esc로만 닫는다
           onFocusOutside={(e) => e.preventDefault()}
-          className="top-[12%] flex h-[min(560px,76vh)] max-w-[calc(100%-2rem)] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+          // 폰에서는 화면 위쪽을 다 쓰는 패널 (키보드 위 보이는 높이까지, T13.5)
+          className="top-[12%] flex h-[min(560px,76vh)] max-w-[calc(100%-2rem)] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl max-sm:top-0 max-sm:bottom-auto max-sm:h-(--vvh,100dvh) max-sm:max-h-none max-sm:rounded-none max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-0"
         >
           <DialogTitle className="sr-only">스포트라이트</DialogTitle>
           <DialogDescription id="spotlight-desc" className="sr-only">

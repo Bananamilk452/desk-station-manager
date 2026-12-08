@@ -11,6 +11,7 @@ import { manifest } from "../manifest.ts";
 import { exportMarkdown } from "@desk/module-files/docs-tools";
 import { notesAgentTools } from "./agent-tools.ts";
 import { notesConnector } from "./search.ts";
+import { notesShareHandler } from "./share.ts";
 import { MAX_NOTE_BYTES, NOTE_EXT, Vault, VaultError, vaultVirtual } from "./vault.ts";
 
 // notes 서버 (SPEC 7.2, T2.24~T2.33). 경로 검증은 files 모듈의 resolveSafePath를 그대로 쓴다.
@@ -224,6 +225,8 @@ export const serverModule = defineServerModule({
       { id: "notes.append", name: "메모에 덧붙이기", tool: "append_note" },
     ],
   }),
+  // 모듈 SDK v10: 공유 타깃 "메모" (ADR 052, 053)
+  shareHandlers: (ctx) => [notesShareHandler(ctx, vaultOf(ctx), () => readNotesSettings(ctx))],
   // 모듈 SDK v7: 메모 항목 (할 일 링크 검증, AI 액션 입력). ID는 파일 볼륨 가상 경로(`/Notes/a.md`)
   resources: (ctx) => [
     {

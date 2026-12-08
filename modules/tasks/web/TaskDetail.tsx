@@ -68,11 +68,14 @@ export function TaskDetailPanel({
   projects,
   onSelect,
   onClose,
+  fullWidth = false,
 }: {
   id: string;
   projects: Project[];
   onSelect: (id: string) => void;
   onClose: () => void;
+  /** 좁은 화면: 목록 대신 전체 폭으로 (T13.6) */
+  fullWidth?: boolean;
 }) {
   const host = useHost();
   const qc = useQueryClient();
@@ -119,7 +122,12 @@ export function TaskDetailPanel({
   const t: Detail | undefined = q.data;
   if (t === undefined)
     return (
-      <aside className="w-96 shrink-0 border-l p-4 text-sm text-muted-foreground">
+      <aside
+        className={cn(
+          "w-96 shrink-0 border-l p-4 text-sm text-muted-foreground",
+          fullWidth && "w-full border-l-0",
+        )}
+      >
         {q.isError ? errorMessage(q.error) : "불러오는 중…"}
       </aside>
     );
@@ -127,7 +135,10 @@ export function TaskDetailPanel({
 
   return (
     <aside
-      className="flex w-96 shrink-0 flex-col overflow-y-auto border-l"
+      className={cn(
+        "flex w-96 shrink-0 flex-col overflow-y-auto border-l",
+        fullWidth && "w-full border-l-0",
+      )}
       aria-label="할 일 상세"
       data-testid="task-detail"
     >

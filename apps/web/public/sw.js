@@ -1,6 +1,8 @@
 // Desk Station Service Worker
 // - 앱 셸 캐시 (T9.1, ADR 042): 로그인/바탕화면 코드를 미리 받아 두고, 오프라인이면 캐시한 셸을 연다.
 // - Web Push 표시, 알림 클릭 딥링크, 액션 버튼 (T1.55, ADR 011).
+// - PWA 공유 타깃 (T13.9, ADR 053): `POST /share-target`을 가로채 IndexedDB에 잠시 보관하고 `/share`로 보낸다.
+//   서버에는 바로 쓰지 않는다. 저장 위치는 로그인한 `/share` 화면에서 사용자가 고른다.
 // 빌드 없이 복사되는 파일이다. BUILD는 빌드 때 apps/web/build/sw-precache.ts가 이번 빌드의 셸 목록으로 바꾼다.
 // 개발 서버에서는 null이라 캐시를 쓰지 않는다.
 /// <reference lib="webworker" />
@@ -33,6 +35,7 @@ self.addEventListener("activate", (event) => {
           if (key.startsWith(CACHE_PREFIX) && key !== CACHE) await caches.delete(key);
         }
       }
+      await purgeExpiredShare().catch(() => undefined);
       await self.clients.claim();
     })(),
   );
@@ -49,12 +52,103 @@ async function precache() {
   await cache.addAll(urls.map((u) => new Request(u, { cache: "reload" })));
 }
 
+// ── 공유 타깃 (T13.9) ─────────────────────────────────────
+// apps/web/src/share/store.ts와 같은 DB/형식이다. 공유는 한 번에 하나만 보관한다(새 공유가 이전 것을 바꾼다).
+const SHARE_ACTION = "/share-target";
+const SHARE_DB = "desk-share";
+const SHARE_STORE = "pending";
+const SHARE_KEY = "current";
+/** 보관 기간. 지나면 `/share` 화면과 Service Worker가 지운다 */
+const SHARE_TTL_MS = 60 * 60 * 1000;
+const SHARE_MAX_FILES = 20;
+const SHARE_MAX_TEXT = 100000;
+
+function openShareDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(SHARE_DB, 1);
+    req.addEventListener("upgradeneeded", () => {
+      if (!req.result.objectStoreNames.contains(SHARE_STORE))
+        req.result.createObjectStore(SHARE_STORE);
+    });
+    req.addEventListener("success", () => resolve(req.result));
+    req.addEventListener("error", () => reject(req.error));
+  });
+}
+
+function shareTx(mode, fn) {
+  return openShareDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(SHARE_STORE, mode);
+        const out = fn(tx.objectStore(SHARE_STORE));
+        tx.addEventListener("complete", () => {
+          db.close();
+          resolve(out && "result" in out ? out.result : undefined);
+        });
+        tx.addEventListener("error", () => {
+          db.close();
+          reject(tx.error);
+        });
+      }),
+  );
+}
+
+function sameOrigin(path) {
+  return new URL(path, self.location.origin).href;
+}
+
+function shareString(form, name, max) {
+  const v = form.get(name);
+  return typeof v === "string" && v !== "" ? v.slice(0, max) : null;
+}
+
+/** 공유 요청 → 보관할 값. 파일은 Blob 그대로 둔다 */
+async function readShare(req) {
+  const form = await req.formData();
+  const files = [];
+  for (const v of form.getAll("files")) {
+    if (typeof v === "string" || (v.size === 0 && v.name === "")) continue;
+    if (files.length >= SHARE_MAX_FILES) break;
+    files.push({ name: String(v.name || ""), type: String(v.type || ""), size: v.size, blob: v });
+  }
+  return {
+    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+    createdAt: Date.now(),
+    title: shareString(form, "title", 500),
+    text: shareString(form, "text", SHARE_MAX_TEXT),
+    url: shareString(form, "url", 4096),
+    files,
+  };
+}
+
+async function receiveShare(req) {
+  try {
+    const record = await readShare(req);
+    await shareTx("readwrite", (store) => store.put(record, SHARE_KEY));
+    return Response.redirect(sameOrigin(`/share?received=${encodeURIComponent(record.id)}`), 303);
+  } catch {
+    return Response.redirect(sameOrigin("/share?status=error"), 303);
+  }
+}
+
+/** 보관 기간이 지난 공유를 지운다 */
+async function purgeExpiredShare() {
+  const cur = await shareTx("readonly", (store) => store.get(SHARE_KEY));
+  if (cur && typeof cur.createdAt === "number" && Date.now() - cur.createdAt > SHARE_TTL_MS)
+    await shareTx("readwrite", (store) => store.delete(SHARE_KEY));
+}
+
 self.addEventListener("fetch", (event) => {
-  if (CACHE === null) return;
   const req = event.request;
-  if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // 공유 타깃은 개발 서버(캐시 없음)에서도 처리한다
+  if (req.method === "POST" && url.pathname === SHARE_ACTION) {
+    event.respondWith(receiveShare(req));
+    return;
+  }
+  if (CACHE === null) return;
+  if (req.method !== "GET") return;
   const path = url.pathname;
   if (path === "/sw.js" || BYPASS.some((p) => path.startsWith(p))) return;
 

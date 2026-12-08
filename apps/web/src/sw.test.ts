@@ -32,8 +32,67 @@ function basic(res: Response): Response {
   return res;
 }
 
+/** addEventListener만 있는 이벤트 대상 */
+function emitter() {
+  const handlers = new Map<string, Array<() => void>>();
+  return {
+    addEventListener: (type: string, fn: () => void) =>
+      void handlers.set(type, [...(handlers.get(type) ?? []), fn]),
+    emit: (type: string) => {
+      for (const fn of handlers.get(type) ?? []) fn();
+    },
+  };
+}
+
+/** sw.js가 쓰는 만큼만 흉내 낸 IndexedDB (open/put/get/delete) */
+function fakeIndexedDB() {
+  const data = new Map<string, unknown>();
+  const stores = new Set<string>();
+  const db = {
+    objectStoreNames: { contains: (n: string) => stores.has(n) },
+    createObjectStore: (n: string) => void stores.add(n),
+    close: () => undefined,
+    transaction: () => {
+      const ev = emitter();
+      const tx = {
+        addEventListener: ev.addEventListener,
+        objectStore: () => ({
+          put: (v: unknown, k: string) => {
+            data.set(k, v);
+            return { result: k };
+          },
+          get: (k: string) => ({ result: data.get(k) }),
+          delete: (k: string) => {
+            data.delete(k);
+            return { result: undefined };
+          },
+        }),
+      };
+      setTimeout(() => ev.emit("complete"), 0);
+      return tx;
+    },
+  };
+  const indexedDB = {
+    open: () => {
+      const ev = emitter();
+      setTimeout(() => {
+        ev.emit("upgradeneeded");
+        ev.emit("success");
+      }, 0);
+      return { result: db, addEventListener: ev.addEventListener };
+    },
+  };
+  return { data, indexedDB };
+}
+
+const shareReq = (form: FormData) => ({
+  ...req("/share-target", { method: "POST", mode: "navigate" }),
+  formData: async () => form,
+});
+
 function loadSw(build: { version: string; shell: string[] } | null) {
   const code = build === null ? SOURCE : injectPrecache(SOURCE, build);
+  const idb = fakeIndexedDB();
   const listeners = new Map<string, Listener>();
   const store = new Map<string, Map<string, Response>>();
   const keyOf = (r: FakeRequest | string) =>
@@ -89,7 +148,16 @@ function loadSw(build: { version: string; shell: string[] } | null) {
     },
     registration: { showNotification: vi.fn<() => Promise<void>>(async () => undefined) },
   };
-  runInNewContext(code, { self, caches, fetch: fetchMock, Request: SwRequest, URL, Headers });
+  runInNewContext(code, {
+    self,
+    caches,
+    fetch: fetchMock,
+    Request: SwRequest,
+    URL,
+    Headers,
+    Response,
+    indexedDB: idb.indexedDB,
+  });
 
   /** 이벤트를 보내고 respondWith/waitUntil 결과를 기다린다 */
   const dispatch = async (type: string, extra: Record<string, unknown> = {}) => {
@@ -107,7 +175,7 @@ function loadSw(build: { version: string; shell: string[] } | null) {
     await Promise.all(waits);
     return res;
   };
-  return { self, store, fetchMock, dispatch };
+  return { self, store, fetchMock, dispatch, idb };
 }
 
 const BUILD = { version: "v2", shell: ["assets/index-a.js", "assets/index-a.css"] };
@@ -201,6 +269,63 @@ describe("service worker app shell cache", () => {
     sw.fetchMock.mockRejectedValueOnce(new TypeError("offline"));
     const res = await sw.dispatch("fetch", { request: req("/icons/icon-192.png") });
     expect(await res?.text()).toBe("body of /icons/icon-192.png");
+  });
+});
+
+describe("service worker share target (T13.9)", () => {
+  it("keeps the shared content in IndexedDB and redirects to /share without calling the server, even in dev", async () => {
+    const sw = loadSw(null);
+    const form = new FormData();
+    form.set("title", "기사");
+    form.set("text", "읽어 볼 것");
+    form.set("url", "https://example.com/a");
+    form.append("files", new File(["png"], "a.png", { type: "image/png" }));
+    form.append("files", new File([], ""));
+    const res = await sw.dispatch("fetch", { request: shareReq(form) });
+    expect(res?.status).toBe(303);
+    const loc = new URL(res?.headers.get("location") ?? "");
+    expect(loc.origin).toBe(ORIGIN);
+    expect(loc.pathname).toBe("/share");
+    expect(sw.fetchMock).not.toHaveBeenCalled();
+    const saved = sw.idb.data.get("current") as {
+      id: string;
+      title: string;
+      text: string;
+      url: string;
+      files: Array<{ name: string; type: string; size: number }>;
+    };
+    expect(loc.searchParams.get("received")).toBe(saved.id);
+    expect(saved).toMatchObject({
+      title: "기사",
+      text: "읽어 볼 것",
+      url: "https://example.com/a",
+    });
+    expect(saved.files.map((f) => [f.name, f.type, f.size])).toEqual([["a.png", "image/png", 3]]);
+  });
+
+  it("redirects with an error when the request cannot be read", async () => {
+    const sw = loadSw(BUILD);
+    const res = await sw.dispatch("fetch", {
+      request: {
+        ...req("/share-target", { method: "POST", mode: "navigate" }),
+        formData: async () => {
+          throw new TypeError("bad body");
+        },
+      },
+    });
+    expect(res?.headers.get("location")).toBe(`${ORIGIN}/share?status=error`);
+  });
+
+  it("drops an expired share when it activates", async () => {
+    const sw = loadSw(BUILD);
+    sw.idb.data.set("current", {
+      id: "old",
+      createdAt: Date.now() - 2 * 60 * 60 * 1000,
+      files: [],
+    });
+    await sw.dispatch("install");
+    await sw.dispatch("activate");
+    expect(sw.idb.data.has("current")).toBe(false);
   });
 });
 

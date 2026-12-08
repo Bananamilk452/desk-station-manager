@@ -52,8 +52,53 @@ export function GeneralSection() {
           ))}
         </CardContent>
       </Card>
+      <ShellModeCard />
       <SpotlightHotkeysCard />
     </>
+  );
+}
+
+const SHELL_OPTIONS: Array<{ id: "auto" | "desktop" | "mobile"; label: string; hint: string }> = [
+  { id: "auto", label: "자동", hint: "화면 폭 768px 미만이나 터치 기기면 모바일" },
+  { id: "desktop", label: "데스크톱", hint: "창 관리자와 작업표시줄" },
+  { id: "mobile", label: "모바일", hint: "앱 하나를 전체 화면으로, 하단 내비게이션" },
+];
+
+/** 셸 선택 (T13.2). 이 기기에만 저장된다 */
+function ShellModeCard() {
+  const host = useHost();
+  const [mode, setMode] = useState(host.shell.mode());
+  return (
+    <Card className="mt-4">
+      <CardHeader>
+        <CardTitle>화면 구성</CardTitle>
+        <CardDescription>
+          이 기기에서 쓸 셸을 고릅니다. 지금은{" "}
+          {host.shell.kind() === "mobile" ? "모바일" : "데스크톱"} 셸입니다.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-2 sm:grid-cols-3">
+        {SHELL_OPTIONS.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            data-testid={`shell-mode-${o.id}`}
+            onClick={() => {
+              host.shell.setMode(o.id);
+              setMode(o.id);
+            }}
+            className={cn(
+              "flex flex-col items-start gap-1 rounded-lg border p-3 text-left text-sm transition-colors hover:bg-accent",
+              mode === o.id && "border-primary bg-accent ring-2 ring-primary/30",
+            )}
+            aria-pressed={mode === o.id}
+          >
+            <span className="font-medium">{o.label}</span>
+            <span className="text-xs text-muted-foreground">{o.hint}</span>
+          </button>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 

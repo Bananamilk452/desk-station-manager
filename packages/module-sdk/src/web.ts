@@ -1,10 +1,12 @@
 import { apiErrorSchema, type ErrorCode, type SpotlightHotkey } from "@desk/shared";
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentType,
   type RefObject,
 } from "react";
@@ -31,12 +33,33 @@ export interface WidgetProps {
   openLink: (link: string) => void;
 }
 
+/** `/share` 화면에 보여 줄 공유 내용 요약 (API v10). 파일 내용은 넘기지 않는다 */
+export interface SharePayloadSummary {
+  title: string | null;
+  text: string | null;
+  url: string | null;
+  files: Array<{ name: string; type: string; size: number }>;
+}
+
+/**
+ * 공유 타깃 저장 옵션 편집기 (API v10, ADR 052). `/share` 화면이 저장 위치 아래에 그린다.
+ * 값은 서버 `shareHandlers`의 `options` 스키마로 다시 검증된다.
+ */
+export interface ShareOptionsProps {
+  targetId: string;
+  value: Record<string, unknown>;
+  onChange: (value: Record<string, unknown>) => void;
+  payload: SharePayloadSummary;
+}
+
 export interface WebModule<M extends ModuleManifest = ModuleManifest> {
   manifest: M;
   /** 창을 열 때 처음 로드한다 (React.lazy) */
   entry?: () => Promise<{ default: ComponentType<AppProps> }>;
   /** 매니페스트 `widgets`의 id → lazy 컴포넌트 (API v9) */
   widgets?: Record<string, () => Promise<{ default: ComponentType<WidgetProps> }>>;
+  /** 매니페스트 `shareTargets`의 id → 저장 옵션 편집기 (API v10). 없으면 옵션 없이 저장한다 */
+  shareOptions?: Record<string, () => Promise<{ default: ComponentType<ShareOptionsProps> }>>;
 }
 
 export function defineWebModule<const M extends ModuleManifest>(mod: WebModule<M>): WebModule<M> {
@@ -46,8 +69,16 @@ export function defineWebModule<const M extends ModuleManifest>(mod: WebModule<M
     if (!declared.has(id))
       throw new Error(`모듈 '${mod.manifest.id}': 위젯 '${id}'가 매니페스트에 없습니다`);
   }
+  const targets = new Set((mod.manifest.shareTargets ?? []).map((t) => t.id));
+  for (const id of Object.keys(mod.shareOptions ?? {})) {
+    if (!targets.has(id))
+      throw new Error(`모듈 '${mod.manifest.id}': 공유 타깃 '${id}'가 매니페스트에 없습니다`);
+  }
   return mod;
 }
+
+/** 셸 종류 (API v10). 같은 앱 컴포넌트가 데스크톱 창 관리자와 모바일 셸 양쪽에서 돈다 */
+export type ShellKind = "desktop" | "mobile";
 
 export type ThemePreference = "system" | "light" | "dark";
 
@@ -124,6 +155,89 @@ export interface HostApi {
     /** 기다리는 새 버전으로 바꾸고 새로고침한다 */
     applyUpdate: () => void;
   };
+  // ── API v10 (ADR 052) ──
+  /** 지금 셸 (데스크톱 창 관리자 / 모바일 전체 화면) */
+  shell: {
+    kind: () => ShellKind;
+    subscribe: (fn: () => void) => () => void;
+    /** 셸 선택 (`auto`는 화면 폭/터치로). 이 기기에 저장된다 */
+    mode: () => "auto" | ShellKind;
+    setMode: (mode: "auto" | ShellKind) => void;
+  };
+  /**
+   * 앱 안 화면 단계(목록 → 상세)를 브라우저 히스토리와 맞춘다. `push`는 단계를 하나 쌓고 해제 함수를 돌려준다.
+   * 사용자가 뒤로 가기(안드로이드 제스처, iOS 스와이프, 브라우저 버튼)를 하면 `onBack`이 불린다.
+   * 앱이 직접 단계를 닫을 때는 해제 함수를 부른다. 데스크톱 셸에서는 히스토리를 쓰지 않는다.
+   */
+  back: { push: (onBack: () => void) => () => void };
+  /**
+   * 당겨서 새로고침 (모바일 셸). 창마다 하나를 등록한다. 등록하지 않은 앱은 셸이 앱을 다시 마운트한다.
+   */
+  refresh: { register: (windowId: string, fn: () => Promise<unknown> | void) => () => void };
+}
+
+/** 지금 셸 종류 (API v10) */
+export function useShellKind(): ShellKind {
+  const host = useHost();
+  return useSyncExternalStore(host.shell.subscribe, host.shell.kind, host.shell.kind);
+}
+
+/**
+ * 앱 안 화면 단계 (API v10). `active`가 true인 동안 히스토리에 단계를 하나 쌓고, 뒤로 가기를 하면 `onBack`을 부른다.
+ * 예: 목록에서 메일을 열면 `useBackStep(selected !== null, () => setSelected(null))`.
+ */
+export function useBackStep(active: boolean, onBack: () => void): void {
+  const host = useContext(HostContext);
+  const latest = useRef(onBack);
+  useEffect(() => {
+    latest.current = onBack;
+  });
+  useEffect(() => {
+    if (!active || host === null) return undefined;
+    return host.back.push(() => latest.current());
+  }, [active, host]);
+}
+
+/** 당겨서 새로고침 처리기 (API v10). 모바일 셸이 아니면 불리지 않는다 */
+export function useRefreshHandler(windowId: string, fn: () => Promise<unknown> | void): void {
+  const host = useContext(HostContext);
+  const latest = useRef(fn);
+  useEffect(() => {
+    latest.current = fn;
+  });
+  useEffect(() => {
+    if (host === null) return undefined;
+    return host.refresh.register(windowId, () => latest.current());
+  }, [host, windowId]);
+}
+
+/** 좁은 레이아웃 기준 폭 (px). 앱 창(또는 모바일 화면)의 실제 폭으로 판단한다 */
+export const NARROW_WIDTH = 640;
+
+/**
+ * 요소 폭이 기준보다 좁은가 (API v10). 모바일 셸뿐 아니라 데스크톱에서 창을 좁게 줄여도 같은 레이아웃이 된다.
+ * 돌려준 콜백 ref를 앱의 바깥 요소에 붙인다.
+ */
+export function useNarrow(threshold = NARROW_WIDTH): [(el: HTMLElement | null) => void, boolean] {
+  const [narrow, setNarrow] = useState(false);
+  const ro = useRef<ResizeObserver | null>(null);
+  const ref = useCallback(
+    (el: HTMLElement | null) => {
+      ro.current?.disconnect();
+      ro.current = null;
+      if (el === null || typeof ResizeObserver === "undefined") return;
+      const measure = () => {
+        const w = el.clientWidth;
+        if (w > 0) setNarrow(w < threshold);
+      };
+      measure();
+      const obs = new ResizeObserver(measure);
+      obs.observe(el);
+      ro.current = obs;
+    },
+    [threshold],
+  );
+  return [ref, narrow];
 }
 
 // ── 창 간 드래그 프로토콜 (T2.19, ADR 014) ─────────────────

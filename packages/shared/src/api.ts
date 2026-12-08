@@ -19,6 +19,13 @@ export const SPOTLIGHT_HOTKEYS = [
 export type SpotlightHotkey = (typeof SPOTLIGHT_HOTKEYS)[number];
 export const DEFAULT_SPOTLIGHT_HOTKEYS: SpotlightHotkey[] = ["ctrl+k", "alt+space"];
 
+/** 셸 선택 (T13.2, ADR 052). auto는 화면 폭/터치로 고른다 */
+export const SHELL_MODES = ["auto", "desktop", "mobile"] as const;
+export type ShellMode = (typeof SHELL_MODES)[number];
+/** 모바일 하단 내비게이션 기본 고정 앱 (SPEC 7.15.1). `home`은 대시보드 */
+export const DEFAULT_MOBILE_PINNED = ["home", "mail", "tasks", "notes"] as const;
+export const MOBILE_HOME_ID = "home";
+
 export const DEVICE_ID_HEADER = "x-desk-device";
 export const deviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 

@@ -24,6 +24,7 @@ import {
   HardDriveIcon,
   LayoutGridIcon,
   ListIcon,
+  MenuIcon,
   SearchIcon,
   UploadIcon,
   XIcon,
@@ -36,32 +37,57 @@ import type { SortKey } from "./selection.ts";
 
 // 상단 막대 (T2.14): 뒤로/앞으로/위로, 브레드크럼 + 주소 직접 입력, 검색, 정렬, 보기 전환
 
-export function Toolbar({ onUpload, right }: { onUpload: () => void; right?: ReactNode }) {
+export function Toolbar({
+  onUpload,
+  right,
+  onMenu,
+}: {
+  onUpload: () => void;
+  right?: ReactNode;
+  /** 좁은 화면: 사이드바(즐겨찾기, 휴지통 등) 열기. 뒤로/앞으로 대신 셸의 뒤로 가기를 쓴다 */
+  onMenu?: (() => void) | undefined;
+}) {
   const files = useFiles();
   const inTrash = isSpecial(files.location);
+  const touch = files.touch;
   return (
     <div
       className="flex h-11 shrink-0 items-center gap-1 border-b px-2"
       data-testid="files-toolbar"
     >
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="뒤로"
-        disabled={!files.canBack}
-        onClick={files.back}
-      >
-        <ArrowLeftIcon />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="앞으로"
-        disabled={!files.canForward}
-        onClick={files.forward}
-      >
-        <ArrowRightIcon />
-      </Button>
+      {onMenu !== undefined && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="위치"
+          data-testid="files-sidebar-button"
+          onClick={onMenu}
+        >
+          <MenuIcon />
+        </Button>
+      )}
+      {!touch && (
+        <>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="뒤로"
+            disabled={!files.canBack}
+            onClick={files.back}
+          >
+            <ArrowLeftIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="앞으로"
+            disabled={!files.canForward}
+            onClick={files.forward}
+          >
+            <ArrowRightIcon />
+          </Button>
+        </>
+      )}
       <Button
         variant="ghost"
         size="icon-sm"
@@ -72,7 +98,7 @@ export function Toolbar({ onUpload, right }: { onUpload: () => void; right?: Rea
         <ArrowUpIcon />
       </Button>
       <AddressBar />
-      <SearchBox />
+      {!touch && <SearchBox />}
       {!inTrash && (
         <>
           <Button
@@ -86,27 +112,29 @@ export function Toolbar({ onUpload, right }: { onUpload: () => void; right?: Rea
           <Button variant="ghost" size="icon-sm" aria-label="업로드" onClick={onUpload}>
             <UploadIcon />
           </Button>
-          <SortMenu />
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="outline"
-            value={files.view}
-            onValueChange={(v) => {
-              if (v === "list" || v === "icons" || v === "columns") files.setView(v);
-            }}
-            aria-label="보기"
-          >
-            <ToggleGroupItem value="list" aria-label="목록 보기">
-              <ListIcon />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="icons" aria-label="아이콘 보기">
-              <LayoutGridIcon />
-            </ToggleGroupItem>
-            <ToggleGroupItem value="columns" aria-label="컬럼 보기">
-              <ColumnsIcon />
-            </ToggleGroupItem>
-          </ToggleGroup>
+          {!touch && <SortMenu />}
+          {!touch && (
+            <ToggleGroup
+              type="single"
+              size="sm"
+              variant="outline"
+              value={files.view}
+              onValueChange={(v) => {
+                if (v === "list" || v === "icons" || v === "columns") files.setView(v);
+              }}
+              aria-label="보기"
+            >
+              <ToggleGroupItem value="list" aria-label="목록 보기">
+                <ListIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="icons" aria-label="아이콘 보기">
+                <LayoutGridIcon />
+              </ToggleGroupItem>
+              <ToggleGroupItem value="columns" aria-label="컬럼 보기">
+                <ColumnsIcon />
+              </ToggleGroupItem>
+            </ToggleGroup>
+          )}
         </>
       )}
       {right}

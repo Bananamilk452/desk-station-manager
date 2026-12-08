@@ -15,8 +15,11 @@ import { CreateTaskDialog, LinkedTasks, useLinkedTasks } from "@desk/module-task
 import { newNotePathFor, resolveWikilink, splitFrontmatter } from "@desk/markdown/parse";
 import { MarkdownView } from "@desk/markdown/render";
 import {
+  useBackStep,
   useDeskDropTarget,
   useHost,
+  useNarrow,
+  useRefreshHandler,
   type AppProps,
   type DeskDragPayload,
 } from "@desk/module-sdk/web";
@@ -91,6 +94,7 @@ const changedSchema = z.object({
 function Notes({ windowId, params }: AppProps) {
   const host = useHost();
   const qc = useQueryClient();
+  const [rootRef, narrow] = useNarrow();
   const index = useQuery({ queryKey: INDEX_KEY, queryFn: notesApi.index });
   const vault = index.data?.vault ?? "/Notes";
   const [picked, setCurrent] = useState<string | null>(null);
@@ -313,9 +317,27 @@ function Notes({ windowId, params }: AppProps) {
     void note.store.saveNow().then(() => ai.start(req));
   };
 
+  // 좁은 화면 (T13.6): 메모 목록 → 메모 한 화면씩. 나란히 보기 대신 편집/미리보기 중 하나, 옆 패널은 숨긴다
+  const noteOpen = picked !== null || showGraph;
+  const pane = !narrow ? "all" : noteOpen ? "note" : "list";
+  const viewMode: Mode = narrow && mode === "split" ? "preview" : mode;
+  useBackStep(narrow && picked !== null && !showGraph, () => {
+    void note.store.saveNow();
+    setCurrent(null);
+  });
+  useBackStep(narrow && showGraph, () => setShowGraph(false));
+  useRefreshHandler(windowId, () => qc.invalidateQueries({ queryKey: INDEX_KEY }));
+
   return (
-    <div className="flex h-full min-h-0" data-testid="notes-app">
+    <div
+      ref={rootRef}
+      className="flex h-full min-h-0"
+      data-testid="notes-app"
+      data-narrow={narrow}
+      data-pane={pane}
+    >
       <NoteSidebar
+        className={cn(narrow && "w-full border-r-0", narrow && pane !== "list" && "hidden")}
         index={index.data}
         tree={tree}
         current={current}
@@ -330,7 +352,7 @@ function Notes({ windowId, params }: AppProps) {
         showGraph={showGraph}
         onToggleGraph={() => setShowGraph((g) => !g)}
       />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={cn("flex min-w-0 flex-1 flex-col", narrow && pane !== "note" && "hidden")}>
         <div className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
           <p className="min-w-0 flex-1 truncate text-sm font-medium" data-testid="note-path">
             {showGraph ? "그래프" : (current ?? "메모를 고르세요")}
@@ -341,7 +363,7 @@ function Notes({ windowId, params }: AppProps) {
               type="single"
               size="sm"
               variant="outline"
-              value={mode}
+              value={viewMode}
               onValueChange={(v) => {
                 if (v === "edit" || v === "split" || v === "preview") {
                   setMode(v);
@@ -353,9 +375,11 @@ function Notes({ windowId, params }: AppProps) {
               <ToggleGroupItem value="edit" aria-label="편집">
                 <PencilIcon />
               </ToggleGroupItem>
-              <ToggleGroupItem value="split" aria-label="나란히">
-                <Columns2Icon />
-              </ToggleGroupItem>
+              {!narrow && (
+                <ToggleGroupItem value="split" aria-label="나란히">
+                  <Columns2Icon />
+                </ToggleGroupItem>
+              )}
               <ToggleGroupItem value="preview" aria-label="미리보기">
                 <EyeIcon />
               </ToggleGroupItem>
@@ -429,15 +453,17 @@ function Notes({ windowId, params }: AppProps) {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="옆 패널"
-            aria-pressed={showSide}
-            onClick={() => setShowSide((s) => !s)}
-          >
-            <PanelRightIcon />
-          </Button>
+          {!narrow && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="옆 패널"
+              aria-pressed={showSide}
+              onClick={() => setShowSide((s) => !s)}
+            >
+              <PanelRightIcon />
+            </Button>
+          )}
         </div>
         {!showGraph && linked.items.length > 0 && (
           <LinkedTasks items={linked.items} className="shrink-0 border-b px-3 py-1.5" />
@@ -505,12 +531,12 @@ function Notes({ windowId, params }: AppProps) {
               <p className="p-6 text-sm text-destructive">{note.error}</p>
             ) : (
               <div className="flex h-full min-h-0">
-                {mode !== "preview" && (
+                {viewMode !== "preview" && (
                   <div
                     ref={editorWrapRef}
                     className={cn(
                       "relative min-w-0 flex-1",
-                      mode === "split" && "border-r",
+                      viewMode === "split" && "border-r",
                       dropOver && "ring-2 ring-primary ring-inset",
                     )}
                     data-testid="note-editor"
@@ -533,7 +559,7 @@ function Notes({ windowId, params }: AppProps) {
                     )}
                   </div>
                 )}
-                {mode !== "edit" && (
+                {viewMode !== "edit" && (
                   <div className="min-w-0 flex-1 overflow-y-auto" data-testid="note-preview">
                     <FrontmatterTable data={fm.data} error={fm.error} />
                     <MarkdownView
@@ -566,7 +592,7 @@ function Notes({ windowId, params }: AppProps) {
               </div>
             )}
           </div>
-          {showSide && index.data !== undefined && graph !== null && (
+          {showSide && !narrow && index.data !== undefined && graph !== null && (
             <SidePanel
               current={current}
               meta={currentMeta}
@@ -739,10 +765,14 @@ function NoteSidebar(props: {
   onDelete: (p: string) => void;
   showGraph: boolean;
   onToggleGraph: () => void;
+  className?: string;
 }) {
   const tags = props.index === undefined ? [] : tagCounts(props.index);
   return (
-    <nav className="flex w-60 shrink-0 flex-col border-r bg-sidebar/70" aria-label="메모 목록">
+    <nav
+      className={cn("flex w-60 shrink-0 flex-col border-r bg-sidebar/70", props.className)}
+      aria-label="메모 목록"
+    >
       <div className="flex items-center gap-1 border-b p-2">
         <div className="relative flex-1">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
