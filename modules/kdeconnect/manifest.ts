@@ -8,7 +8,12 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "📱",
   description: "KDE Connect로 폰 알림·배터리·파일·클립보드·연락처를 주고받는다 (Tailscale 경유)",
-  app: { defaultSize: { w: 940, h: 640 }, minSize: { w: 520, h: 360 }, singleton: true },
+  app: {
+    defaultSize: { w: 940, h: 640 },
+    minSize: { w: 520, h: 360 },
+    singleton: true,
+    mobile: "full",
+  },
   settings: { scope: "system", schema: kdeconnectSettingsSchema },
   widgets: [
     {

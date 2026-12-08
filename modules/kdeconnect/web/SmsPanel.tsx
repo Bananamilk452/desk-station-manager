@@ -1,4 +1,4 @@
-import { apiRequest, ApiRequestError, useHost } from "@desk/module-sdk/web";
+import { apiRequest, ApiRequestError, useBackStep, useHost } from "@desk/module-sdk/web";
 import {
   kdeSmsMessageSchema,
   smsAddressSchema,
@@ -18,10 +18,12 @@ import {
 import { Button } from "@desk/ui/components/button";
 import { Input } from "@desk/ui/components/input";
 import { Textarea } from "@desk/ui/components/textarea";
+import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageSquarePlusIcon, RefreshCwIcon, SendIcon } from "lucide-react";
+import { ChevronLeftIcon, MessageSquarePlusIcon, RefreshCwIcon, SendIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { useKdcNarrow } from "./layout.ts";
 
 // 문자 (ADR 041): 대화 목록 → 대화 보기 → 답장. 새 대화(번호 직접 입력)는 확인 창을 거친다.
 // 받는 사람 이름은 연락처 앱 조회(`/lookup`)로 보여 준다. 본문은 서버에 저장하지 않는다(폰이 원본).
@@ -102,24 +104,37 @@ export function SmsPanel({ d }: { d: KdeDevice }) {
     [host, qc, deviceId],
   );
 
+  const narrow = useKdcNarrow();
+  const close = () => {
+    setThread(null);
+    setComposing(false);
+  };
+  const detail = composing || thread !== null;
+  useBackStep(narrow && detail, close);
+
   if (!d.reachable)
     return <p className="text-sm text-muted-foreground">폰이 연결되어 있지 않습니다.</p>;
   return (
-    <div className="flex h-[440px] min-h-0 rounded-lg border" data-testid="sms-panel">
-      <div className="flex w-64 shrink-0 flex-col border-r">
+    <div
+      className={cn("flex h-[440px] min-h-0 rounded-lg border", narrow && "h-auto")}
+      data-testid="sms-panel"
+    >
+      <div className={cn("flex w-64 shrink-0 flex-col border-r", narrow && "w-full border-r-0")}>
         <div className="flex items-center gap-1 border-b p-2">
           <span className="flex-1 text-sm font-medium">대화</span>
           <Button
-            size="icon-sm"
+            size={narrow ? "icon" : "icon-sm"}
             variant="ghost"
+            className={cn(narrow && "touch-target")}
             aria-label="문자 새로 고침"
             onClick={() => void list.refetch()}
           >
             <RefreshCwIcon className={list.isFetching ? "animate-spin" : ""} />
           </Button>
           <Button
-            size="icon-sm"
+            size={narrow ? "icon" : "icon-sm"}
             variant="ghost"
+            className={cn(narrow && "touch-target")}
             aria-label="새 문자"
             onClick={() => {
               setComposing(true);
@@ -146,7 +161,11 @@ export function SmsPanel({ d }: { d: KdeDevice }) {
                 setThread(m);
                 setComposing(false);
               }}
-              className={`flex w-full flex-col gap-0.5 border-b px-2 py-1.5 text-left text-sm hover:bg-muted/60 ${thread?.threadId === m.threadId ? "bg-muted/60" : ""}`}
+              className={cn(
+                "flex w-full flex-col gap-0.5 border-b px-2 py-1.5 text-left text-sm hover:bg-muted/60",
+                narrow && "px-3 py-2.5 last:border-b-0",
+                thread?.threadId === m.threadId && "bg-muted/60",
+              )}
             >
               <div className="flex items-center gap-2">
                 {!m.read && !m.outgoing && (
@@ -168,20 +187,62 @@ export function SmsPanel({ d }: { d: KdeDevice }) {
           ))}
         </div>
       </div>
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/* 좁은 화면 (모바일): 대화/새 문자는 앱 전체를 덮는다. 앱 바깥 요소(relative)가 기준이고 그 사이에는 positioned 요소가 없다 */}
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 flex-col",
+          narrow && "absolute inset-0 z-20 bg-background",
+          narrow && !detail && "hidden",
+        )}
+      >
         {composing ? (
-          <NewMessage dev={dev} onSent={() => setComposing(false)} />
+          <NewMessage
+            dev={dev}
+            onSent={() => setComposing(false)}
+            onBack={narrow ? close : undefined}
+          />
         ) : thread === null ? (
           <p className="m-auto text-sm text-muted-foreground">대화를 고르거나 새 문자를 쓰세요.</p>
         ) : (
-          <Thread key={thread.threadId} dev={dev} deviceId={d.id} head={thread} />
+          <Thread
+            key={thread.threadId}
+            dev={dev}
+            deviceId={d.id}
+            head={thread}
+            onBack={narrow ? close : undefined}
+          />
         )}
       </div>
     </div>
   );
 }
 
-function Thread({ dev, deviceId, head }: { dev: string; deviceId: string; head: KdeSmsMessage }) {
+function BackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <Button
+      size="icon"
+      variant="ghost"
+      className="touch-target shrink-0"
+      aria-label="대화 목록"
+      data-testid="sms-back"
+      onClick={onBack}
+    >
+      <ChevronLeftIcon />
+    </Button>
+  );
+}
+
+function Thread({
+  dev,
+  deviceId,
+  head,
+  onBack,
+}: {
+  dev: string;
+  deviceId: string;
+  head: KdeSmsMessage;
+  onBack?: (() => void) | undefined;
+}) {
   const host = useHost();
   const qc = useQueryClient();
   const key = ["kdeconnect", "sms", deviceId, head.threadId];
@@ -219,9 +280,13 @@ function Thread({ dev, deviceId, head }: { dev: string; deviceId: string; head: 
   return (
     <>
       <div
-        className="flex items-center gap-2 border-b p-2 text-sm font-medium"
+        className={cn(
+          "flex items-center gap-2 border-b p-2 text-sm font-medium",
+          onBack !== undefined && "gap-1 py-1 pl-1",
+        )}
         data-testid="sms-thread-head"
       >
+        {onBack !== undefined && <BackButton onBack={onBack} />}
         <Who addresses={head.addresses} />
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-auto p-3" data-testid="sms-thread">
@@ -231,7 +296,7 @@ function Thread({ dev, deviceId, head }: { dev: string; deviceId: string; head: 
             <div
               data-testid="sms-message"
               data-outgoing={m.outgoing ? "1" : "0"}
-              className={`max-w-[75%] rounded-2xl px-3 py-1.5 text-sm whitespace-pre-wrap ${m.outgoing ? "bg-primary text-primary-foreground" : "bg-muted"}`}
+              className={`max-w-[75%] rounded-2xl break-words px-3 py-1.5 text-sm whitespace-pre-wrap ${m.outgoing ? "bg-primary text-primary-foreground" : "bg-muted"}`}
             >
               {m.body}
               <div
@@ -257,6 +322,8 @@ function Thread({ dev, deviceId, head }: { dev: string; deviceId: string; head: 
           }}
         />
         <Button
+          size={onBack !== undefined ? "icon-lg" : "default"}
+          className={cn(onBack !== undefined && "touch-target self-end")}
           disabled={text.trim() === "" || send.isPending}
           onClick={() => send.mutate()}
           aria-label="문자 보내기"
@@ -268,7 +335,15 @@ function Thread({ dev, deviceId, head }: { dev: string; deviceId: string; head: 
   );
 }
 
-function NewMessage({ dev, onSent }: { dev: string; onSent: () => void }) {
+function NewMessage({
+  dev,
+  onSent,
+  onBack,
+}: {
+  dev: string;
+  onSent: () => void;
+  onBack?: (() => void) | undefined;
+}) {
   const host = useHost();
   const qc = useQueryClient();
   const [to, setTo] = useState("");
@@ -287,7 +362,15 @@ function NewMessage({ dev, onSent }: { dev: string; onSent: () => void }) {
       host.toast({ title: "보내지 못했습니다", body: errorMessage(err), severity: "error" }),
   });
   return (
-    <div className="flex flex-col gap-2 p-3" data-testid="sms-new">
+    <div
+      className={cn("flex flex-col gap-2 p-3", onBack !== undefined && "min-h-0 overflow-y-auto")}
+      data-testid="sms-new"
+    >
+      {onBack !== undefined && (
+        <div className="-mx-3 -mt-3 flex items-center gap-1 border-b py-1 pl-1 text-sm font-medium">
+          <BackButton onBack={onBack} />새 문자
+        </div>
+      )}
       <Input
         placeholder="받는 사람 번호 (010-1234-5678)"
         aria-label="받는 사람 번호"

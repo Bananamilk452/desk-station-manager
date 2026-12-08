@@ -1,8 +1,10 @@
 import {
   apiRequest,
   ApiRequestError,
+  useBackStep,
   useDeskDropTarget,
   useHost,
+  useNarrow,
   type AppProps,
 } from "@desk/module-sdk/web";
 import {
@@ -18,6 +20,7 @@ import { Input } from "@desk/ui/components/input";
 import { Label } from "@desk/ui/components/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@desk/ui/components/tabs";
 import { Textarea } from "@desk/ui/components/textarea";
+import { cn } from "@desk/ui/lib/utils";
 import {
   QueryClient,
   QueryClientProvider,
@@ -29,6 +32,7 @@ import {
   BatteryChargingIcon,
   BatteryIcon,
   BellIcon,
+  ChevronLeftIcon,
   ClipboardIcon,
   ContactIcon,
   CopyIcon,
@@ -42,6 +46,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { KdcNarrowContext, useKdcNarrow } from "./layout.ts";
 import { SmsPanel } from "./SmsPanel.tsx";
 
 // 폰 연결 앱 (T8.6~T8.11): 폰 tailnet IP 등록 → 페어링(확인 코드 비교) → 배터리/핑, 알림, 파일 주고받기, 클립보드, 연락처 가져오기
@@ -97,80 +102,130 @@ function Kdeconnect({ params }: AppProps) {
     };
   }, [host, qc]);
   const [selected, setSelected] = useState<string | null>(params["device"] ?? null);
+  // 좁은 화면 (모바일): 기기 목록(상태/주소 포함) → 기기 화면 두 단계. 위젯 링크(?device=)로 열면 바로 기기 화면
+  const [rootRef, narrow] = useNarrow();
+  const [open, setOpen] = useState(params["device"] !== undefined);
 
   const s = q.data;
+  const device =
+    s === undefined
+      ? null
+      : (s.devices.find((d) => d.id === selected) ??
+        s.devices.find((d) => d.paired) ??
+        s.devices[0] ??
+        null);
+  useBackStep(narrow && open && device !== null, () => setOpen(false));
+
   if (q.isError) return <p className="p-4 text-sm text-destructive">{errorMessage(q.error)}</p>;
   if (s === undefined) return <p className="p-4 text-sm text-muted-foreground">불러오는 중…</p>;
-  const device =
-    s.devices.find((d) => d.id === selected) ??
-    s.devices.find((d) => d.paired) ??
-    s.devices[0] ??
-    null;
+  const pane = !narrow ? "all" : open && device !== null ? "device" : "devices";
 
   return (
-    <div className="flex h-full min-h-0" data-testid="kdeconnect-app">
-      <aside className="flex w-80 shrink-0 flex-col gap-3 overflow-auto border-r p-3">
-        <ServiceStatus s={s} />
-        <Addresses s={s} />
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium">기기</h3>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="다시 찾기"
-              disabled={!s.reachable}
-              onClick={() =>
-                void apiRequest(`${BASE}/refresh`, { method: "POST" })
-                  .then(() => qc.invalidateQueries({ queryKey: STATUS_KEY }))
-                  .catch((err: unknown) =>
-                    host.toast({
-                      title: "찾지 못했습니다",
-                      body: errorMessage(err),
-                      severity: "error",
-                    }),
-                  )
-              }
-            >
-              <RefreshCwIcon />
-            </Button>
-          </div>
-          {s.devices.length === 0 && (
-            <p className="text-xs text-muted-foreground">
-              아직 보이는 기기가 없습니다. 폰의 KDE Connect 앱을 켜고 tailnet IP를 등록하세요.
-            </p>
+    <KdcNarrowContext.Provider value={narrow}>
+      <div
+        ref={rootRef}
+        className="relative flex h-full min-h-0"
+        data-testid="kdeconnect-app"
+        data-narrow={narrow}
+        data-pane={pane}
+      >
+        <aside
+          className={cn(
+            "flex w-80 shrink-0 flex-col gap-3 overflow-auto border-r p-3",
+            narrow && "w-full border-r-0",
+            narrow && pane !== "devices" && "hidden",
           )}
-          {s.devices.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              data-testid="device-card"
-              data-device={d.id}
-              onClick={() => setSelected(d.id)}
-              className={`flex items-center gap-3 rounded-lg border p-2 text-left hover:bg-muted/60 ${device?.id === d.id ? "border-primary bg-muted/40" : ""}`}
-            >
-              <SmartphoneIcon className="size-6 shrink-0 text-muted-foreground" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`size-2 rounded-full ${d.reachable ? "bg-green-500" : "bg-muted-foreground/40"}`}
-                    aria-label={d.reachable ? "연결됨" : "연결 안 됨"}
-                  />
-                  <span className="truncate font-medium">{d.name}</span>
+        >
+          <ServiceStatus s={s} />
+          <Addresses s={s} />
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-medium">기기</h3>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                className={cn(narrow && "touch-target")}
+                aria-label="다시 찾기"
+                disabled={!s.reachable}
+                onClick={() =>
+                  void apiRequest(`${BASE}/refresh`, { method: "POST" })
+                    .then(() => qc.invalidateQueries({ queryKey: STATUS_KEY }))
+                    .catch((err: unknown) =>
+                      host.toast({
+                        title: "찾지 못했습니다",
+                        body: errorMessage(err),
+                        severity: "error",
+                      }),
+                    )
+                }
+              >
+                <RefreshCwIcon />
+              </Button>
+            </div>
+            {s.devices.length === 0 &&
+              (narrow ? (
+                <Empty s={s} />
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  아직 보이는 기기가 없습니다. 폰의 KDE Connect 앱을 켜고 tailnet IP를 등록하세요.
+                </p>
+              ))}
+            {s.devices.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                data-testid="device-card"
+                data-device={d.id}
+                onClick={() => {
+                  setSelected(d.id);
+                  setOpen(true);
+                }}
+                className={cn(
+                  "flex items-center gap-3 rounded-lg border p-2 text-left hover:bg-muted/60",
+                  narrow && "min-h-14 p-3",
+                  device?.id === d.id && !narrow && "border-primary bg-muted/40",
+                )}
+              >
+                <SmartphoneIcon className="size-6 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`size-2 rounded-full ${d.reachable ? "bg-green-500" : "bg-muted-foreground/40"}`}
+                      aria-label={d.reachable ? "연결됨" : "연결 안 됨"}
+                    />
+                    <span className="truncate font-medium">{d.name}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {PAIR_LABEL[d.pairState]}
+                    {d.battery !== null &&
+                      d.battery.charge >= 0 &&
+                      ` · 배터리 ${d.battery.charge}%`}
+                  </div>
                 </div>
-                <div className="text-xs text-muted-foreground">
-                  {PAIR_LABEL[d.pairState]}
-                  {d.battery !== null && d.battery.charge >= 0 && ` · 배터리 ${d.battery.charge}%`}
-                </div>
-              </div>
-            </button>
-          ))}
-        </div>
-      </aside>
-      <main className="min-w-0 flex-1 overflow-auto p-4">
-        {device === null ? <Empty s={s} /> : <DeviceView key={device.id} s={s} d={device} />}
-      </main>
-    </div>
+              </button>
+            ))}
+          </div>
+        </aside>
+        <main
+          className={cn(
+            "min-w-0 flex-1 overflow-auto p-4",
+            narrow && "p-3",
+            narrow && pane !== "device" && "hidden",
+          )}
+        >
+          {device === null ? (
+            <Empty s={s} />
+          ) : (
+            <DeviceView
+              key={device.id}
+              s={s}
+              d={device}
+              onBack={narrow ? () => setOpen(false) : undefined}
+            />
+          )}
+        </main>
+      </div>
+    </KdcNarrowContext.Provider>
   );
 }
 
@@ -206,6 +261,7 @@ function ServiceStatus({ s }: { s: KdeconnectStatus }) {
 function Addresses({ s }: { s: KdeconnectStatus }) {
   const host = useHost();
   const qc = useQueryClient();
+  const narrow = useKdcNarrow();
   const [value, setValue] = useState("");
   const save = useMutation({
     mutationFn: (addresses: string[]) =>
@@ -247,8 +303,9 @@ function Addresses({ s }: { s: KdeconnectStatus }) {
         <div key={a} className="flex items-center gap-2 text-sm" data-testid="kdc-address">
           <code className="flex-1">{a}</code>
           <Button
-            size="icon-xs"
+            size={narrow ? "icon" : "icon-xs"}
             variant="ghost"
+            className={cn(narrow && "touch-target")}
             aria-label={`${a} 지우기`}
             onClick={() => save.mutate(s.addresses.filter((x) => x !== a))}
           >
@@ -265,13 +322,19 @@ function Addresses({ s }: { s: KdeconnectStatus }) {
 }
 
 function Empty({ s }: { s: KdeconnectStatus }) {
+  const narrow = useKdcNarrow();
   return (
-    <div className="mx-auto flex max-w-md flex-col items-center gap-3 pt-12 text-center text-sm text-muted-foreground">
+    <div
+      className={cn(
+        "mx-auto flex max-w-md flex-col items-center gap-3 pt-12 text-center text-sm text-muted-foreground",
+        narrow && "pt-4",
+      )}
+    >
       <SmartphoneIcon className="size-12" />
       <p>연결할 폰이 없습니다.</p>
-      <ol className="list-decimal space-y-1 text-left">
+      <ol className={cn("list-decimal space-y-1 text-left", narrow && "pl-5")}>
         <li>폰에 Tailscale과 KDE Connect를 설치하고 같은 tailnet에 로그인합니다.</li>
-        <li>왼쪽에 폰의 tailnet IP(100.x.y.z)를 추가합니다.</li>
+        <li>{narrow ? "위" : "왼쪽"}에 폰의 tailnet IP(100.x.y.z)를 추가합니다.</li>
         <li>기기가 보이면 페어링을 요청하고 양쪽 확인 코드가 같은지 봅니다.</li>
       </ol>
       {s.selfId !== null && <p className="text-xs">이 서버 기기 ID: {s.selfId}</p>}
@@ -300,15 +363,41 @@ function usePost() {
   };
 }
 
-function DeviceView({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
+function DeviceView({
+  s,
+  d,
+  onBack,
+}: {
+  s: KdeconnectStatus;
+  d: KdeDevice;
+  onBack?: (() => void) | undefined;
+}) {
   const post = usePost();
   const dev = `/devices/${encodeURIComponent(d.id)}`;
   const charging = d.battery?.charging === true;
   return (
-    <div className="flex flex-col gap-4" data-testid="device-view" data-device={d.id}>
+    <div
+      className={cn("flex flex-col gap-4", onBack !== undefined && "gap-3")}
+      data-testid="device-view"
+      data-device={d.id}
+    >
       <div className="flex flex-wrap items-center gap-3">
-        <SmartphoneIcon className="size-8 text-muted-foreground" />
-        <div className="min-w-0">
+        {onBack !== undefined && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="-ml-1 touch-target"
+            aria-label="기기 목록"
+            data-testid="kdc-back"
+            onClick={onBack}
+          >
+            <ChevronLeftIcon />
+          </Button>
+        )}
+        <SmartphoneIcon
+          className={cn("size-8 text-muted-foreground", onBack !== undefined && "hidden")}
+        />
+        <div className={cn("min-w-0", onBack !== undefined && "flex-1")}>
           <h2 className="text-lg font-semibold">{d.name}</h2>
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Badge variant={d.paired ? "secondary" : "outline"} data-testid="pair-state">
@@ -327,7 +416,12 @@ function DeviceView({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
             )}
           </div>
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
+        <div
+          className={cn(
+            "ml-auto flex flex-wrap gap-2",
+            onBack !== undefined && "ml-0 w-full empty:hidden",
+          )}
+        >
           {d.pairState === "notPaired" && (
             <Button
               disabled={!d.reachable}
@@ -436,6 +530,7 @@ function DeviceView({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
 
 function Notifications({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
   const post = usePost();
+  const narrow = useKdcNarrow();
   const list = s.notifications[d.id] ?? [];
   if (list.length === 0)
     return <p className="text-sm text-muted-foreground">폰에 떠 있는 알림이 없습니다.</p>;
@@ -457,6 +552,7 @@ function Notifications({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
             <Button
               size="icon-sm"
               variant="ghost"
+              className={cn(narrow && "touch-target -my-1.5 -mr-1.5")}
               aria-label={`${n.title} 알림 닫기`}
               onClick={() =>
                 void post(`/devices/${encodeURIComponent(d.id)}/notifications/${n.id}/dismiss`)
@@ -474,6 +570,7 @@ function Notifications({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
 function Files({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
   const host = useHost();
   const post = usePost();
+  const narrow = useKdcNarrow();
   const [path, setPath] = useState("");
   const drop = useRef<HTMLDivElement>(null);
   const send = async (p: string) => {
@@ -493,9 +590,15 @@ function Files({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
     <div className="flex flex-col gap-4">
       <div
         ref={drop}
-        className={`flex flex-col gap-2 rounded-lg border-2 border-dashed p-4 ${over ? "border-primary bg-primary/5" : ""}`}
+        className={cn(
+          "flex flex-col gap-2 rounded-lg border-2 border-dashed p-4",
+          narrow && "p-3",
+          over && "border-primary bg-primary/5",
+        )}
       >
-        <Label htmlFor="kdc-share-path">폰으로 보낼 파일 (파일 앱에서 끌어다 놓아도 됩니다)</Label>
+        <Label htmlFor="kdc-share-path">
+          {narrow ? "폰으로 보낼 파일 경로" : "폰으로 보낼 파일 (파일 앱에서 끌어다 놓아도 됩니다)"}
+        </Label>
         <div className="flex gap-2">
           <Input
             id="kdc-share-path"
@@ -531,6 +634,7 @@ function Files({ s, d }: { s: KdeconnectStatus; d: KdeDevice }) {
             <Button
               size="icon-sm"
               variant="ghost"
+              className={cn(narrow && "touch-target")}
               aria-label={`${f.name} 폴더 열기`}
               onClick={() =>
                 host.openApp("files", { path: f.path.slice(0, f.path.lastIndexOf("/")) || "/" })
