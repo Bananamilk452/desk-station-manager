@@ -8,7 +8,12 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "🔗",
   description: "Google, Microsoft, IMAP/SMTP, CalDAV/CardDAV, Mailgun 계정을 연결한다",
-  app: { defaultSize: { w: 900, h: 640 }, minSize: { w: 560, h: 420 }, singleton: true },
+  app: {
+    defaultSize: { w: 900, h: 640 },
+    minSize: { w: 560, h: 420 },
+    singleton: true,
+    mobile: "full",
+  },
   actions: [
     {
       id: "accounts.open",

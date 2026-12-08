@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@desk/ui/components/select";
+import { cn } from "@desk/ui/lib/utils";
 import { useMutation } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { accountsApi, errorMessage } from "./api.ts";
@@ -51,15 +52,17 @@ function Field({
   id,
   label,
   hint,
+  className,
   children,
 }: {
   id: string;
   label: string;
   hint?: string | undefined;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className={cn("space-y-1.5", className)}>
       <Label htmlFor={id}>{label}</Label>
       {children}
       {hint !== undefined && <p className="text-xs text-muted-foreground">{hint}</p>}
@@ -235,8 +238,9 @@ export function CredentialDialog({
                   autoComplete="off"
                 />
               </Field>
-              <div className="grid grid-cols-[1fr_9rem_6rem] gap-2">
-                <Field id="imap-host" label="IMAP 서버">
+              {/* 좁은 화면 (바텀 시트): 서버 주소는 한 줄 전체, 보안/포트는 그 아래 */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_9rem_6rem]">
+                <Field id="imap-host" label="IMAP 서버" className="col-span-2 sm:col-span-1">
                   <Input
                     id="imap-host"
                     value={imapHost}
@@ -272,8 +276,8 @@ export function CredentialDialog({
                 <Label htmlFor="use-smtp">SMTP로 보내기</Label>
               </div>
               {useSmtp && (
-                <div className="grid grid-cols-[1fr_9rem_6rem] gap-2">
-                  <Field id="smtp-host" label="SMTP 서버">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_9rem_6rem]">
+                  <Field id="smtp-host" label="SMTP 서버" className="col-span-2 sm:col-span-1">
                     <Input
                       id="smtp-host"
                       value={smtpHost}

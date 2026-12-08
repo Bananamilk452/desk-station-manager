@@ -1,5 +1,5 @@
 import type { AppProps } from "@desk/module-sdk/web";
-import { useHost } from "@desk/module-sdk/web";
+import { useHost, useNarrow } from "@desk/module-sdk/web";
 import type {
   AccountInfo,
   AccountsOverview,
@@ -130,18 +130,34 @@ function Accounts({ params }: AppProps) {
 
   const data = overview.data;
   const highlight = params["id"];
+  const [rootRef, narrow] = useNarrow();
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      ref={rootRef}
+      className="flex h-full min-h-0 flex-col"
+      data-narrow={narrow}
+      data-testid="accounts-app"
+    >
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
-          <TabsList>
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2 border-b px-4 py-2",
+            narrow && "px-3",
+          )}
+        >
+          <TabsList className="min-w-0">
             <TabsTrigger value="accounts">계정</TabsTrigger>
             <TabsTrigger value="oauth">OAuth 앱 설정</TabsTrigger>
           </TabsList>
-          {tab === "accounts" && <AddMenu onPick={setDialog} oauth={data?.oauth ?? null} />}
+          {tab === "accounts" && (
+            <AddMenu onPick={setDialog} oauth={data?.oauth ?? null} narrow={narrow} />
+          )}
         </div>
-        <TabsContent value="accounts" className="min-h-0 flex-1 overflow-auto p-4">
+        <TabsContent
+          value="accounts"
+          className={cn("min-h-0 flex-1 overflow-auto p-4", narrow && "p-3")}
+        >
           {data !== undefined && !data.oauth.available && (
             <Alert className="mb-4">
               <ShieldAlertIcon />
@@ -164,6 +180,7 @@ function Accounts({ params }: AppProps) {
                 key={a.id}
                 account={a}
                 highlight={highlight === a.id}
+                narrow={narrow}
                 test={tests[a.id]}
                 testing={test.isPending && test.variables.id === a.id}
                 onTest={() => test.mutate(a)}
@@ -177,7 +194,10 @@ function Accounts({ params }: AppProps) {
             ))}
           </div>
         </TabsContent>
-        <TabsContent value="oauth" className="min-h-0 flex-1 overflow-auto p-4">
+        <TabsContent
+          value="oauth"
+          className={cn("min-h-0 flex-1 overflow-auto p-4", narrow && "p-3")}
+        >
           {data !== undefined && <OAuthClientsPanel overview={data} onSaved={refresh} />}
         </TabsContent>
       </Tabs>
@@ -234,15 +254,17 @@ function Accounts({ params }: AppProps) {
 function AddMenu({
   onPick,
   oauth,
+  narrow,
 }: {
   onPick: (d: DialogState) => void;
   oauth: AccountsOverview["oauth"] | null;
+  narrow: boolean;
 }) {
   const disabled = oauth?.available !== true;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm">
+        <Button size={narrow ? "lg" : "sm"} className="shrink-0">
           <PlusIcon />
           계정 추가
         </Button>
@@ -286,6 +308,7 @@ function AddMenu({
 function AccountCard({
   account: a,
   highlight,
+  narrow,
   test,
   testing,
   onTest,
@@ -294,6 +317,7 @@ function AccountCard({
 }: {
   account: AccountInfo;
   highlight: boolean;
+  narrow: boolean;
   test: ConnectionTestResult | undefined;
   testing: boolean;
   onTest: () => void;
@@ -303,13 +327,18 @@ function AccountCard({
   const oauth = a.kind === "google" || a.kind === "microsoft";
   return (
     <section
-      className={cn("rounded-lg border bg-card p-4", highlight && "ring-2 ring-primary")}
+      className={cn(
+        "rounded-lg border bg-card p-4",
+        narrow && "p-3",
+        highlight && "ring-2 ring-primary",
+      )}
       data-testid="account-card"
       data-status={a.status}
     >
-      <div className="flex items-start gap-3">
+      {/* 좁은 화면 (모바일): 버튼을 오른쪽 열 대신 내용 아래 한 줄로 */}
+      <div className={cn("flex items-start gap-3", narrow && "flex-wrap")}>
         <div className="text-2xl leading-none">{KIND_ICON[a.kind]}</div>
-        <div className="min-w-0 flex-1">
+        <div className={cn("min-w-0 flex-1", narrow && "wrap-anywhere")}>
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-medium">{a.label}</h3>
             <span className="text-xs text-muted-foreground">{KIND_LABEL[a.kind]}</span>
@@ -354,19 +383,29 @@ function AccountCard({
             </ul>
           )}
         </div>
-        <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row">
-          <Button size="sm" variant="outline" onClick={onTest} disabled={testing}>
+        <div
+          className={cn(
+            "flex shrink-0 flex-col gap-1.5 sm:flex-row",
+            narrow && "w-full flex-row flex-wrap sm:flex-wrap",
+          )}
+        >
+          <Button size={narrow ? "lg" : "sm"} variant="outline" onClick={onTest} disabled={testing}>
             <RefreshCwIcon className={cn(testing && "animate-spin")} />
             연결 테스트
           </Button>
           <Button
-            size="sm"
+            size={narrow ? "lg" : "sm"}
             variant={a.status === "reauth" ? "default" : "outline"}
             onClick={onReconnect}
           >
             {oauth ? "다시 연결" : "수정"}
           </Button>
-          <Button size="sm" variant="ghost" className="text-destructive" onClick={onRemove}>
+          <Button
+            size={narrow ? "lg" : "sm"}
+            variant="ghost"
+            className="text-destructive"
+            onClick={onRemove}
+          >
             지우기
           </Button>
         </div>

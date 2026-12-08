@@ -57,12 +57,16 @@ export function OAuthClientsPanel({
             "공개 주소(PUBLIC_ORIGIN)를 먼저 정해야 합니다."
           ) : (
             <span className="flex items-center gap-2">
-              <code className="rounded bg-muted px-2 py-0.5 text-xs" data-testid="redirect-uri">
+              <code
+                className="min-w-0 rounded bg-muted px-2 py-0.5 text-xs break-all"
+                data-testid="redirect-uri"
+              >
                 {redirect}
               </code>
               <Button
                 size="icon-sm"
                 variant="ghost"
+                className="shrink-0"
                 aria-label="리디렉션 URI 복사"
                 onClick={() =>
                   void navigator.clipboard
