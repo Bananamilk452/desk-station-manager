@@ -16,6 +16,7 @@ import {
 import { Input } from "@desk/ui/components/input";
 import { Label } from "@desk/ui/components/label";
 import { Progress } from "@desk/ui/components/progress";
+import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { KeyRoundIcon, PlayIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
@@ -32,9 +33,11 @@ import {
 export function Overview({
   status,
   onTab,
+  narrow,
 }: {
   status: BackupStatus | null;
   onTab: (t: "targets" | "snapshots" | "runs") => void;
+  narrow: boolean;
 }) {
   const host = useHost();
   const qc = useQueryClient();
@@ -58,7 +61,10 @@ export function Overview({
   const last = status.lastBackup;
 
   return (
-    <div className="flex flex-col gap-4 p-4" data-testid="backup-overview">
+    <div
+      className={cn("flex flex-col gap-4", narrow ? "p-3" : "p-4")}
+      data-testid="backup-overview"
+    >
       {!status.serviceAvailable && (
         <Alert variant="destructive">
           <TriangleAlertIcon />
@@ -78,7 +84,7 @@ export function Overview({
           </AlertDescription>
         </Alert>
       )}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className={cn("grid gap-4", !narrow && "md:grid-cols-2")}>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>상태</CardTitle>
@@ -103,7 +109,7 @@ export function Overview({
               <p className="text-muted-foreground">아직 백업하지 않았습니다</p>
             ) : (
               <div className="flex flex-col gap-1" data-testid="backup-last">
-                <p className="flex items-center gap-2">
+                <p className="flex flex-wrap items-center gap-2">
                   마지막 백업 <RunStatus status={last.status} />{" "}
                   {formatDate(last.finishedAt ?? last.startedAt)}
                 </p>

@@ -1,4 +1,4 @@
-import { useHost } from "@desk/module-sdk/web";
+import { useBackStep, useHost } from "@desk/module-sdk/web";
 import type { BackupSnapshot } from "@desk/shared";
 import { Alert, AlertDescription, AlertTitle } from "@desk/ui/components/alert";
 import { Badge } from "@desk/ui/components/badge";
@@ -26,6 +26,7 @@ import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArchiveIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   FileIcon,
   FolderIcon,
@@ -48,14 +49,21 @@ export function SnapshotsTab({ narrow }: { narrow: boolean }) {
     enabled: tid !== null,
   });
   const [snap, setSnap] = useState<BackupSnapshot | null>(null);
+  // 좁은 화면 (모바일): 스냅샷 목록 → 탐색 한 화면씩, 뒤로 가기로 목록에 돌아온다
+  const pane = !narrow ? "both" : snap === null ? "list" : "detail";
+  useBackStep(narrow && snap !== null, () => setSnap(null));
 
   if ((targets.data?.items ?? []).length === 0)
     return <p className="p-4 text-sm text-muted-foreground">먼저 저장소를 등록하세요.</p>;
 
   return (
-    <div className={cn("flex h-full min-h-0", narrow && "flex-col")} data-testid="backup-snapshots">
+    <div className="flex h-full min-h-0" data-testid="backup-snapshots" data-pane={pane}>
       <aside
-        className={cn("flex shrink-0 flex-col border-r", narrow ? "max-h-64 border-b" : "w-72")}
+        className={cn(
+          "flex shrink-0 flex-col",
+          narrow ? "min-w-0 flex-1" : "w-72 border-r",
+          pane === "detail" && "hidden",
+        )}
       >
         <div className="p-2">
           <Select
@@ -93,6 +101,7 @@ export function SnapshotsTab({ narrow }: { narrow: boolean }) {
                 onClick={() => setSnap(s)}
                 className={cn(
                   "flex w-full flex-col items-start gap-0.5 border-b px-3 py-2 text-left text-sm hover:bg-accent",
+                  narrow && "min-h-14 py-2.5",
                   snap?.id === s.id && "bg-accent",
                 )}
               >
@@ -112,18 +121,34 @@ export function SnapshotsTab({ narrow }: { narrow: boolean }) {
           ))}
         </ul>
       </aside>
-      <section className="min-h-0 min-w-0 flex-1 overflow-auto">
+      <section className={cn("min-h-0 min-w-0 flex-1 overflow-auto", pane === "list" && "hidden")}>
         {snap === null || tid === null ? (
           <p className="p-4 text-sm text-muted-foreground">스냅샷을 고르세요</p>
         ) : (
-          <SnapshotBrowser key={`${tid}:${snap.id}`} targetId={tid} snap={snap} />
+          <SnapshotBrowser
+            key={`${tid}:${snap.id}`}
+            targetId={tid}
+            snap={snap}
+            narrow={narrow}
+            onBack={() => setSnap(null)}
+          />
         )}
       </section>
     </div>
   );
 }
 
-function SnapshotBrowser({ targetId, snap }: { targetId: string; snap: BackupSnapshot }) {
+function SnapshotBrowser({
+  targetId,
+  snap,
+  narrow,
+  onBack,
+}: {
+  targetId: string;
+  snap: BackupSnapshot;
+  narrow: boolean;
+  onBack: () => void;
+}) {
   const host = useHost();
   const qc = useQueryClient();
   const [dir, setDir] = useState("/");
@@ -166,13 +191,25 @@ function SnapshotBrowser({ targetId, snap }: { targetId: string; snap: BackupSna
   return (
     <div className="flex flex-col gap-3 p-3" data-testid="snapshot-browser">
       <div className="flex flex-wrap items-center gap-2">
+        {narrow && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="touch-target -ml-2"
+            onClick={onBack}
+            aria-label="스냅샷 목록"
+            data-testid="snapshot-back"
+          >
+            <ChevronLeftIcon />
+          </Button>
+        )}
         <p className="text-sm">
           <span className="font-medium">{formatDate(snap.time)}</span>{" "}
           <span className="text-muted-foreground">
             {snap.id.slice(0, 8)} · 파일 {snap.totalFiles ?? "-"}개
           </span>
         </p>
-        <div className="ml-auto flex flex-wrap gap-1">
+        <div className={cn("ml-auto flex flex-wrap gap-1", narrow && "ml-0 w-full *:h-11 *:grow")}>
           <Button
             size="sm"
             disabled={selected.size === 0}
@@ -201,7 +238,11 @@ function SnapshotBrowser({ targetId, snap }: { targetId: string; snap: BackupSna
         </div>
       </div>
       <nav className="flex flex-wrap items-center gap-0.5 text-sm" aria-label="경로">
-        <button type="button" className="rounded px-1 hover:bg-accent" onClick={() => setDir("/")}>
+        <button
+          type="button"
+          className={cn("rounded px-1 hover:bg-accent", narrow && "min-h-11 px-2")}
+          onClick={() => setDir("/")}
+        >
           파일
         </button>
         {parts.map((p, i) => (
@@ -209,7 +250,7 @@ function SnapshotBrowser({ targetId, snap }: { targetId: string; snap: BackupSna
             <ChevronRightIcon className="size-3.5 text-muted-foreground" />
             <button
               type="button"
-              className="rounded px-1 hover:bg-accent"
+              className={cn("rounded px-1 hover:bg-accent", narrow && "min-h-11 px-2")}
               onClick={() => setDir(`/${parts.slice(0, i + 1).join("/")}`)}
             >
               {p}
@@ -228,18 +269,25 @@ function SnapshotBrowser({ targetId, snap }: { targetId: string; snap: BackupSna
         {(ls.data?.items ?? []).map((e) => (
           <li
             key={e.path}
-            className="flex items-center gap-2 px-2 py-1.5 text-sm"
+            className={cn(
+              "flex items-center gap-2 px-2 py-1.5 text-sm",
+              narrow && "min-h-12 gap-3",
+            )}
             data-testid="snapshot-entry"
           >
             <Checkbox
               checked={selected.has(e.path)}
               onCheckedChange={() => toggle(e.path)}
               aria-label={`${e.name} 고르기`}
+              className={narrow ? "size-5" : undefined}
             />
             {e.type === "dir" ? (
               <button
                 type="button"
-                className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline"
+                className={cn(
+                  "flex min-w-0 flex-1 items-center gap-2 text-left hover:underline",
+                  narrow && "self-stretch",
+                )}
                 onClick={() => setDir(e.path)}
               >
                 <FolderIcon className="size-4 shrink-0 text-primary" />

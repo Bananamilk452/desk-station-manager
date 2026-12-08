@@ -3,6 +3,7 @@ import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@desk/ui/components/card";
 import { Switch } from "@desk/ui/components/switch";
+import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon } from "lucide-react";
 import { backupApi } from "./api.ts";
@@ -11,7 +12,7 @@ import { errorMessage, formatDate } from "./common.tsx";
 // 업그레이드 (T14.14, T14.15, ADR 055): 지금 버전, 새 버전 확인(선택, 기본 꺼짐), 릴리스 노트, 호스트 스크립트 안내, 기록.
 // 업그레이드 자체는 호스트에서 `scripts/upgrade.sh`로 한다 (컨테이너에 Docker 쓰기 권한을 주지 않는다).
 
-export function UpgradeTab() {
+export function UpgradeTab({ narrow }: { narrow: boolean }) {
   const host = useHost();
   const qc = useQueryClient();
   const info = useQuery({ queryKey: ["backup", "update"], queryFn: backupApi.update });
@@ -34,10 +35,15 @@ export function UpgradeTab() {
   const target = d.latest?.version ?? "<새 버전>";
 
   return (
-    <div className="flex flex-col gap-4 p-4 text-sm" data-testid="backup-upgrade">
+    <div
+      className={cn("flex flex-col gap-4 text-sm", narrow ? "p-3" : "p-4")}
+      data-testid="backup-upgrade"
+    >
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="flex items-center gap-2">
+        <CardHeader
+          className={cn("flex flex-row items-center justify-between", narrow && "flex-wrap gap-2")}
+        >
+          <CardTitle className="flex flex-wrap items-center gap-2">
             버전 {d.current}
             {d.updateAvailable && (
               <Badge data-testid="update-available">새 버전 {d.latest?.version}</Badge>
@@ -103,7 +109,10 @@ export function UpgradeTab() {
             재시작 → 헬스 체크 순서로 진행하고, 실패하면 이전 이미지와 마이그레이션 전 DB 덤프로
             되돌립니다.
           </p>
-          <pre className="rounded-md bg-muted p-2 font-mono text-xs" data-testid="upgrade-command">
+          <pre
+            className="overflow-x-auto rounded-md bg-muted p-2 font-mono text-xs"
+            data-testid="upgrade-command"
+          >
             {`./scripts/upgrade.sh ${target}`}
           </pre>
           <p className="text-xs text-muted-foreground">

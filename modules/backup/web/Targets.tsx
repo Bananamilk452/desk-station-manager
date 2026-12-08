@@ -21,6 +21,7 @@ import { Label } from "@desk/ui/components/label";
 import { Switch } from "@desk/ui/components/switch";
 import { Textarea } from "@desk/ui/components/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@desk/ui/components/toggle-group";
+import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlugIcon, PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -37,7 +38,7 @@ const TEST_LABEL = {
   error: "오류",
 } as const;
 
-export function TargetsTab() {
+export function TargetsTab({ narrow }: { narrow: boolean }) {
   const host = useHost();
   const qc = useQueryClient();
   const targets = useQuery({ queryKey: ["backup", "targets"], queryFn: backupApi.targets });
@@ -63,13 +64,23 @@ export function TargetsTab() {
   });
 
   return (
-    <div className="flex flex-col gap-3 p-4" data-testid="backup-targets">
-      <div className="flex items-center justify-between">
+    <div className={cn("flex flex-col gap-3", narrow ? "p-3" : "p-4")} data-testid="backup-targets">
+      <div
+        className={cn(
+          "flex items-center justify-between",
+          narrow && "flex-col items-stretch gap-2",
+        )}
+      >
         <p className="text-sm text-muted-foreground">
           백업을 보낼 저장소. 켜진 저장소마다 차례로 백업합니다. 저장소를 지워도 저장소 안의 백업은
           남습니다.
         </p>
-        <Button size="sm" onClick={() => setEdit("new")} data-testid="backup-target-add">
+        <Button
+          size="sm"
+          className={narrow ? "h-11" : undefined}
+          onClick={() => setEdit("new")}
+          data-testid="backup-target-add"
+        >
           <PlusIcon /> 저장소 추가
         </Button>
       </div>
@@ -81,13 +92,18 @@ export function TargetsTab() {
       )}
       {(targets.data?.items ?? []).map((t) => (
         <Card key={t.id} data-testid="backup-target">
-          <CardHeader className="flex flex-row items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2 text-base">
+          <CardHeader
+            className={cn(
+              "flex flex-row items-center justify-between gap-2",
+              narrow && "flex-col items-stretch",
+            )}
+          >
+            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
               {t.name}
               <Badge variant="outline">{TARGET_KIND_LABEL[t.kind]}</Badge>
               {!t.enabled && <Badge variant="secondary">꺼짐</Badge>}
             </CardTitle>
-            <div className="flex gap-1">
+            <div className={cn("flex gap-1", narrow && "*:h-11 *:flex-1")}>
               <Button
                 size="sm"
                 variant="outline"
@@ -302,6 +318,7 @@ function TargetDialog({ target, onClose }: { target: BackupTarget | null; onClos
               <ToggleGroup
                 type="single"
                 variant="outline"
+                className="flex-wrap"
                 value={f.kind}
                 onValueChange={(v) => {
                   const k = BACKUP_TARGET_KINDS.find((x) => x === v);
@@ -328,7 +345,7 @@ function TargetDialog({ target, onClose }: { target: BackupTarget | null; onClos
                   data-testid="target-endpoint"
                 />
               </Field>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label="버킷">
                   <Input
                     value={f.bucket}
@@ -344,7 +361,7 @@ function TargetDialog({ target, onClose }: { target: BackupTarget | null; onClos
                   />
                 </Field>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label="리전 (선택)">
                   <Input
                     value={f.region}
@@ -353,7 +370,7 @@ function TargetDialog({ target, onClose }: { target: BackupTarget | null; onClos
                     data-testid="target-region"
                   />
                 </Field>
-                <label className="flex items-end gap-2 pb-2 text-sm">
+                <label className="flex items-end gap-2 text-sm sm:pb-2">
                   <Switch checked={f.pathStyle} onCheckedChange={(c) => set("pathStyle", c)} /> 경로
                   방식 주소 (MinIO 등)
                 </label>
@@ -380,7 +397,7 @@ function TargetDialog({ target, onClose }: { target: BackupTarget | null; onClos
           )}
           {f.kind === "sftp" && (
             <>
-              <div className="grid grid-cols-[1fr_6rem] gap-2">
+              <div className="grid grid-cols-[1fr_5rem] gap-2 sm:grid-cols-[1fr_6rem]">
                 <Field label="호스트">
                   <Input value={f.host} onChange={(e) => set("host", e.target.value)} />
                 </Field>
@@ -392,7 +409,7 @@ function TargetDialog({ target, onClose }: { target: BackupTarget | null; onClos
                   />
                 </Field>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label="사용자">
                   <Input value={f.user} onChange={(e) => set("user", e.target.value)} />
                 </Field>
@@ -446,7 +463,7 @@ function TargetDialog({ target, onClose }: { target: BackupTarget | null; onClos
               <Field label="주소" hint="예: https://backup.example.com:8000/desk/">
                 <Input value={f.url} onChange={(e) => set("url", e.target.value)} />
               </Field>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Field label="사용자 이름 (선택)">
                   <Input value={f.username} onChange={(e) => set("username", e.target.value)} />
                 </Field>

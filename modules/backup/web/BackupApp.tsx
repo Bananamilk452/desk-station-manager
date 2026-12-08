@@ -51,6 +51,7 @@ export default function BackupApp({ params, windowId }: AppProps) {
       ref={ref}
       className="flex h-full flex-col bg-background text-foreground"
       data-testid="backup-app"
+      data-narrow={narrow}
     >
       <header className="flex items-center gap-3 overflow-x-auto border-b px-3 py-2">
         <HardDriveIcon className="size-4 shrink-0 text-primary" />
@@ -65,12 +66,14 @@ export default function BackupApp({ params, windowId }: AppProps) {
         </Tabs>
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
-        {tab === "overview" && <Overview status={status.data ?? null} onTab={setTab} />}
-        {tab === "targets" && <TargetsTab />}
+        {tab === "overview" && (
+          <Overview status={status.data ?? null} onTab={setTab} narrow={narrow} />
+        )}
+        {tab === "targets" && <TargetsTab narrow={narrow} />}
         {tab === "snapshots" && <SnapshotsTab narrow={narrow} />}
-        {tab === "runs" && <RunsTab />}
-        {tab === "settings" && <SettingsTab />}
-        {tab === "upgrade" && <UpgradeTab />}
+        {tab === "runs" && <RunsTab narrow={narrow} />}
+        {tab === "settings" && <SettingsTab narrow={narrow} />}
+        {tab === "upgrade" && <UpgradeTab narrow={narrow} />}
       </div>
     </div>
   );

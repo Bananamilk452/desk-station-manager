@@ -3,6 +3,7 @@ import { Button } from "@desk/ui/components/button";
 import { Input } from "@desk/ui/components/input";
 import { Label } from "@desk/ui/components/label";
 import { Switch } from "@desk/ui/components/switch";
+import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { backupSettingsSchema, type BackupSettings } from "../manifest.ts";
@@ -11,14 +12,14 @@ import { errorMessage } from "./common.tsx";
 
 // 스케줄과 보존 정책 (T14.5). 시각은 소유자 시간대 기준 cron
 
-export function SettingsTab() {
+export function SettingsTab({ narrow }: { narrow: boolean }) {
   const q = useQuery({ queryKey: ["backup", "settings"], queryFn: backupApi.settings });
   if (q.data === undefined)
     return <p className="p-4 text-sm text-muted-foreground">불러오는 중…</p>;
-  return <SettingsForm initial={backupSettingsSchema.parse(q.data.values)} />;
+  return <SettingsForm initial={backupSettingsSchema.parse(q.data.values)} narrow={narrow} />;
 }
 
-function SettingsForm({ initial }: { initial: BackupSettings }) {
+function SettingsForm({ initial, narrow }: { initial: BackupSettings; narrow: boolean }) {
   const host = useHost();
   const qc = useQueryClient();
   const [v, setV] = useState(initial);
@@ -45,7 +46,10 @@ function SettingsForm({ initial }: { initial: BackupSettings }) {
     />
   );
   return (
-    <div className="flex max-w-xl flex-col gap-5 p-4 text-sm" data-testid="backup-settings">
+    <div
+      className={cn("flex max-w-xl flex-col gap-5 text-sm", narrow ? "p-3" : "p-4")}
+      data-testid="backup-settings"
+    >
       <section className="flex flex-col gap-3">
         <h3 className="font-medium">정기 백업</h3>
         <label className="flex items-center gap-2">
@@ -119,7 +123,7 @@ function SettingsForm({ initial }: { initial: BackupSettings }) {
         </div>
       </section>
       <Button
-        className="self-start"
+        className={narrow ? "h-11 self-stretch" : "self-start"}
         onClick={() => save.mutate()}
         disabled={save.isPending}
         data-testid="backup-settings-save"

@@ -60,7 +60,7 @@ export const manifest = defineModule({
     defaultSize: { w: 1080, h: 720 },
     minSize: { w: 720, h: 460 },
     singleton: true,
-    mobile: "basic",
+    mobile: "full",
   },
   settings: { scope: "system", schema: backupSettingsSchema },
   actions: [
