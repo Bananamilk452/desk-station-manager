@@ -1,5 +1,5 @@
 import type { AppProps } from "@desk/module-sdk/web";
-import { useHost } from "@desk/module-sdk/web";
+import { useBackStep, useHost, useNarrow } from "@desk/module-sdk/web";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +31,7 @@ import {
 } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  ChevronLeftIcon,
   CopyIcon,
   DownloadIcon,
   MailIcon,
@@ -232,35 +233,67 @@ function Contacts({ params }: AppProps) {
     overscan: 12,
   });
 
+  const [rootRef, narrow] = useNarrow();
+  const toList = () => {
+    setSelected(null);
+    setMode({ type: "view" });
+  };
+  // 좁은 화면 (모바일): 목록 → 상세(→ 고치기) 한 칸씩. 뒤로 가기는 한 단계씩 돌아간다
+  useBackStep(narrow && (current !== null || mode.type === "new"), toList);
+  useBackStep(narrow && current !== null && mode.type === "edit", () => setMode({ type: "view" }));
+  const pane = !narrow ? "all" : current !== null || mode.type === "new" ? "detail" : "list";
+
   return (
-    <div className="flex h-full min-h-0">
-      <aside className="flex w-72 shrink-0 flex-col border-r" aria-label="연락처 목록">
+    <div
+      ref={rootRef}
+      className="flex h-full min-h-0"
+      data-narrow={narrow}
+      data-pane={pane}
+      data-testid="contacts-app"
+    >
+      <aside
+        className={cn(
+          "flex w-72 shrink-0 flex-col border-r",
+          narrow && "w-full border-r-0",
+          narrow && pane !== "list" && "hidden",
+        )}
+        aria-label="연락처 목록"
+      >
         <div className="flex items-center gap-1 border-b p-2">
           <div className="relative flex-1">
-            <SearchIcon className="absolute top-2 left-2 size-4 text-muted-foreground" />
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               aria-label="연락처 검색"
               placeholder="이름, 전화, 이메일"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              className="h-8 pl-7"
+              className={cn("h-8 pl-7", narrow && "h-10")}
             />
           </div>
-          <Button size="icon-sm" aria-label="새 연락처" onClick={() => setMode({ type: "new" })}>
+          <Button
+            size={narrow ? "icon-lg" : "icon-sm"}
+            className={cn(narrow && "size-10")}
+            aria-label="새 연락처"
+            onClick={() => setMode({ type: "new" })}
+          >
             <PlusIcon />
           </Button>
         </div>
         <div className="flex items-center gap-1 border-b px-2 py-1.5">
-          <Button size="xs" variant="ghost" onClick={() => setImporting({ file: null })}>
+          <Button
+            size={narrow ? "lg" : "xs"}
+            variant="ghost"
+            onClick={() => setImporting({ file: null })}
+          >
             <DownloadIcon />
             가져오기
           </Button>
-          <Button size="xs" variant="ghost" onClick={() => setDupes(true)}>
+          <Button size={narrow ? "lg" : "xs"} variant="ghost" onClick={() => setDupes(true)}>
             <UsersIcon />
             중복 찾기
           </Button>
           <Button
-            size="icon-xs"
+            size={narrow ? "icon-lg" : "icon-xs"}
             variant="ghost"
             className="ml-auto"
             aria-label="새로 고침"
@@ -308,6 +341,7 @@ function Contacts({ params }: AppProps) {
                   }}
                   className={cn(
                     "absolute right-0 left-0 flex w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-muted/60",
+                    narrow && "min-h-13 py-2",
                     selected === c.uid && "bg-accent text-accent-foreground",
                   )}
                   style={{ top: v.start }}
@@ -335,7 +369,25 @@ function Contacts({ params }: AppProps) {
         <p className="border-t px-3 py-1 text-xs text-muted-foreground">{items.length}명</p>
       </aside>
 
-      <main className="min-w-0 flex-1 overflow-y-auto p-6">
+      <main
+        className={cn(
+          "min-w-0 flex-1 overflow-y-auto p-6",
+          narrow && "p-3",
+          narrow && pane !== "detail" && "hidden",
+        )}
+      >
+        {narrow && pane === "detail" && (
+          <Button
+            variant="ghost"
+            size="lg"
+            className="-ml-2 mb-2"
+            data-testid="contact-back"
+            onClick={() => (mode.type === "edit" ? setMode({ type: "view" }) : toList())}
+          >
+            <ChevronLeftIcon />
+            {mode.type === "edit" ? "연락처" : "목록"}
+          </Button>
+        )}
         {mode.type === "new" ? (
           <>
             <h2 className="mb-4 text-lg font-semibold">새 연락처</h2>
@@ -366,6 +418,7 @@ function Contacts({ params }: AppProps) {
         ) : (
           <ContactDetail
             contact={current}
+            narrow={narrow}
             onEdit={() => setMode({ type: "edit" })}
             onRemove={() => setRemoving(current)}
           />
@@ -409,10 +462,12 @@ function Contacts({ params }: AppProps) {
 
 function ContactDetail({
   contact: c,
+  narrow,
   onEdit,
   onRemove,
 }: {
   contact: Contact;
+  narrow: boolean;
   onEdit: () => void;
   onRemove: () => void;
 }) {
@@ -421,10 +476,16 @@ function ContactDetail({
     void navigator.clipboard
       .writeText(v)
       .then(() => host.toast({ title: "복사했습니다", body: v }));
+  const copySize = narrow ? "icon-lg" : "icon-xs";
   return (
     <article className="max-w-xl" data-testid="contact-detail">
-      <header className="mb-5 flex items-center gap-4">
-        <span className="flex size-16 items-center justify-center rounded-full bg-primary/15 text-2xl font-medium text-primary">
+      <header className={cn("mb-5 flex items-center gap-4", narrow && "gap-3")}>
+        <span
+          className={cn(
+            "flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/15 text-2xl font-medium text-primary",
+            narrow && "size-12 text-xl",
+          )}
+        >
           {nameOf(c).charAt(0)}
         </span>
         <div className="min-w-0 flex-1">
@@ -435,12 +496,12 @@ function ContactDetail({
             </p>
           )}
         </div>
-        <Button size="sm" variant="outline" onClick={onEdit}>
+        <Button size={narrow ? "lg" : "sm"} variant="outline" onClick={onEdit}>
           <PencilIcon />
           고치기
         </Button>
         <Button
-          size="icon-sm"
+          size={narrow ? "icon-lg" : "icon-sm"}
           variant="ghost"
           className="text-destructive"
           aria-label="지우기"
@@ -452,11 +513,11 @@ function ContactDetail({
       <dl className="space-y-3 text-sm">
         {c.phones.map((p, i) => (
           <div key={`p${i}`} className="flex items-center gap-3">
-            <PhoneIcon className="size-4 text-muted-foreground" />
-            <dt className="w-14 text-muted-foreground">
+            <PhoneIcon className="size-4 shrink-0 text-muted-foreground" />
+            <dt className="w-14 shrink-0 text-muted-foreground">
               {TYPE_LABEL[p.type] ?? (p.type || "전화")}
             </dt>
-            <dd className="flex-1">
+            <dd className="min-w-0 flex-1 wrap-anywhere">
               <a href={`tel:${c.phonesE164[i] ?? p.value}`} className="hover:underline">
                 {p.value}
               </a>
@@ -467,7 +528,7 @@ function ContactDetail({
               )}
             </dd>
             <Button
-              size="icon-xs"
+              size={copySize}
               variant="ghost"
               aria-label="번호 복사"
               onClick={() => copy(p.value)}
@@ -478,13 +539,13 @@ function ContactDetail({
         ))}
         {c.emails.map((e, i) => (
           <div key={`e${i}`} className="flex items-center gap-3">
-            <MailIcon className="size-4 text-muted-foreground" />
-            <dt className="w-14 text-muted-foreground">
+            <MailIcon className="size-4 shrink-0 text-muted-foreground" />
+            <dt className="w-14 shrink-0 text-muted-foreground">
               {TYPE_LABEL[e.type] ?? (e.type || "이메일")}
             </dt>
-            <dd className="flex-1">{e.value}</dd>
+            <dd className="min-w-0 flex-1 wrap-anywhere">{e.value}</dd>
             <Button
-              size="icon-xs"
+              size={copySize}
               variant="ghost"
               aria-label="이메일 복사"
               onClick={() => copy(e.value)}
@@ -495,22 +556,22 @@ function ContactDetail({
         ))}
         {c.addresses.map((a, i) => (
           <div key={`a${i}`} className="flex gap-3">
-            <dt className="w-[4.75rem] text-muted-foreground">주소</dt>
-            <dd>
+            <dt className="w-[4.75rem] shrink-0 text-muted-foreground">주소</dt>
+            <dd className="min-w-0 wrap-anywhere">
               {[a.street, a.locality, a.region, a.postalCode, a.country].filter(Boolean).join(" ")}
             </dd>
           </div>
         ))}
         {c.birthday !== null && (
           <div className="flex gap-3">
-            <dt className="w-[4.75rem] text-muted-foreground">생일</dt>
+            <dt className="w-[4.75rem] shrink-0 text-muted-foreground">생일</dt>
             <dd>{c.birthday.startsWith("--") ? c.birthday.slice(2) : c.birthday}</dd>
           </div>
         )}
         {c.note !== "" && (
           <div className="flex gap-3">
-            <dt className="w-[4.75rem] text-muted-foreground">메모</dt>
-            <dd className="whitespace-pre-wrap">{c.note}</dd>
+            <dt className="w-[4.75rem] shrink-0 text-muted-foreground">메모</dt>
+            <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">{c.note}</dd>
           </div>
         )}
       </dl>

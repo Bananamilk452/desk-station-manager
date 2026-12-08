@@ -1,4 +1,4 @@
-import { useHost } from "@desk/module-sdk/web";
+import { useHost, useNarrow } from "@desk/module-sdk/web";
 import type { AccountInfo } from "@desk/shared";
 import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
@@ -28,10 +28,86 @@ import { contactsApi, errorMessage, nameOf } from "./api.ts";
 // 가져오기 (T3.28~T3.32, T8.11): .vcf / CSV(구글) / Google People / CardDAV 계정 / 폰(KDE Connect) → 중복 감지 → 병합 미리보기 → 반영
 
 type Preview = z.infer<typeof importPreviewSchema>;
+type PreviewItem = Preview["items"][number];
 type Action = "create" | "merge" | "skip";
 
 const REASON: Record<string, string> = { phone: "전화", email: "이메일", name: "이름" };
 const ACTION: Record<Action, string> = { create: "새로 추가", merge: "합치기", skip: "건너뛰기" };
+
+function PreviewContact({ item: i }: { item: PreviewItem }) {
+  return (
+    <div>
+      <div className="font-medium">{nameOf(i.contact)}</div>
+      <div className="text-xs text-muted-foreground">
+        {[...i.contact.phones.map((p) => p.value), ...i.contact.emails.map((e) => e.value)].join(
+          " · ",
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PreviewMatch({ item: i, action }: { item: PreviewItem; action: Action }) {
+  const best = i.matches[0];
+  if (best === undefined)
+    return <span className="text-xs text-muted-foreground">겹치는 연락처 없음</span>;
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1">
+        <span>{best.name}</span>
+        {best.reasons.map((r) => (
+          <Badge key={r} variant="outline" className="text-[10px]">
+            {REASON[r]} 같음
+          </Badge>
+        ))}
+      </div>
+      {action === "merge" && i.merged !== null && (
+        <div className="rounded bg-muted/60 p-1.5 text-xs" data-testid="merge-preview">
+          합친 결과: <b>{nameOf(i.merged)}</b>
+          {i.merged.org !== "" && ` · ${i.merged.org}`}
+          <br />
+          {[...i.merged.phones.map((p) => p.value), ...i.merged.emails.map((e) => e.value)].join(
+            " · ",
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ActionSelect({
+  item: i,
+  action,
+  narrow,
+  onChange,
+}: {
+  item: PreviewItem;
+  action: Action;
+  narrow: boolean;
+  onChange: (a: Action) => void;
+}) {
+  return (
+    <Select
+      value={action}
+      onValueChange={(v) => onChange(v === "merge" ? "merge" : v === "skip" ? "skip" : "create")}
+    >
+      <SelectTrigger
+        size={narrow ? "default" : "sm"}
+        className={narrow ? "w-full data-[size=default]:h-10" : "w-full"}
+        aria-label={`${nameOf(i.contact)} 동작`}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="create">{ACTION.create}</SelectItem>
+        <SelectItem value="merge" disabled={i.matches[0] === undefined}>
+          {ACTION.merge}
+        </SelectItem>
+        <SelectItem value="skip">{ACTION.skip}</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}
 
 export function ImportDialog({
   initialFile,
@@ -49,6 +125,7 @@ export function ImportDialog({
   onDone: () => void;
 }) {
   const host = useHost();
+  const [previewRef, narrow] = useNarrow();
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [actions, setActions] = useState<Record<number, Action>>({});
@@ -239,7 +316,7 @@ export function ImportDialog({
             </TabsContent>
           </Tabs>
         ) : (
-          <div className="min-h-0 flex-1 overflow-auto">
+          <div ref={previewRef} className="min-h-0 flex-1 overflow-auto">
             <p className="mb-2 text-sm text-muted-foreground" data-testid="import-summary">
               {preview.items.length}명 · 새로 추가 {counts.create} · 합치기 {counts.merge} ·
               건너뛰기 {counts.skip}
@@ -250,90 +327,59 @@ export function ImportDialog({
                 {w}
               </p>
             ))}
-            <table className="w-full text-sm" data-testid="import-preview">
-              <thead className="sticky top-0 bg-background text-left text-muted-foreground">
-                <tr className="border-b">
-                  <th className="py-1.5 font-normal">가져올 연락처</th>
-                  <th className="py-1.5 font-normal">기존 연락처와 비교</th>
-                  <th className="w-36 py-1.5 font-normal">동작</th>
-                </tr>
-              </thead>
-              <tbody>
+            {narrow ? (
+              // 좁은 화면 (모바일): 표 대신 항목마다 카드로 쌓는다
+              <ul className="text-sm wrap-anywhere" data-testid="import-preview">
                 {preview.items.map((i) => {
                   const action = actions[i.index] ?? i.suggested;
-                  const best = i.matches[0];
                   return (
-                    <tr key={i.index} className="border-b align-top last:border-0">
-                      <td className="py-2 pr-2">
-                        <div className="font-medium">{nameOf(i.contact)}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {[
-                            ...i.contact.phones.map((p) => p.value),
-                            ...i.contact.emails.map((e) => e.value),
-                          ].join(" · ")}
-                        </div>
-                      </td>
-                      <td className="py-2 pr-2">
-                        {best === undefined ? (
-                          <span className="text-xs text-muted-foreground">겹치는 연락처 없음</span>
-                        ) : (
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-1">
-                              <span>{best.name}</span>
-                              {best.reasons.map((r) => (
-                                <Badge key={r} variant="outline" className="text-[10px]">
-                                  {REASON[r]} 같음
-                                </Badge>
-                              ))}
-                            </div>
-                            {action === "merge" && i.merged !== null && (
-                              <div
-                                className="rounded bg-muted/60 p-1.5 text-xs"
-                                data-testid="merge-preview"
-                              >
-                                합친 결과: <b>{nameOf(i.merged)}</b>
-                                {i.merged.org !== "" && ` · ${i.merged.org}`}
-                                <br />
-                                {[
-                                  ...i.merged.phones.map((p) => p.value),
-                                  ...i.merged.emails.map((e) => e.value),
-                                ].join(" · ")}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2">
-                        <Select
-                          value={action}
-                          onValueChange={(v) =>
-                            setActions((a) => ({
-                              ...a,
-                              [i.index]: v === "merge" ? "merge" : v === "skip" ? "skip" : "create",
-                            }))
-                          }
-                        >
-                          <SelectTrigger
-                            size="sm"
-                            className="w-full"
-                            aria-label={`${nameOf(i.contact)} 동작`}
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="create">{ACTION.create}</SelectItem>
-                            <SelectItem value="merge" disabled={best === undefined}>
-                              {ACTION.merge}
-                            </SelectItem>
-                            <SelectItem value="skip">{ACTION.skip}</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </td>
-                    </tr>
+                    <li key={i.index} className="space-y-2 border-b py-3 last:border-0">
+                      <PreviewContact item={i} />
+                      <PreviewMatch item={i} action={action} />
+                      <ActionSelect
+                        item={i}
+                        action={action}
+                        narrow
+                        onChange={(v) => setActions((a) => ({ ...a, [i.index]: v }))}
+                      />
+                    </li>
                   );
                 })}
-              </tbody>
-            </table>
+              </ul>
+            ) : (
+              <table className="w-full text-sm" data-testid="import-preview">
+                <thead className="sticky top-0 bg-background text-left text-muted-foreground">
+                  <tr className="border-b">
+                    <th className="py-1.5 font-normal">가져올 연락처</th>
+                    <th className="py-1.5 font-normal">기존 연락처와 비교</th>
+                    <th className="w-36 py-1.5 font-normal">동작</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.items.map((i) => {
+                    const action = actions[i.index] ?? i.suggested;
+                    return (
+                      <tr key={i.index} className="border-b align-top last:border-0">
+                        <td className="py-2 pr-2">
+                          <PreviewContact item={i} />
+                        </td>
+                        <td className="py-2 pr-2">
+                          <PreviewMatch item={i} action={action} />
+                        </td>
+                        <td className="py-2">
+                          <ActionSelect
+                            item={i}
+                            action={action}
+                            narrow={false}
+                            onChange={(v) => setActions((a) => ({ ...a, [i.index]: v }))}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         )}
         <DialogFooter>

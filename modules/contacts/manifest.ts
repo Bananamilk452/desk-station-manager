@@ -13,6 +13,7 @@ export const manifest = defineModule({
     minSize: { w: 560, h: 420 },
     singleton: true,
     opens: ["vcf"],
+    mobile: "full",
   },
   settings: {
     scope: "system",
