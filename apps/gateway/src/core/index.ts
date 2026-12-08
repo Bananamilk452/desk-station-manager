@@ -59,6 +59,7 @@ import { createResourceService } from "../ai/resources.ts";
 import { LLM_PURPOSE_IDS, type LlmPurposeId } from "@desk/shared";
 import { searchTool, skillTools } from "../agent/core-tools.ts";
 import { createMcpManager, type McpManager } from "../agent/mcp.ts";
+import { mcpAdminTools } from "../agent/mcp-tools.ts";
 import { createMemoryService, type MemoryService } from "../agent/memory.ts";
 import {
   AGENT_MODULE_ID,
@@ -702,6 +703,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     entries.push(searchTool(search, aiPolicy));
     entries.push(...skillTools(skills, ctx));
     entries.push(...memory.tools(ctx.runId, ctx.settings));
+    entries.push(...mcpAdminTools(mcp));
     if (terminalClient !== null) {
       const ts = await terminal.settings().catch(() => null);
       if (ts !== null)
