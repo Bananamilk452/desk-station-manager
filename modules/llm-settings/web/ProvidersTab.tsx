@@ -32,9 +32,11 @@ interface Created {
 
 export function ProvidersTab({
   overview,
+  narrow,
   onShowModels,
 }: {
   overview: LlmOverview;
+  narrow: boolean;
   onShowModels: () => void;
 }) {
   const host = useHost();
@@ -89,7 +91,8 @@ export function ProvidersTab({
           에이전트와 요약 같은 기능이 쓸 LLM provider를 연결합니다. 키는 서버에 암호화해 저장합니다.
         </p>
         <Button
-          size="sm"
+          size={narrow ? "default" : "sm"}
+          className={cn(narrow && "touch-target shrink-0")}
           onClick={() => setDialog({ type: "edit", provider: null })}
           data-testid="llm-provider-add"
         >
@@ -110,11 +113,16 @@ export function ProvidersTab({
         return (
           <section
             key={p.id}
-            className={cn("rounded-lg border bg-card p-4", !p.enabled && "opacity-70")}
+            className={cn(
+              "rounded-lg border bg-card",
+              narrow ? "p-3" : "p-4",
+              !p.enabled && "opacity-70",
+            )}
             data-testid="llm-provider-row"
             data-status={p.status}
           >
-            <div className="flex items-start gap-3">
+            {/* 좁은 화면 (모바일): 정보 아래에 스위치와 버튼을 한 줄씩 쌓는다 */}
+            <div className={cn("flex gap-3", narrow ? "flex-col" : "items-start")}>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-medium">{p.label}</h3>
@@ -136,7 +144,7 @@ export function ProvidersTab({
                   {p.secretsSet.length > 0 && ` · 저장된 키: ${p.secretsSet.join(", ")}`}
                 </p>
                 {p.lastError !== null && (
-                  <p className="mt-2 flex items-start gap-1 text-xs text-destructive">
+                  <p className="mt-2 flex items-start gap-1 text-xs wrap-anywhere text-destructive">
                     <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
                     {p.lastError}
                   </p>
@@ -153,9 +161,19 @@ export function ProvidersTab({
                   </p>
                 )}
               </div>
-              <div className="flex shrink-0 flex-col items-end gap-2">
-                <div className="flex items-center gap-2">
-                  <label htmlFor={`llm-enabled-${p.id}`} className="text-xs text-muted-foreground">
+              <div
+                className={cn(
+                  "flex shrink-0 flex-col gap-2",
+                  narrow ? "items-stretch" : "items-end",
+                )}
+              >
+                <div
+                  className={cn("flex items-center gap-2", narrow && "min-h-11 justify-between")}
+                >
+                  <label
+                    htmlFor={`llm-enabled-${p.id}`}
+                    className={cn("text-muted-foreground", narrow ? "text-sm" : "text-xs")}
+                  >
                     사용
                   </label>
                   <Switch
@@ -166,9 +184,14 @@ export function ProvidersTab({
                     aria-label={`${p.label} 사용`}
                   />
                 </div>
-                <div className="flex flex-wrap justify-end gap-1.5">
+                <div
+                  className={cn(
+                    "flex flex-wrap gap-1.5",
+                    narrow ? "[&>button]:min-h-11 [&>button]:flex-1" : "justify-end",
+                  )}
+                >
                   <Button
-                    size="sm"
+                    size={narrow ? "default" : "sm"}
                     variant="outline"
                     onClick={() => test.mutate(p)}
                     disabled={testing}
@@ -178,14 +201,14 @@ export function ProvidersTab({
                     연결 테스트
                   </Button>
                   <Button
-                    size="sm"
+                    size={narrow ? "default" : "sm"}
                     variant="outline"
                     onClick={() => setDialog({ type: "edit", provider: p })}
                   >
                     수정
                   </Button>
                   <Button
-                    size="sm"
+                    size={narrow ? "default" : "sm"}
                     variant="ghost"
                     className="text-destructive"
                     onClick={() => setRemoving(p)}

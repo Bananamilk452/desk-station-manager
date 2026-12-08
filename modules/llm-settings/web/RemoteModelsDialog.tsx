@@ -91,14 +91,20 @@ export function RemoteModelsDialog({
               const already = registered.has(id);
               const cid = `llm-remote-${i}`;
               return (
-                <li key={id} className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-muted">
+                <li
+                  key={id}
+                  className="flex min-h-11 items-center gap-2 rounded px-1 py-0.5 hover:bg-muted sm:min-h-0"
+                >
                   <Checkbox
                     id={cid}
                     checked={already || picked.has(id)}
                     disabled={already}
                     onCheckedChange={(v) => toggle(id, v === true)}
                   />
-                  <Label htmlFor={cid} className="font-mono text-xs font-normal">
+                  <Label
+                    htmlFor={cid}
+                    className="min-h-11 flex-1 font-mono text-xs font-normal wrap-anywhere sm:min-h-0"
+                  >
                     {id}
                     {already && <span className="ml-2 text-muted-foreground">(등록됨)</span>}
                   </Label>

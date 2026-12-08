@@ -1,5 +1,6 @@
-import type { AppProps } from "@desk/module-sdk/web";
+import { useNarrow, type AppProps } from "@desk/module-sdk/web";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@desk/ui/components/tabs";
+import { cn } from "@desk/ui/lib/utils";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { errorMessage, llmApi, OVERVIEW_KEY } from "./api.ts";
@@ -30,19 +31,26 @@ export default function LlmSettingsApp(props: AppProps) {
 }
 
 function LlmSettings({ params }: AppProps) {
+  const [rootRef, narrow] = useNarrow();
   const [tab, setTab] = useState<Tab>(toTab(params["tab"]));
   const overview = useQuery({ queryKey: OVERVIEW_KEY, queryFn: llmApi.overview });
   const data = overview.data;
+  const content = cn("min-h-0 flex-1 overflow-auto", narrow ? "p-3" : "p-4");
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={rootRef} className="flex h-full min-h-0 flex-col" data-narrow={narrow}>
       <Tabs
         value={tab}
         onValueChange={(v) => setTab(toTab(v))}
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
-          <TabsList>
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2 border-b py-2",
+            narrow ? "px-3" : "px-4",
+          )}
+        >
+          <TabsList className={cn(narrow && "w-full")}>
             <TabsTrigger value="providers">Provider</TabsTrigger>
             <TabsTrigger value="models" data-testid="llm-models-tab">
               모델
@@ -52,21 +60,23 @@ function LlmSettings({ params }: AppProps) {
           </TabsList>
         </div>
         {overview.isError && (
-          <p className="px-4 pt-3 text-sm text-destructive">{errorMessage(overview.error)}</p>
+          <p className={cn("pt-3 text-sm text-destructive", narrow ? "px-3" : "px-4")}>
+            {errorMessage(overview.error)}
+          </p>
         )}
-        <TabsContent value="providers" className="min-h-0 flex-1 overflow-auto p-4">
+        <TabsContent value="providers" className={content}>
           {data !== undefined && (
-            <ProvidersTab overview={data} onShowModels={() => setTab("models")} />
+            <ProvidersTab overview={data} narrow={narrow} onShowModels={() => setTab("models")} />
           )}
         </TabsContent>
-        <TabsContent value="models" className="min-h-0 flex-1 overflow-auto p-4">
-          {data !== undefined && <ModelsTab overview={data} />}
+        <TabsContent value="models" className={content}>
+          {data !== undefined && <ModelsTab overview={data} narrow={narrow} />}
         </TabsContent>
-        <TabsContent value="prices" className="min-h-0 flex-1 overflow-auto p-4">
-          {data !== undefined && <PricesTab overview={data} />}
+        <TabsContent value="prices" className={content}>
+          {data !== undefined && <PricesTab overview={data} narrow={narrow} />}
         </TabsContent>
-        <TabsContent value="usage" className="min-h-0 flex-1 overflow-auto p-4">
-          {data !== undefined && <UsageTab overview={data} />}
+        <TabsContent value="usage" className={content}>
+          {data !== undefined && <UsageTab overview={data} narrow={narrow} />}
         </TabsContent>
       </Tabs>
     </div>

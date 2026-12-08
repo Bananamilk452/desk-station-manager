@@ -28,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "@desk/ui/components/table";
+import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { InfoIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
@@ -63,7 +64,16 @@ function numberField(id: string, label: string, value: string, set: (v: string) 
   );
 }
 
-export function PricesTab({ overview }: { overview: LlmOverview }) {
+function PriceTerm({ label, value }: { label: string; value: number | null }) {
+  return (
+    <div className="flex justify-between gap-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd>{num(value)}</dd>
+    </div>
+  );
+}
+
+export function PricesTab({ overview, narrow }: { overview: LlmOverview; narrow: boolean }) {
   const host = useHost();
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Editing>(null);
@@ -108,8 +118,11 @@ export function PricesTab({ overview }: { overview: LlmOverview }) {
             {unpriced.map((u) => (
               <Button
                 key={`${u.providerId}/${u.modelId}`}
-                size="xs"
+                size={narrow ? "sm" : "xs"}
                 variant="outline"
+                className={cn(
+                  narrow && "h-auto min-h-11 max-w-full whitespace-normal wrap-anywhere",
+                )}
                 onClick={() =>
                   setEditing({ price: null, providerId: u.providerId, modelId: u.modelId })
                 }
@@ -122,7 +135,7 @@ export function PricesTab({ overview }: { overview: LlmOverview }) {
         </div>
       )}
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="w-64 space-y-1.5">
+        <div className={cn("space-y-1.5", narrow ? "min-w-0 flex-1" : "w-64")}>
           <Label htmlFor="llm-price-filter">모델 검색</Label>
           <Input
             id="llm-price-filter"
@@ -131,73 +144,133 @@ export function PricesTab({ overview }: { overview: LlmOverview }) {
             placeholder="provider 또는 모델 ID"
           />
         </div>
-        <Button size="sm" onClick={() => setEditing({ price: null })}>
+        <Button
+          size={narrow ? "default" : "sm"}
+          className={cn(narrow && "touch-target")}
+          onClick={() => setEditing({ price: null })}
+        >
           <PlusIcon />
-          단가 추가
+          {narrow ? "추가" : "단가 추가"}
         </Button>
       </div>
       {prices.isError && <p className="text-sm text-destructive">{errorMessage(prices.error)}</p>}
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Provider</TableHead>
-            <TableHead>모델</TableHead>
-            <TableHead className="text-right">입력</TableHead>
-            <TableHead className="text-right">출력</TableHead>
-            <TableHead className="text-right">캐시 읽기</TableHead>
-            <TableHead className="text-right">캐시 쓰기</TableHead>
-            <TableHead>통화</TableHead>
-            <TableHead>출처</TableHead>
-            <TableHead className="w-20" />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
+      {narrow ? (
+        // 좁은 화면 (모바일): 9열 표 대신 카드 행
+        <ul className="divide-y rounded-md border">
           {items.map((p) => (
-            <TableRow key={p.id} data-testid="llm-price-row">
-              <TableCell>{providerLabel(p.providerId)}</TableCell>
-              <TableCell className="max-w-64 truncate font-mono text-xs">{p.modelId}</TableCell>
-              <TableCell className="text-right tabular-nums">{num(p.input)}</TableCell>
-              <TableCell className="text-right tabular-nums">{num(p.output)}</TableCell>
-              <TableCell className="text-right tabular-nums">{num(p.cacheRead)}</TableCell>
-              <TableCell className="text-right tabular-nums">{num(p.cacheWrite)}</TableCell>
-              <TableCell>{p.currency}</TableCell>
-              <TableCell>
-                {p.source === "user" ? (
-                  <Badge>사용자</Badge>
-                ) : (
-                  <Badge variant="secondary">스냅샷</Badge>
-                )}
-              </TableCell>
-              <TableCell className="text-right">
+            <li
+              key={p.id}
+              className="flex items-start gap-2 py-2 pr-1 pl-3"
+              data-testid="llm-price-row"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  <span>{providerLabel(p.providerId)}</span>
+                  {p.source === "user" ? (
+                    <Badge>사용자</Badge>
+                  ) : (
+                    <Badge variant="secondary">스냅샷</Badge>
+                  )}
+                  <span>{p.currency}</span>
+                </div>
+                <p className="font-mono text-xs wrap-anywhere">{p.modelId}</p>
+                <dl className="grid grid-cols-2 gap-x-3 text-xs tabular-nums">
+                  <PriceTerm label="입력" value={p.input} />
+                  <PriceTerm label="출력" value={p.output} />
+                  <PriceTerm label="캐시 읽기" value={p.cacheRead} />
+                  <PriceTerm label="캐시 쓰기" value={p.cacheWrite} />
+                </dl>
+              </div>
+              <div className="flex shrink-0">
                 <Button
-                  size="icon-sm"
+                  size="icon"
                   variant="ghost"
+                  className="touch-target"
                   aria-label={`${p.modelId} 단가 수정`}
                   onClick={() => setEditing({ price: p })}
                 >
                   <PencilIcon />
                 </Button>
                 <Button
-                  size="icon-sm"
+                  size="icon"
                   variant="ghost"
+                  className="touch-target"
                   aria-label={`${p.modelId} 단가 지우기`}
                   disabled={remove.isPending}
                   onClick={() => remove.mutate(p.id)}
                 >
                   <Trash2Icon />
                 </Button>
-              </TableCell>
-            </TableRow>
+              </div>
+            </li>
           ))}
           {prices.isSuccess && items.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
-                단가가 없습니다.
-              </TableCell>
-            </TableRow>
+            <li className="py-8 text-center text-sm text-muted-foreground">단가가 없습니다.</li>
           )}
-        </TableBody>
-      </Table>
+        </ul>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Provider</TableHead>
+              <TableHead>모델</TableHead>
+              <TableHead className="text-right">입력</TableHead>
+              <TableHead className="text-right">출력</TableHead>
+              <TableHead className="text-right">캐시 읽기</TableHead>
+              <TableHead className="text-right">캐시 쓰기</TableHead>
+              <TableHead>통화</TableHead>
+              <TableHead>출처</TableHead>
+              <TableHead className="w-20" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((p) => (
+              <TableRow key={p.id} data-testid="llm-price-row">
+                <TableCell>{providerLabel(p.providerId)}</TableCell>
+                <TableCell className="max-w-64 truncate font-mono text-xs">{p.modelId}</TableCell>
+                <TableCell className="text-right tabular-nums">{num(p.input)}</TableCell>
+                <TableCell className="text-right tabular-nums">{num(p.output)}</TableCell>
+                <TableCell className="text-right tabular-nums">{num(p.cacheRead)}</TableCell>
+                <TableCell className="text-right tabular-nums">{num(p.cacheWrite)}</TableCell>
+                <TableCell>{p.currency}</TableCell>
+                <TableCell>
+                  {p.source === "user" ? (
+                    <Badge>사용자</Badge>
+                  ) : (
+                    <Badge variant="secondary">스냅샷</Badge>
+                  )}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`${p.modelId} 단가 수정`}
+                    onClick={() => setEditing({ price: p })}
+                  >
+                    <PencilIcon />
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`${p.modelId} 단가 지우기`}
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(p.id)}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+            {prices.isSuccess && items.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
+                  단가가 없습니다.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      )}
       {editing !== null && (
         <PriceDialog
           overview={overview}
@@ -288,7 +361,7 @@ function PriceDialog({
             if (typeof built !== "string") save.mutate(built);
           }}
         >
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="llm-price-provider">Provider</Label>
               <Select value={providerId} onValueChange={setProviderId} disabled={p !== null}>

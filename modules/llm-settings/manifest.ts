@@ -8,7 +8,12 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "🧠",
   description: "LLM provider 연결, 모델과 단가, 용도별 기본 모델, 비용 대시보드",
-  app: { defaultSize: { w: 1080, h: 720 }, minSize: { w: 640, h: 460 }, singleton: true },
+  app: {
+    defaultSize: { w: 1080, h: 720 },
+    minSize: { w: 640, h: 460 },
+    singleton: true,
+    mobile: "full",
+  },
   widgets: [
     {
       id: "llm-settings.cost",

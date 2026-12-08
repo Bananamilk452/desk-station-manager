@@ -45,7 +45,7 @@ function toRange(v: string): UsageRange | null {
   return v === "day" || v === "week" || v === "month" ? v : null;
 }
 
-export function UsageTab({ overview }: { overview: LlmOverview }) {
+export function UsageTab({ overview, narrow }: { overview: LlmOverview; narrow: boolean }) {
   const host = useHost();
   const [range, setRange] = useState<UsageRange>("month");
   const usage = useQuery({
@@ -60,7 +60,7 @@ export function UsageTab({ overview }: { overview: LlmOverview }) {
         <ToggleGroup
           type="single"
           variant="outline"
-          size="sm"
+          size={narrow ? "default" : "sm"}
           spacing={0}
           value={range}
           onValueChange={(v) => {
@@ -70,7 +70,12 @@ export function UsageTab({ overview }: { overview: LlmOverview }) {
           aria-label="기간"
         >
           {(["day", "week", "month"] as const).map((r) => (
-            <ToggleGroupItem key={r} value={r} aria-label={`${RANGE_LABEL[r]} 단위`}>
+            <ToggleGroupItem
+              key={r}
+              value={r}
+              aria-label={`${RANGE_LABEL[r]} 단위`}
+              className={cn(narrow && "min-h-11 min-w-14")}
+            >
               {RANGE_LABEL[r]}
             </ToggleGroupItem>
           ))}
@@ -84,7 +89,7 @@ export function UsageTab({ overview }: { overview: LlmOverview }) {
       {usage.isError && <p className="text-sm text-destructive">{errorMessage(usage.error)}</p>}
       {u !== undefined && (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className={cn("grid gap-3", !narrow && "sm:grid-cols-3")}>
             <Stat
               label="비용"
               value={formatCost(u.total.cost, u.currency)}
@@ -113,17 +118,23 @@ export function UsageTab({ overview }: { overview: LlmOverview }) {
               <SeriesChart series={u.series} currency={u.currency} range={range} />
             </CardContent>
           </Card>
-          <GroupTable title="모델별" groups={u.byModel} currency={u.currency} />
-          <GroupTable title="용도별" groups={u.byPurpose} currency={u.currency} />
+          <GroupTable title="모델별" groups={u.byModel} currency={u.currency} narrow={narrow} />
+          <GroupTable title="용도별" groups={u.byPurpose} currency={u.currency} narrow={narrow} />
           <GroupTable
             title="실행별"
             groups={u.byRun}
             currency={u.currency}
+            narrow={narrow}
             onOpen={(key) => host.openApp("agent", { run: key })}
           />
         </>
       )}
-      <BudgetCard overview={overview} budget={u?.budget} currency={u?.currency ?? "USD"} />
+      <BudgetCard
+        overview={overview}
+        budget={u?.budget}
+        currency={u?.currency ?? "USD"}
+        narrow={narrow}
+      />
     </div>
   );
 }
@@ -202,76 +213,120 @@ function GroupTable({
   title,
   groups,
   currency,
+  narrow,
   onOpen,
 }: {
   title: string;
   groups: UsageGroup[];
   currency: string;
+  narrow: boolean;
   onOpen?: (key: string) => void;
 }) {
+  const costCell = (g: UsageGroup) => (
+    <>
+      {formatCost(g.cost, currency)}
+      {g.unpricedCalls > 0 && (
+        <span className="ml-1 text-amber-600" title={`단가 미설정 호출 ${g.unpricedCalls}회`}>
+          *
+        </span>
+      )}
+    </>
+  );
   return (
     <Card>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>이름</TableHead>
-              <TableHead className="text-right">호출</TableHead>
-              <TableHead className="text-right">입력 토큰</TableHead>
-              <TableHead className="text-right">출력 토큰</TableHead>
-              <TableHead className="text-right">비용</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {groups.map((g) => (
-              <TableRow key={g.key}>
-                <TableCell className="max-w-72 truncate">
+        {narrow ? (
+          // 좁은 화면 (모바일): 5열 표 대신 이름 + 요약 한 줄
+          <ul className="divide-y">
+            {groups.map((g) => {
+              const body = (
+                <>
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span
+                      className={cn("min-w-0 truncate", onOpen !== undefined && "text-primary")}
+                    >
+                      {g.label}
+                    </span>
+                    <span className="shrink-0 tabular-nums">{costCell(g)}</span>
+                  </span>
+                  <span className="block text-xs text-muted-foreground tabular-nums">
+                    호출 {g.calls.toLocaleString()}회 · 입력 {formatCount(g.inputTokens)} · 출력{" "}
+                    {formatCount(g.outputTokens)}
+                  </span>
+                </>
+              );
+              return (
+                <li key={g.key} className="text-sm">
                   {onOpen === undefined ? (
-                    g.label
+                    <div className="py-2">{body}</div>
                   ) : (
                     <button
                       type="button"
-                      className="text-primary underline-offset-4 hover:underline"
+                      className="block min-h-11 w-full py-2 text-left active:bg-muted"
                       onClick={() => onOpen(g.key)}
                     >
-                      {g.label}
+                      {body}
                     </button>
                   )}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {g.calls.toLocaleString()}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatCount(g.inputTokens)}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatCount(g.outputTokens)}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {formatCost(g.cost, currency)}
-                  {g.unpricedCalls > 0 && (
-                    <span
-                      className="ml-1 text-amber-600"
-                      title={`단가 미설정 호출 ${g.unpricedCalls}회`}
-                    >
-                      *
-                    </span>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
+                </li>
+              );
+            })}
             {groups.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={5} className="py-6 text-center text-muted-foreground">
-                  기록이 없습니다.
-                </TableCell>
-              </TableRow>
+              <li className="py-6 text-center text-sm text-muted-foreground">기록이 없습니다.</li>
             )}
-          </TableBody>
-        </Table>
+          </ul>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>이름</TableHead>
+                <TableHead className="text-right">호출</TableHead>
+                <TableHead className="text-right">입력 토큰</TableHead>
+                <TableHead className="text-right">출력 토큰</TableHead>
+                <TableHead className="text-right">비용</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {groups.map((g) => (
+                <TableRow key={g.key}>
+                  <TableCell className="max-w-72 truncate">
+                    {onOpen === undefined ? (
+                      g.label
+                    ) : (
+                      <button
+                        type="button"
+                        className="text-primary underline-offset-4 hover:underline"
+                        onClick={() => onOpen(g.key)}
+                      >
+                        {g.label}
+                      </button>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {g.calls.toLocaleString()}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatCount(g.inputTokens)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatCount(g.outputTokens)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{costCell(g)}</TableCell>
+                </TableRow>
+              ))}
+              {groups.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} className="py-6 text-center text-muted-foreground">
+                    기록이 없습니다.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        )}
       </CardContent>
     </Card>
   );
@@ -281,10 +336,12 @@ function BudgetCard({
   overview,
   budget,
   currency,
+  narrow,
 }: {
   overview: LlmOverview;
   budget: UsageSummary["budget"] | undefined;
   currency: string;
+  narrow: boolean;
 }) {
   const host = useHost();
   const qc = useQueryClient();
@@ -336,7 +393,7 @@ function BudgetCard({
             if (parsed !== undefined) save.mutate({ monthlyBudget: parsed });
           }}
         >
-          <div className="w-48 space-y-1.5">
+          <div className={cn("space-y-1.5", narrow ? "min-w-0 flex-1" : "w-48")}>
             <Label htmlFor="llm-budget">월 예산 (USD)</Label>
             <Input
               id="llm-budget"
@@ -349,10 +406,20 @@ function BudgetCard({
               data-testid="llm-budget-input"
             />
           </div>
-          <Button type="submit" variant="outline" disabled={!dirty || save.isPending}>
+          <Button
+            type="submit"
+            variant="outline"
+            className={cn(narrow && "touch-target")}
+            disabled={!dirty || save.isPending}
+          >
             저장
           </Button>
-          <div className="ml-auto flex items-center gap-2 pb-1.5">
+          <div
+            className={cn(
+              "flex items-center gap-2",
+              narrow ? "min-h-11 basis-full flex-row-reverse justify-between" : "ml-auto pb-1.5",
+            )}
+          >
             <Switch
               id="llm-budget-block"
               checked={settings.blockOnBudget}
