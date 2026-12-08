@@ -1,11 +1,12 @@
 import { apiErrorSchema } from "@desk/shared";
-import { apiRequest, useHost } from "@desk/module-sdk/web";
+import { apiRequest, useHost, useNarrow, useShellKind } from "@desk/module-sdk/web";
 import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
 import { Checkbox } from "@desk/ui/components/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -243,6 +244,8 @@ export function AiActionMenu({
   size?: "sm" | "xs";
 }) {
   const list = useAiActionList();
+  // 모바일 셸: 하위 메뉴를 세 단계로 겹치면 폰 화면 밖으로 나가므로 답장 초안은 한 단계로 편다
+  const mobile = useShellKind() === "mobile";
   if (allowed === false)
     return (
       <span
@@ -292,21 +295,37 @@ export function AiActionMenu({
               <DropdownMenuSub key={a.id}>
                 <DropdownMenuSubTrigger disabled={disabled}>{a.title}</DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
-                  {TONES.map((tone) => (
-                    <DropdownMenuSub key={tone}>
-                      <DropdownMenuSubTrigger>{TONE_LABELS[tone]}</DropdownMenuSubTrigger>
-                      <DropdownMenuSubContent>
-                        {LENGTHS.map((length) => (
-                          <DropdownMenuItem
-                            key={length}
-                            onSelect={() => onRun("reply_draft", { tone, length })}
-                          >
-                            {LENGTH_LABELS[length]}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuSub>
-                  ))}
+                  {mobile
+                    ? TONES.map((tone) => (
+                        <DropdownMenuGroup key={tone}>
+                          <DropdownMenuLabel className="text-xs text-muted-foreground">
+                            {TONE_LABELS[tone]}
+                          </DropdownMenuLabel>
+                          {LENGTHS.map((length) => (
+                            <DropdownMenuItem
+                              key={length}
+                              onSelect={() => onRun("reply_draft", { tone, length })}
+                            >
+                              {LENGTH_LABELS[length]}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuGroup>
+                      ))
+                    : TONES.map((tone) => (
+                        <DropdownMenuSub key={tone}>
+                          <DropdownMenuSubTrigger>{TONE_LABELS[tone]}</DropdownMenuSubTrigger>
+                          <DropdownMenuSubContent>
+                            {LENGTHS.map((length) => (
+                              <DropdownMenuItem
+                                key={length}
+                                onSelect={() => onRun("reply_draft", { tone, length })}
+                              >
+                                {LENGTH_LABELS[length]}
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuSubContent>
+                        </DropdownMenuSub>
+                      ))}
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
             );
@@ -346,18 +365,22 @@ export function AiResultPanel({
   hideTextWhenDone?: boolean;
 }) {
   const host = useHost();
+  const [rootRef, narrow] = useNarrow();
   if (state.status === "idle" || state.request === null) return null;
   const def = AI_ACTIONS[state.request.actionId];
   const running = state.status === "running";
+  // 좁은 화면 (모바일): 머리글 버튼을 손가락으로 누를 수 있는 크기로
+  const iconSize = narrow ? "icon-lg" : "icon-xs";
   return (
     <section
-      className={cn("border-b bg-muted/30 px-4 py-2 text-sm", className)}
+      ref={rootRef}
+      className={cn("border-b bg-muted/30 px-4 py-2 text-sm", narrow && "px-3", className)}
       aria-label="AI 결과"
       data-testid="ai-result"
     >
       <div className="mb-1 flex items-center gap-2">
-        <SparklesIcon className="size-4 text-primary" />
-        <span className="font-medium">{def.title}</span>
+        <SparklesIcon className="size-4 shrink-0 text-primary" />
+        <span className="shrink-0 font-medium">{def.title}</span>
         {state.meta?.cached === true && (
           <Badge variant="secondary" data-testid="ai-cached">
             저장된 결과
@@ -370,7 +393,7 @@ export function AiResultPanel({
         <span className="flex-1" />
         {state.status === "done" && state.result?.kind === "text" && (
           <Button
-            size="icon-xs"
+            size={iconSize}
             variant="ghost"
             aria-label="복사"
             onClick={() => {
@@ -384,7 +407,7 @@ export function AiResultPanel({
           </Button>
         )}
         <Button
-          size="icon-xs"
+          size={iconSize}
           variant="ghost"
           aria-label="다시 생성"
           disabled={running}
@@ -392,7 +415,7 @@ export function AiResultPanel({
         >
           <RefreshCwIcon />
         </Button>
-        <Button size="icon-xs" variant="ghost" aria-label="AI 결과 닫기" onClick={onClose}>
+        <Button size={iconSize} variant="ghost" aria-label="AI 결과 닫기" onClick={onClose}>
           <XIcon />
         </Button>
       </div>
@@ -539,6 +562,7 @@ export function ExtractEditor({
     items.map((item) => ({ item, checked: true })),
   );
   const [busy, setBusy] = useState(false);
+  const [rootRef, narrow] = useNarrow();
   if (items.length === 0)
     return <p className="text-xs text-muted-foreground">할 일이나 일정을 찾지 못했습니다.</p>;
   const set = (i: number, patch: Partial<EditableItem>) =>
@@ -569,9 +593,17 @@ export function ExtractEditor({
     }
   };
   return (
-    <div className="space-y-1.5" data-testid="ai-extract">
+    <div ref={rootRef} className="space-y-1.5" data-testid="ai-extract">
       {rows.map((r, i) => (
-        <div key={i} className="flex items-center gap-2" data-testid="ai-extract-item">
+        <div
+          key={i}
+          className={cn(
+            "flex items-center gap-2",
+            // 좁은 화면 (모바일): 마감/시작은 제목 아래 줄로 내린다
+            narrow && "flex-wrap rounded-md border bg-background/60 p-2",
+          )}
+          data-testid="ai-extract-item"
+        >
           <Checkbox
             checked={r.checked}
             onCheckedChange={(v) => set(i, { checked: v === true })}
@@ -583,7 +615,7 @@ export function ExtractEditor({
           <Input
             value={r.item.title}
             aria-label="제목"
-            className="h-7 flex-1"
+            className={cn("h-7 flex-1", narrow && "h-9 min-w-0 text-base")}
             onChange={(e) => set(i, { item: { ...r.item, title: e.target.value } })}
           />
           {r.item.type === "task" ? (
@@ -591,13 +623,13 @@ export function ExtractEditor({
               type="date"
               value={r.item.due ?? ""}
               aria-label="마감"
-              className="h-7 w-36"
+              className={cn("h-7 w-36", narrow && "h-9 w-full text-base")}
               onChange={(e) => {
                 if (r.item.type === "task") set(i, { item: withDue(r.item, e.target.value) });
               }}
             />
           ) : (
-            <span className="w-36 text-xs text-muted-foreground">
+            <span className={cn("w-36 text-xs text-muted-foreground", narrow && "w-full")}>
               {r.item.start.replace("T", " ")}
             </span>
           )}
@@ -605,7 +637,8 @@ export function ExtractEditor({
       ))}
       <div className="flex gap-2 pt-1">
         <Button
-          size="sm"
+          size={narrow ? "lg" : "sm"}
+          className={cn(narrow && "touch-target w-full")}
           onClick={() => void create()}
           disabled={busy || rows.every((r) => !r.checked || r.item.title.trim() === "")}
           data-testid="ai-extract-create"
