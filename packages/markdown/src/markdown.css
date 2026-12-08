@@ -1,19 +1,33 @@
-/* 마크다운 미리보기 스타일 (notes 미리보기, files 퀵룩). 색은 셸 테마 토큰을 쓴다. */
+/* 마크다운 렌더링 스타일 (notes 미리보기, files 퀵룩, 에이전트 대화). 색은 셸 테마 토큰을 쓴다. */
 .desk-markdown {
+  --md-code-bg: color-mix(in oklch, var(--muted) 70%, var(--foreground) 6%);
+  --md-pre-bg: color-mix(in oklch, var(--muted) 80%, var(--foreground) 4%);
+  --md-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
   line-height: 1.75;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+.desk-markdown > :first-child {
+  margin-top: 0;
+}
+.desk-markdown > :last-child {
+  margin-bottom: 0;
+}
 .desk-markdown > * + * {
   margin-top: 0.85em;
 }
+
+/* 제목 */
 .desk-markdown h1,
 .desk-markdown h2,
 .desk-markdown h3,
-.desk-markdown h4 {
+.desk-markdown h4,
+.desk-markdown h5,
+.desk-markdown h6 {
   font-weight: 700;
   line-height: 1.3;
   margin-top: 1.4em;
+  scroll-margin-top: 1rem;
 }
 .desk-markdown h1 {
   font-size: 1.75em;
@@ -27,6 +41,50 @@
 .desk-markdown h3 {
   font-size: 1.15em;
 }
+.desk-markdown h4 {
+  font-size: 1em;
+}
+.desk-markdown h5,
+.desk-markdown h6 {
+  font-size: 0.9em;
+  color: var(--muted-foreground);
+}
+
+/* 인라인 */
+.desk-markdown strong {
+  font-weight: 700;
+}
+.desk-markdown em {
+  font-style: italic;
+}
+.desk-markdown del {
+  text-decoration: line-through;
+  color: var(--muted-foreground);
+}
+.desk-markdown a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.desk-markdown a:hover {
+  text-decoration-thickness: 2px;
+}
+.desk-markdown sup,
+.desk-markdown sub {
+  font-size: 0.75em;
+  line-height: 0;
+}
+.desk-markdown kbd {
+  font-family: var(--md-mono);
+  font-size: 0.82em;
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--card);
+}
+
+/* 목록 */
 .desk-markdown ul {
   list-style: disc;
   padding-left: 1.5em;
@@ -35,8 +93,24 @@
   list-style: decimal;
   padding-left: 1.5em;
 }
+.desk-markdown ul ul {
+  list-style: circle;
+}
+.desk-markdown ul ul ul {
+  list-style: square;
+}
+.desk-markdown li > ul,
+.desk-markdown li > ol {
+  margin-top: 0.2em;
+}
 .desk-markdown li + li {
   margin-top: 0.2em;
+}
+.desk-markdown li::marker {
+  color: var(--muted-foreground);
+}
+.desk-markdown li > p + p {
+  margin-top: 0.5em;
 }
 .desk-markdown li:has(> input[type="checkbox"]) {
   list-style: none;
@@ -44,48 +118,172 @@
 }
 .desk-markdown li > input[type="checkbox"] {
   margin-right: 0.4em;
+  vertical-align: -0.1em;
   accent-color: var(--primary);
 }
+
+/* 인용 */
 .desk-markdown blockquote {
   border-left: 3px solid var(--primary);
-  padding: 0.2em 0 0.2em 1em;
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in oklch, var(--muted) 50%, transparent);
+  padding: 0.4em 0.9em;
   color: var(--muted-foreground);
 }
+.desk-markdown blockquote > * + * {
+  margin-top: 0.5em;
+}
+
+/* 인라인 코드 (`code`) */
 .desk-markdown code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.88em;
-  background: var(--muted);
+  font-family: var(--md-mono);
+  font-size: 0.86em;
+  background: var(--md-code-bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.08em 0.38em;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.desk-markdown a code {
+  color: inherit;
+}
+
+/* 코드 블록 (```) */
+.desk-markdown .desk-md-codeblock {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--md-pre-bg);
+  overflow: hidden;
+}
+.desk-markdown .desk-md-codeblock-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  padding: 0.3em 0.5em 0.3em 0.9em;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--md-mono);
+  font-size: 0.75em;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+.desk-markdown .desk-md-codeblock-bar button {
   border-radius: 4px;
-  padding: 0.1em 0.35em;
+  padding: 0.15em 0.55em;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.desk-markdown .desk-md-codeblock-bar button:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 .desk-markdown pre {
-  background: var(--muted);
-  border-radius: 8px;
+  margin: 0;
   padding: 0.8em 1em;
   overflow-x: auto;
+  line-height: 1.55;
+  tab-size: 2;
 }
 .desk-markdown pre code {
+  display: block;
+  min-width: max-content;
   background: transparent;
+  border: none;
+  border-radius: 0;
   padding: 0;
+  font-size: 0.85em;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+/* 표 */
+.desk-markdown .desk-md-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 .desk-markdown table {
   border-collapse: collapse;
   width: 100%;
   font-size: 0.92em;
+  line-height: 1.5;
 }
 .desk-markdown th,
 .desk-markdown td {
-  border: 1px solid var(--border);
-  padding: 0.35em 0.6em;
+  border-bottom: 1px solid var(--border);
+  padding: 0.45em 0.75em;
   text-align: left;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: normal;
+  min-width: 4em;
+}
+.desk-markdown th + th,
+.desk-markdown td + td {
+  border-left: 1px solid var(--border);
+}
+.desk-markdown th[align="center"],
+.desk-markdown td[align="center"] {
+  text-align: center;
+}
+.desk-markdown th[align="right"],
+.desk-markdown td[align="right"] {
+  text-align: right;
 }
 .desk-markdown th {
+  font-weight: 600;
   background: var(--muted);
+  white-space: nowrap;
 }
+.desk-markdown tbody tr:last-child td {
+  border-bottom: none;
+}
+.desk-markdown tbody tr:nth-child(even) {
+  background: color-mix(in oklch, var(--muted) 45%, transparent);
+}
+.desk-markdown tbody tr:hover {
+  background: color-mix(in oklch, var(--accent) 40%, transparent);
+}
+
+/* 기타 */
 .desk-markdown hr {
   border: none;
   border-top: 1px solid var(--border);
+  margin: 1.5em 0;
 }
 .desk-markdown img {
   display: inline-block;
+}
+.desk-markdown section[data-footnotes] {
+  margin-top: 1.5em;
+  padding-top: 0.6em;
+  border-top: 1px solid var(--border);
+  font-size: 0.85em;
+  color: var(--muted-foreground);
+}
+
+/* 에이전트 대화처럼 좁은 곳: 간격과 제목 크기를 줄인다 */
+.desk-markdown.desk-markdown-compact {
+  line-height: 1.65;
+}
+.desk-markdown.desk-markdown-compact > * + * {
+  margin-top: 0.65em;
+}
+.desk-markdown.desk-markdown-compact h1 {
+  font-size: 1.3em;
+}
+.desk-markdown.desk-markdown-compact h2 {
+  font-size: 1.15em;
+}
+.desk-markdown.desk-markdown-compact h3 {
+  font-size: 1.05em;
+}
+.desk-markdown.desk-markdown-compact h1,
+.desk-markdown.desk-markdown-compact h2,
+.desk-markdown.desk-markdown-compact h3,
+.desk-markdown.desk-markdown-compact h4 {
+  margin-top: 1em;
 }

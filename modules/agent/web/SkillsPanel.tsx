@@ -147,7 +147,10 @@ export function SkillsPanel() {
             </DialogDescription>
           </DialogHeader>
           {body.data !== undefined && (
-            <MarkdownView source={body.data.body} className="markdown-body text-sm" />
+            <MarkdownView
+              source={body.data.body}
+              className="desk-markdown desk-markdown-compact text-sm"
+            />
           )}
         </DialogContent>
       </Dialog>

@@ -206,7 +206,7 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
                   <div key={key} className="text-sm" data-testid="msg-assistant">
                     <MarkdownView
                       source={e.text}
-                      className="markdown-body"
+                      className="desk-markdown desk-markdown-compact"
                       onLocalLink={(href) => openLink(host, href)}
                     />
                   </div>

@@ -1,6 +1,6 @@
-import type { Root as HastRoot, RootContent } from "hast";
+import type { Element, Root as HastRoot, RootContent } from "hast";
 import type { Image, Link, PhrasingContent, Root as MdastRoot, Text } from "mdast";
-import { createContext, createElement, useContext, useMemo, type ReactNode } from "react";
+import { createContext, createElement, useContext, useMemo, useState, type ReactNode } from "react";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -188,6 +188,45 @@ function MdImage({ src, alt }: { src: string; alt: string }) {
   return <img src={url} alt={alt} className="max-w-full rounded" loading="lazy" />;
 }
 
+function textOf(node: RootContent): string {
+  if (node.type === "text") return node.value;
+  if (node.type !== "element") return "";
+  return node.children.map(textOf).join("");
+}
+
+function MdCodeBlock({
+  lang,
+  code,
+  children,
+}: {
+  lang: string | null;
+  code: string;
+  children: ReactNode;
+}) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    // 보안 컨텍스트가 아니면(http) clipboard가 없다. 그때는 조용히 넘어간다
+    void Promise.resolve()
+      .then(() => navigator.clipboard.writeText(code))
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => undefined);
+  };
+  return (
+    <div className="desk-md-codeblock">
+      <div className="desk-md-codeblock-bar">
+        <span>{lang ?? "code"}</span>
+        <button type="button" onClick={copy} aria-label="코드 복사">
+          {copied ? "복사됨" : "복사"}
+        </button>
+      </div>
+      <pre>{children}</pre>
+    </div>
+  );
+}
+
 const VOID = new Set(["br", "hr", "img", "input", "col", "wbr"]);
 const TABLE_PARTS = new Set(["table", "thead", "tbody", "tfoot", "tr", "colgroup"]);
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^-/, "");
@@ -225,6 +264,37 @@ function toReact(node: RootContent, key: number): ReactNode {
         src={typeof props["src"] === "string" ? props["src"] : ""}
         alt={typeof props["alt"] === "string" ? props["alt"] : ""}
       />
+    );
+  }
+  if (node.tagName === "pre") {
+    const code = node.children.find(
+      (c): c is Element => c.type === "element" && c.tagName === "code",
+    );
+    const cls = code?.properties["className"];
+    const langClass = (Array.isArray(cls) ? cls : []).find(
+      (c): c is string => typeof c === "string" && c.startsWith("language-"),
+    );
+    return (
+      <MdCodeBlock
+        key={key}
+        lang={langClass === undefined ? null : langClass.slice("language-".length)}
+        code={node.children.map(textOf).join("").replace(/\n$/, "")}
+      >
+        {node.children.map(toReact)}
+      </MdCodeBlock>
+    );
+  }
+  if (node.tagName === "table") {
+    return (
+      <div key={key} className="desk-md-table">
+        {createElement(
+          "table",
+          props,
+          ...node.children
+            .filter((c) => !(c.type === "text" && c.value.trim() === ""))
+            .map(toReact),
+        )}
+      </div>
     );
   }
   if (node.tagName === "input") props["readOnly"] = true;
