@@ -148,6 +148,34 @@ export const envSchema = z
     KDECONNECT_TOKEN_FILE: optionalString,
     /** kdeconnect가 받은 파일을 두는 inbox 볼륨 (gateway가 파일 볼륨으로 옮긴다) */
     KDECONNECT_INBOX_DIR: optionalString,
+    // 14단계: 전체 백업 (ADR 054). 비우면 백업/복원 기능이 꺼진다
+    BACKUP_URL: optionalUrl,
+    /** backup 컨테이너와 공유하는 내부 토큰 파일 */
+    BACKUP_TOKEN_FILE: optionalString,
+    /** backup 컨테이너와 공유하는 staging 볼륨 (복원/내보내기 결과, 업로드한 아카이브) */
+    BACKUP_STAGING_DIR: z.string().default("/backup-staging"),
+    /** 설치 마법사 "백업에서 복원" 아카이브 업로드 상한 (GB) */
+    BACKUP_UPLOAD_MAX_GB: z.coerce.number().min(1).max(10_000).default(50),
+    /** 전체 복원 때 gateway가 내용을 바꾸는 볼륨 (compose가 마운트한다). 비우면 그 볼륨은 CLI로만 복원 */
+    DAV_DATA_DIR: optionalString,
+    TERMINAL_HOME_DIR: optionalString,
+    KDECONNECT_STATE_DIR: optionalString,
+    // 14단계: 업그레이드 (ADR 055)
+    /** 마이그레이션 전 DB 덤프 위치 (`pre-migrate-<이전>-<다음>.dump`) */
+    DB_DUMPS_DIR: z.string().default("/data/db-dumps"),
+    /** 마이그레이션 전 덤프 (끄면 롤백 수단이 없다. 개발/테스트에서만) */
+    PRE_MIGRATE_DUMP: z
+      .enum(["true", "false", "1", "0", ""])
+      .default("true")
+      .transform((v) => v !== "false" && v !== "0"),
+    PRE_MIGRATE_KEEP: z.coerce.number().int().min(1).max(50).default(3),
+    /** 새 버전 확인용 GitHub 저장소 (`owner/repo`) */
+    DESK_RELEASE_REPO: optionalString.pipe(
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+        .optional(),
+    ),
     /** E2E 전용: 목 LLM/MCP 서버처럼 내부 호스트명을 허용한다 (쉼표 구분). 운영에서는 비워 둔다 */
     LLM_ALLOW_INTERNAL_HOSTS: optionalString.pipe(
       z

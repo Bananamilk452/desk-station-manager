@@ -13,3 +13,6 @@ test-results/
 *.log
 __pycache__/
 .pytest_cache/
+.e2e-recovery
+infra/.upgrade/
+infra/restore-in/

@@ -48,6 +48,7 @@ import { z } from "zod";
 import { enablePush, getPushState } from "../lib/push.ts";
 import { describeError, registerPasskey } from "../lib/webauthn.ts";
 import { AuthLayout } from "../auth/AuthLayout.tsx";
+import { RestoreFlow } from "./RestoreFlow.tsx";
 
 // 최초 실행 마법사 UI (T1.8~T1.14, SPEC 6.2). 설치 전에는 이 화면만 열린다 (router.tsx).
 
@@ -65,6 +66,18 @@ const okSchema = z.object({ ok: z.boolean() });
 export function SetupWizard() {
   const [step, setStep] = useState(0);
   const [state, setState] = useState<SetupState | null>(null);
+  // T14.10: 설정 토큰 다음에 "새로 설치" / "백업에서 복원"을 고른다 (backup 서비스가 있을 때만)
+  const [mode, setMode] = useState<"choose" | "new" | "restore">("new");
+
+  if (mode === "restore") {
+    return (
+      <AuthLayout wide>
+        <Card>
+          <RestoreFlow onBack={() => setMode("choose")} />
+        </Card>
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout wide>
@@ -87,12 +100,22 @@ export function SetupWizard() {
         ))}
       </ol>
       <Card>
-        {step === 0 && (
+        {step === 0 && mode !== "choose" && (
           <TokenStep
             onDone={(s) => {
               setState(s);
+              if (s.restoreAvailable) setMode("choose");
+              else setStep(1);
+            }}
+          />
+        )}
+        {step === 0 && mode === "choose" && (
+          <ChooseStep
+            onNew={() => {
+              setMode("new");
               setStep(1);
             }}
+            onRestore={() => setMode("restore")}
           />
         )}
         {step === 1 && state !== null && (
@@ -126,6 +149,44 @@ export function SetupWizard() {
         {step === 6 && <OptionalStep />}
       </Card>
     </AuthLayout>
+  );
+}
+
+function ChooseStep({ onNew, onRestore }: { onNew: () => void; onRestore: () => void }) {
+  return (
+    <>
+      <CardHeader>
+        <CardTitle>어떻게 시작할까요?</CardTitle>
+        <CardDescription>
+          처음 설치하거나, 이전 서버의 백업(아카이브 파일 또는 restic 저장소)에서 소유자 계정, 설정,
+          데이터를 그대로 가져옵니다.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2">
+        <Button
+          variant="outline"
+          className="h-auto flex-col items-start gap-1 p-4 text-left"
+          onClick={onNew}
+          data-testid="setup-new"
+        >
+          <span className="font-medium">새로 설치</span>
+          <span className="text-xs whitespace-normal text-muted-foreground">
+            패스워드, 패스키, 복구 코드를 새로 만든다
+          </span>
+        </Button>
+        <Button
+          variant="outline"
+          className="h-auto flex-col items-start gap-1 p-4 text-left"
+          onClick={onRestore}
+          data-testid="setup-restore"
+        >
+          <span className="font-medium">백업에서 복원</span>
+          <span className="text-xs whitespace-normal text-muted-foreground">
+            이전 서버에서 내보낸 아카이브나 백업 저장소 + 백업 암호
+          </span>
+        </Button>
+      </CardContent>
+    </>
   );
 }
 

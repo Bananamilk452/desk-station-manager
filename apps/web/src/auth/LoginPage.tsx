@@ -92,8 +92,23 @@ export function LoginPage({ redirect }: { redirect?: string | undefined }) {
       await done();
     });
 
+  const notice = status.data?.restoreNotice ?? null;
+
   return (
     <AuthLayout>
+      {notice !== null && (
+        <div
+          className="mb-3 rounded-md border border-sky-400/60 bg-sky-500/10 p-3 text-sm"
+          data-testid="restore-notice"
+        >
+          <p className="font-medium">백업({notice.fromVersion})에서 복원했습니다</p>
+          <p className="text-muted-foreground">
+            백업할 때의 패스워드나 복구 코드로 로그인하세요.
+            {notice.originChanged &&
+              " 공개 주소가 바뀌어 이전 패스키는 이 주소에서 쓸 수 없습니다. 로그인한 뒤 설정에서 패스키를 다시 등록하세요."}
+          </p>
+        </div>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>

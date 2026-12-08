@@ -1,6 +1,6 @@
 {
   "name": "@desk/gateway",
-  "version": "0.0.0",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@desk/backup": "workspace:*",
     "@desk/db": "workspace:*",
     "@desk/llm": "workspace:*",
     "@desk/memory": "workspace:*",
@@ -20,6 +21,7 @@
     "@desk/module-agent": "workspace:*",
     "@desk/module-ai-actions": "workspace:*",
     "@desk/module-automation": "workspace:*",
+    "@desk/module-backup": "workspace:*",
     "@desk/module-calendar": "workspace:*",
     "@desk/module-contacts": "workspace:*",
     "@desk/module-demo-clock": "workspace:*",

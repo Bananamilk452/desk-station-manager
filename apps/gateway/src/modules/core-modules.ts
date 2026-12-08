@@ -328,6 +328,24 @@ export const shareTargetModule = defineModule({
   },
 });
 
+/** 시스템 이벤트 (14단계, ADR 055). 업그레이드 결과와 새 버전 알림 */
+export const systemModule = defineModule({
+  id: "system",
+  name: "시스템",
+  version: "1.0.0",
+  icon: "⚙️",
+  notifications: [
+    {
+      id: "system.upgrade",
+      name: "업그레이드",
+      description: "업그레이드 결과(성공/롤백)와 새 버전 알림",
+      defaultChannel: "both",
+      defaultEnabled: true,
+      rateLimitPerMinute: 4,
+    },
+  ],
+});
+
 export const CORE_MODULES = [
   securityModule,
   notificationsModule,
@@ -338,4 +356,5 @@ export const CORE_MODULES = [
   dashboardModule,
   captureModule,
   shareTargetModule,
+  systemModule,
 ];

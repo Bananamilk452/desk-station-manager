@@ -22,11 +22,27 @@ interface RouterContext {
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({ component: Outlet });
 
+/** 유지보수 모드(전체 복원 중, T14.8)면 어느 화면이든 안내 화면으로 보낸다 */
+async function guardMaintenance(queryClient: QueryClient) {
+  const status = await queryClient.fetchQuery(statusQuery);
+  if (status.maintenance !== null) throw redirect({ to: "/maintenance" });
+  return status;
+}
+
+const maintenanceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/maintenance",
+  component: lazyRouteComponent(
+    () => import("./maintenance/MaintenancePage.tsx"),
+    "MaintenancePage",
+  ),
+});
+
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/setup",
   beforeLoad: async ({ context }) => {
-    const status = await context.queryClient.fetchQuery(statusQuery);
+    const status = await guardMaintenance(context.queryClient);
     if (status.installed) throw redirect({ to: "/login" });
   },
   component: lazyRouteComponent(() => import("./setup/SetupWizard.tsx"), "SetupWizard"),
@@ -37,7 +53,7 @@ const loginRoute = createRoute({
   path: "/login",
   validateSearch: z.object({ redirect: z.string().max(512).optional() }),
   beforeLoad: async ({ context }) => {
-    const status = await context.queryClient.fetchQuery(statusQuery);
+    const status = await guardMaintenance(context.queryClient);
     if (!status.installed) throw redirect({ to: "/setup" });
     const me = await context.queryClient.fetchQuery(meQuery);
     if (me !== null) throw redirect({ to: "/" });
@@ -64,7 +80,7 @@ const shareRoute = createRoute({
     return r.success ? r.data : {};
   },
   beforeLoad: async ({ context, location }) => {
-    const status = await context.queryClient.fetchQuery(statusQuery);
+    const status = await guardMaintenance(context.queryClient);
     if (!status.installed) throw redirect({ to: "/setup" });
     const me = await context.queryClient.fetchQuery(meQuery);
     if (me === null) throw redirect({ to: "/login", search: { redirect: location.href } });
@@ -77,7 +93,7 @@ const shellRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "shell",
   beforeLoad: async ({ context, location }) => {
-    const status = await context.queryClient.fetchQuery(statusQuery);
+    const status = await guardMaintenance(context.queryClient);
     if (!status.installed) throw redirect({ to: "/setup" });
     const me = await context.queryClient.fetchQuery(meQuery);
     if (me === null) {
@@ -103,6 +119,7 @@ const appRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
+  maintenanceRoute,
   setupRoute,
   loginRoute,
   oauthCallbackRoute,

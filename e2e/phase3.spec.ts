@@ -161,7 +161,8 @@ test("캘린더: Google 일정 표시, 웹 → Google 쓰기, Google → 웹 증
   });
   await expect(c.getByTestId("calendar-item").filter({ hasText: "내 캘린더" })).toBeVisible();
   await expect(c.getByTestId("calendar-item").filter({ hasText: "대한민국의 휴일" })).toBeVisible();
-  await expect(c.getByText("팀 주간 회의").first()).toBeVisible();
+  // 월간 보기에서 일정이 많은 날의 일정은 "+N개 더보기" 안에 숨는다(실행 날짜에 따라 다르다). 보이는 회차를 고른다
+  await expect(c.getByText("팀 주간 회의").filter({ visible: true }).first()).toBeVisible();
   // 휴일 캘린더는 계정 캘린더보다 늦게 동기화될 수 있다
   await expect(c.getByText("기념일 (휴일)")).toBeVisible({ timeout: 30_000 });
   await shot(page, "06-calendar-month");
@@ -205,12 +206,14 @@ test("캘린더: Google 일정 표시, 웹 → Google 쓰기, Google → 웹 증
   await c.getByRole("tab", { name: "주", exact: true }).click();
   if (new Date(Date.now() + 9 * 3600_000).getUTCDay() === 6)
     await c.getByRole("button", { name: "다음" }).click();
-  await expect(c.getByText("구글에서 추가한 일정").first()).toBeVisible();
-  await expect(c.getByText("웹에서 만든 Google 일정").first()).toBeVisible();
+  await expect(c.getByText("구글에서 추가한 일정").filter({ visible: true }).first()).toBeVisible();
+  await expect(
+    c.getByText("웹에서 만든 Google 일정").filter({ visible: true }).first(),
+  ).toBeVisible();
 
   // 반복 일정의 이번 회차만 바꾸기 → Google 인스턴스 PATCH
   await c.getByRole("tab", { name: "월", exact: true }).click();
-  await c.getByText("팀 주간 회의").first().click();
+  await c.getByText("팀 주간 회의").filter({ visible: true }).first().click();
   const edit = page.getByTestId("event-dialog");
   await expect(edit.getByLabel("이 일정만")).toBeChecked();
   await edit.getByLabel("제목").fill("팀 주간 회의 (이번 주는 온라인)");
@@ -227,7 +230,9 @@ test("캘린더: Google 일정 표시, 웹 → Google 쓰기, Google → 웹 증
     .toBe(true);
   await c.getByRole("tab", { name: "월", exact: true }).click();
   await expect(c.getByText("팀 주간 회의 (이번 주는 온라인)")).toBeVisible();
-  await expect(c.getByText("팀 주간 회의", { exact: true }).first()).toBeVisible();
+  await expect(
+    c.getByText("팀 주간 회의", { exact: true }).filter({ visible: true }).first(),
+  ).toBeVisible();
 
   await c.getByRole("tab", { name: "주", exact: true }).click();
   // 토스트가 사라진 뒤 찍는다
@@ -284,13 +289,13 @@ test("Outlook: Microsoft 연결 → Outlook 캘린더 표시(calendarView delta)
   await expect(c.getByTestId("calendar-item").filter({ hasText: "Outlook 캘린더" })).toBeVisible({
     timeout: 20_000,
   });
-  await expect(c.getByText("Outlook 1:1 미팅").first()).toBeVisible();
-  await expect(c.getByText("Outlook 저녁 약속").first()).toBeVisible();
+  await expect(c.getByText("Outlook 1:1 미팅").filter({ visible: true }).first()).toBeVisible();
+  await expect(c.getByText("Outlook 저녁 약속").filter({ visible: true }).first()).toBeVisible();
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 });
   await shot(page, "17-calendar-outlook");
 
   // 반복 일정의 이번 회차만 바꾸기 → Graph 인스턴스 PATCH
-  await c.getByText("Outlook 1:1 미팅").first().click();
+  await c.getByText("Outlook 1:1 미팅").filter({ visible: true }).first().click();
   const dlg = page.getByTestId("event-dialog");
   await expect(dlg.getByLabel("이 일정만")).toBeChecked();
   await dlg.getByLabel("제목").fill("Outlook 1:1 미팅 (이번 주는 카페)");
@@ -311,7 +316,9 @@ test("Outlook: Microsoft 연결 → Outlook 캘린더 표시(calendarView delta)
     )
     .toBe(true);
   await expect(c.getByText("Outlook 1:1 미팅 (이번 주는 카페)")).toBeVisible();
-  await expect(c.getByText("Outlook 1:1 미팅", { exact: true }).first()).toBeVisible();
+  await expect(
+    c.getByText("Outlook 1:1 미팅", { exact: true }).filter({ visible: true }).first(),
+  ).toBeVisible();
 
   // 웹에서 Outlook 캘린더에 새 일정
   const created = await page.request.post("/api/modules/calendar/events", {
@@ -397,7 +404,7 @@ test("DAV: 앱 비밀번호 발급(재인증) → 폰(CardDAV/CalDAV)에서 쓴 
   await page.goto("/app/calendar");
   const c = win(page, "calendar");
   await c.getByRole("button", { name: "지금 동기화" }).click();
-  await expect(c.getByText("폰에서 만든 점심").first()).toBeVisible();
+  await expect(c.getByText("폰에서 만든 점심").filter({ visible: true }).first()).toBeVisible();
 
   // 웹에서 로컬 캘린더에 만든 일정은 폰(DAV)에서 보인다
   const created = await req.post("/api/modules/calendar/events", {

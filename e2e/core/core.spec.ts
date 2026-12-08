@@ -74,6 +74,8 @@ test("설치 마법사", async () => {
   await expect(page).toHaveURL(/\/setup$/);
   await page.getByLabel("설정 토큰").fill(TOKEN);
   await page.getByRole("button", { name: "다음" }).click();
+  // 14단계: backup 서비스가 있으면 "새로 설치 / 백업에서 복원"을 먼저 고른다
+  await page.getByTestId("setup-new").click();
   await page.getByRole("button", { name: "저장하고 다음" }).click();
   await page.getByLabel("패스워드", { exact: true }).fill(PASSWORD);
   await page.getByLabel("패스워드 확인").fill(PASSWORD);

@@ -153,6 +153,17 @@ jobs:
           load: true
           cache-from: type=gha,scope=kdeconnect
           cache-to: type=gha,mode=max,scope=kdeconnect
+      # 14단계: 전체 백업 (restic + Postgres 18 클라이언트, ADR 054)
+      - name: Build backup image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/backup/Dockerfile
+          target: runtime
+          tags: desk-station-backup:local
+          load: true
+          cache-from: type=gha,scope=backup
+          cache-to: type=gha,mode=max,scope=backup
       - name: Start stack
         working-directory: infra
         env:
@@ -187,6 +198,14 @@ jobs:
           E2E_SETUP_TOKEN: e2e-setup-token-0123456789abcdef
           # 2단계: samba 컨테이너의 smbclient로 SMB 쪽에서 같은 파일을 확인한다
           E2E_SMB: "1"
+      # 14단계 (T14.16): 빈 서버에 아카이브로 복원 → 로그인 → 데이터 확인 (축소판 복구 테스트)
+      - name: Recovery drill
+        run: bash scripts/recovery-test.sh
+        env:
+          E2E_BASE_URL: http://localhost:8080
+      # 14단계 (T14.16): 고장 난 업그레이드 → 이전 이미지 + 마이그레이션 전 덤프로 롤백
+      - name: Failed upgrade rollback
+        run: bash scripts/upgrade-rollback-test.sh
       - name: Logs on failure
         if: failure()
         working-directory: infra

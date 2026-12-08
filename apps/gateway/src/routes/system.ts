@@ -9,20 +9,59 @@ import { passkeys } from "../auth/passkeys.ts";
 import { validate } from "../http/validate.ts";
 
 export function systemRoutes(core: Core, version: string) {
-  return new Hono<AppEnv>().get("/status", async (c) => {
-    const owner = await core.owner.get();
-    const installed = owner?.setupCompletedAt != null;
-    const body: SystemStatus = {
-      installed,
-      version,
-      https: c.var.req.https,
-      secureContext: c.var.req.secureContext,
-      publicOrigin: await core.publicOrigin(),
-      loginPolicy: installed ? await core.owner.loginPolicy() : null,
-      passkeyAvailable: installed && (await passkeys(core)).length > 0,
-    };
-    return c.json(body);
-  });
+  return (
+    new Hono<AppEnv>()
+      .get("/status", async (c) => {
+        const m = core.maintenance.state();
+        if (m !== null) {
+          // 복원 중에는 DB가 바뀌는 중이라 읽지 않는다
+          const p = core.maintenance.progress();
+          const body: SystemStatus = {
+            installed: true,
+            version,
+            https: c.var.req.https,
+            secureContext: c.var.req.secureContext,
+            publicOrigin: null,
+            loginPolicy: null,
+            passkeyAvailable: false,
+            maintenance: {
+              reason: m.reason,
+              since: m.since,
+              message: p.error === null ? p.message : `${p.message} (${p.error})`,
+            },
+            restoreNotice: null,
+          };
+          return c.json(body);
+        }
+        const owner = await core.owner.get();
+        const installed = owner?.setupCompletedAt != null;
+        const n = core.maintenance.notice();
+        const body: SystemStatus = {
+          installed,
+          version,
+          https: c.var.req.https,
+          secureContext: c.var.req.secureContext,
+          publicOrigin: await core.publicOrigin(),
+          loginPolicy: installed ? await core.owner.loginPolicy() : null,
+          passkeyAvailable: installed && (await passkeys(core)).length > 0,
+          maintenance: null,
+          restoreNotice:
+            n === null
+              ? null
+              : { at: n.at, fromVersion: n.fromVersion, originChanged: n.originChanged },
+        };
+        return c.json(body);
+      })
+      .delete("/restore-notice", (c) => {
+        if (c.var.session === null)
+          throw new AppError(ErrorCode.Unauthorized, "로그인이 필요합니다");
+        core.maintenance.clearNotice();
+        return c.json({ ok: true });
+      })
+      // 새 버전 확인 (T14.15, 선택 기능)과 업그레이드 기록
+      .get("/update", async (c) => c.json(await core.updates.info()))
+      .post("/update/check", async (c) => c.json(await core.updates.check()))
+  );
 }
 
 /** 모듈 목록 (T1.34): 셸이 앱 런처와 스포트라이트를 만든다 */

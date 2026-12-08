@@ -18,7 +18,7 @@
 - [x] Q3. Mailgun 사용 방식: Gmail 별칭 경유 유지 vs 직접 발송 전환 → 4단계 전까지
 - [x] Q4. 메일 변경(읽음/삭제)을 원본 서버에 반드시 반영해야 하는지 → 4단계 전까지
 - [x] Q5. 할 일을 폰 할 일 앱(DAVx⁵ + tasks.org 등)과 동기화해야 하는지 (R21 저장소 결정) → 10단계 전까지 (답: 하지 않음, Postgres만)
-- [ ] Q6. 백업 저장 위치 (별도 디스크, NAS(SFTP), S3 호환 등) → 14단계 전까지
+- [x] Q6. 백업 저장 위치 (별도 디스크, NAS(SFTP), S3 호환 등) → 14단계 전까지 (답: S3 호환 클라우드)
 - [x] Q7. 공유 링크를 사설망 밖에서 받게 할 계획이 있는지 (공유 경로 허용 대역) → 11단계 전까지 (답: 인터넷 공개를 기본으로, 공유 경로만 별도 허용 대역)
 - [x] Q8. 사용하는 폰 종류 (안드로이드 공유 타깃 / iOS 단축어 중 먼저 검증할 것) → 13단계 전까지 (답: 둘 다)
 
@@ -53,8 +53,8 @@
 | R23 ✅ | 자동화: pg-boss 스케줄의 cron/시간대 처리 범위, 웹훅 서명 방식(HMAC 헤더 형식) (ADR 050: pg-boss 12.40.1 `schedule(name, cron, data, { tz, key })`, cron-parser 5.10.7로 검증/DST, 웹훅은 해시 시크릿 또는 `X-Desk-Signature: sha256=HMAC("<ts>.<본문>")` ±5분 + GitHub 형식) | 7.20 | 12단계 |
 | R24 ✅ | 대시보드 그리드 라이브러리 (터치, 리사이즈, 유지보수 상태) (ADR 051: react-grid-layout 2.4.0, MIT, 2026-12 릴리스, 터치 지원) | 7.21 | 12단계 |
 | R25 ✅ | Web Share Target 브라우저별 지원 범위, Service Worker 가로채기와 `SameSite=Strict` 쿠키, iOS 단축어 요청 형식 (ADR 053: Chromium 계열만(Firefox/Safari 미지원), SW가 받아 IndexedDB 보관 → 쿠키 불필요, 단축어 POST + Bearer + JSON/양식) | 7.15.2 | 13단계 |
-| R26 | 백업: restic 대상(로컬/SFTP/S3/REST)과 암호 관리, 단일 아카이브 형식, 서비스 정지 없이 가능한 복원 범위 | 7.22 | 14단계 |
-| R27 | 업그레이드/롤백: 호스트 스크립트 vs 업데이터 컨테이너(Docker 쓰기 권한), 이미지 태그/다이제스트 고정 | 7.22 | 14단계 |
+| R26 ✅ | 백업: restic 대상(로컬/SFTP/S3/REST)과 암호 관리, 단일 아카이브 형식, 서비스 정지 없이 가능한 복원 범위 (ADR 054: restic 0.20.0 UID 1000 읽기 전용 컨테이너, 암호 하나 + 재인증 + 따로 보관 확인, 아카이브 = 평문 매니페스트 + 스냅샷 하나만 든 restic 저장소 tar, DB는 한 트랜잭션 복원 + gateway 볼륨 교체 + 설치별 토큰 유지, 나머지는 CLI) | 7.22 | 14단계 |
+| R27 ✅ | 업그레이드/롤백: 호스트 스크립트 vs 업데이터 컨테이너(Docker 쓰기 권한), 이미지 태그/다이제스트 고정 (ADR 055: 호스트 스크립트만, GHCR semver 태그 + `DESK_VERSION`, 이미지 ID 기록 후 다시 붙이기, 마이그레이션 전 덤프로 DB 롤백) | 7.22 | 14단계 |
 
 ---
 
@@ -485,10 +485,10 @@
 - [x] T9.1 PWA: manifest, Service Worker 앱 셸 캐시, 설치 안내 (13단계 공유 타깃의 선행) (ADR 042: 새 의존성 없이 sw.js + 빌드 때 셸 목록 주입, 업데이트는 안내 후 적용, 오프라인 화면)
 - [x] T9.2 성능: 번들 분석, 코드 분할 점검, 목록 가상화 점검, 쿼리 인덱스 점검 (ADR 042: 첫 화면 JS gzip 261→136 kB + CI 예산, br/gz 미리 압축, 메모/연락처/열 보기/휴지통 가상화, 인덱스 마이그레이션 0006)
 - [ ] T9.3 (14단계) compose `backup` 서비스 → T14.1~T14.4로 확장
-- [ ] T9.4 (14단계) 복구 테스트 절차 문서와 실제 복구 테스트 → T14.16
+- [x] T9.4 (14단계) 복구 테스트 절차 문서와 실제 복구 테스트 → T14.16
 - [ ] T9.5 (14단계) 백업 상태를 monitor 위젯에 연결 → T14.6
 - [x] T9.6 Playwright 핵심 흐름: 마법사, 로그인, 창 열기, 파일 업로드, 에이전트 승인 (e2e/core/core.spec.ts, pnpm test:e2e:core, PWA 설치/오프라인 포함)
-- [ ] T9.7 (14단계) 배포: GHCR 이미지 게시, 최종 `compose.yaml`/`.env.example`, 설치 문서 → T14.17
+- [x] T9.7 (14단계) 배포: GHCR 이미지 게시, 최종 `compose.yaml`/`.env.example`, 설치 문서 → T14.17
 - [ ] T9.8 (선택) MCP 서버 엔드포인트: 토큰 인증, 동일한 위험도 승인 정책 (9단계에서는 하지 않음. 13단계 pi_tokens(T13.12) 이후 후속)
 
 ---
@@ -623,27 +623,27 @@
 **선행**: Q6, R26, R27
 
 ### 백업 (7.22)
-- [ ] T14.1 🔍 ADR: 백업 구조 (restic 대상, 암호 관리, 단일 아카이브 형식, 복원 범위, R26)
-- [ ] T14.2 `services/backup` 이미지(restic + pg 클라이언트, 버전 고정), compose `backup`(대상 볼륨 읽기 전용, `backup-cache`), 내부 토큰 API
-- [ ] T14.3 🔒 백업 대상 저장소 등록 (로컬/SFTP/S3 호환/REST): 자격증명 `secrets` 암호화, 재인증, 연결 테스트. 백업 암호 설정 시 별도 보관 경고와 확인
-- [ ] T14.4 백업 작업: `pg_dump`(본 DB + hindsight), config(마스터 키), files, mail, dav, versions-data, terminal-home, (선택) kdeconnect-state/ts-state. 제외 목록 문서화
-- [ ] T14.5 스케줄, 보존 정책(`forget`), 주기적 `restic check`, 지금 백업, `backup_runs` 기록, `backup.failed` 알림
-- [ ] T14.6 백업 상태를 monitor와 대시보드 위젯에 연결 (T9.5, ADR 039의 `status`/`lastRunAt`/`message` 형식)
-- [ ] T14.7 일부 복원: 스냅샷 탐색, `/Restored/<날짜>/`로 꺼내기(기본) 또는 원위치 + 이름 충돌 처리. 재인증, 감사 로그
-- [ ] T14.8 🔒 전체 복원: 유지보수 모드(안내 화면, 워커/동기화 중지) 또는 CLI(`docker compose run --rm backup restore`), 복원 전 현재 상태 자동 백업, 재인증
-- [ ] T14.9 단일 아카이브 내보내기 (암호화, 앱 버전/마이그레이션 수준 매니페스트 포함), 다운로드 또는 지정 위치 저장
-- [ ] T14.10 🔒 설치 마법사 "백업에서 복원": 설정 토큰 후 분기, 아카이브 업로드(크기 제한, 스트리밍) 또는 restic 저장소 + 백업 암호, 버전 호환 검사(새 버전 백업 거부, 이전 버전은 복원 후 마이그레이션), 완료 후 마법사 잠금, 공개 주소 변경 시 패스키 무효 안내
+- [x] T14.1 🔍 ADR: 백업 구조 (restic 대상, 암호 관리, 단일 아카이브 형식, 복원 범위, R26) (ADR 054)
+- [x] T14.2 `services/backup` 이미지(restic + pg 클라이언트, 버전 고정), compose `backup`(대상 볼륨 읽기 전용, `backup-cache`), 내부 토큰 API (restic 0.20.0 SHA-256, postgresql-client-18, UID 1000, `backup` 네트워크, 계약 `@desk/backup/contract`)
+- [x] T14.3 🔒 백업 대상 저장소 등록 (로컬/SFTP/S3 호환/REST): 자격증명 `secrets` 암호화, 재인증, 연결 테스트. 백업 암호 설정 시 별도 보관 경고와 확인 (0011 `backup_targets`, `confirmStored`, 암호 변경은 `key passwd` + 실패 시 되돌림)
+- [x] T14.4 백업 작업: `pg_dump`(본 DB + hindsight), config(마스터 키), files, mail, dav, versions-data, terminal-home, (선택) kdeconnect-state/ts-state. 제외 목록 문서화 (ts-state는 root 소유라 제외, `docs/backup.md`)
+- [x] T14.5 스케줄, 보존 정책(`forget`), 주기적 `restic check`, 지금 백업, `backup_runs` 기록, `backup.failed` 알림
+- [x] T14.6 백업 상태를 monitor와 대시보드 위젯에 연결 (T9.5, ADR 039의 `status`/`lastRunAt`/`message` 형식)
+- [x] T14.7 일부 복원: 스냅샷 탐색, `/Restored/<날짜>/`로 꺼내기(기본) 또는 원위치 + 이름 충돌 처리. 재인증, 감사 로그 (파일 볼륨, 덮어쓰지 않음 `이름 (2)`, 링크 건너뜀)
+- [x] T14.8 🔒 전체 복원: 유지보수 모드(안내 화면, 워커/동기화 중지) 또는 CLI(`docker compose run --rm backup restore`), 복원 전 현재 상태 자동 백업, 재인증 (CLI는 `--profile restore run --rm backup-restore restore`)
+- [x] T14.9 단일 아카이브 내보내기 (암호화, 앱 버전/마이그레이션 수준 매니페스트 포함), 다운로드 또는 지정 위치 저장
+- [x] T14.10 🔒 설치 마법사 "백업에서 복원": 설정 토큰 후 분기, 아카이브 업로드(크기 제한, 스트리밍) 또는 restic 저장소 + 백업 암호, 버전 호환 검사(새 버전 백업 거부, 이전 버전은 복원 후 마이그레이션), 완료 후 마법사 잠금, 공개 주소 변경 시 패스키 무효 안내 (마스터 키 지문 검사 포함)
 
 ### 업그레이드 (7.22)
-- [ ] T14.11 이미지 semver 태그 게시, compose `DESK_VERSION` 고정
-- [ ] T14.12 🔒 gateway 기동 시 적용할 마이그레이션이 있으면 실행 전 DB 덤프 (`pre-migrate-<이전>-<다음>.dump`), 덤프 실패 시 마이그레이션 중단, 오래된 덤프 정리
-- [ ] T14.13 🔍 ADR: 업그레이드/롤백 실행 주체 (호스트 스크립트 vs 업데이터 컨테이너, Docker 쓰기 권한 영향, R27)
-- [ ] T14.14 업그레이드 절차: 전체 백업 → 이미지 다이제스트 기록 → 새 이미지 → 재시작 → 헬스 체크 → 실패 시 이전 이미지 + 마이그레이션 전 덤프 복원. `system.upgrade` 알림, 감사 로그
-- [ ] T14.15 새 버전 확인(선택, 기본 꺼짐)과 릴리스 노트 표시
+- [x] T14.11 이미지 semver 태그 게시, compose `DESK_VERSION` 고정 (`release.yml`, `DESK_IMAGE_PREFIX` + `DESK_VERSION`, 앱 버전 0.14.0)
+- [x] T14.12 🔒 gateway 기동 시 적용할 마이그레이션이 있으면 실행 전 DB 덤프 (`pre-migrate-<이전>-<다음>.dump`), 덤프 실패 시 마이그레이션 중단, 오래된 덤프 정리 (`db-dumps` 볼륨, 최근 3개)
+- [x] T14.13 🔍 ADR: 업그레이드/롤백 실행 주체 (호스트 스크립트 vs 업데이터 컨테이너, Docker 쓰기 권한 영향, R27) (ADR 055: 호스트 스크립트만)
+- [x] T14.14 업그레이드 절차: 전체 백업 → 이미지 다이제스트 기록 → 새 이미지 → 재시작 → 헬스 체크 → 실패 시 이전 이미지 + 마이그레이션 전 덤프 복원. `system.upgrade` 알림, 감사 로그 (`scripts/upgrade.sh`)
+- [x] T14.15 새 버전 확인(선택, 기본 꺼짐)과 릴리스 노트 표시
 
 ### 검증, 배포
-- [ ] T14.16 복구 테스트 절차 문서(`docs/`)와 실제 복구 테스트(빈 서버 → 아카이브 복원 → 로그인 → 데이터 확인), CI 축소판, 실패 업그레이드 롤백 테스트 (T9.4)
-- [ ] T14.17 배포: GHCR 이미지 게시, 최종 `compose.yaml`/`.env.example`, 설치/업그레이드/백업 문서 (T9.7)
+- [x] T14.16 복구 테스트 절차 문서(`docs/`)와 실제 복구 테스트(빈 서버 → 아카이브 복원 → 로그인 → 데이터 확인), CI 축소판, 실패 업그레이드 롤백 테스트 (T9.4) (`docs/backup.md`, `scripts/recovery-test.sh`, `scripts/upgrade-rollback-test.sh`)
+- [x] T14.17 배포: GHCR 이미지 게시, 최종 `compose.yaml`/`.env.example`, 설치/업그레이드/백업 문서 (T9.7)
 
 ---
 

@@ -98,6 +98,25 @@ services:
       timeout: 2s
       retries: 30
 
+  # 14단계: S3 호환 백업 저장소 대역 (Q6: S3 호환 클라우드). Versity S3 Gateway posix 백엔드, 메모리에만 둔다.
+  # backup 컨테이너가 backup-egress 네트워크에서 http://mock-s3:7070 으로 닿는다
+  mock-s3:
+    image: versity/versitygw:v1.12.0
+    command:
+      [
+        "--access",
+        "e2e-access-key",
+        "--secret",
+        "e2e-secret-key-0123456789",
+        "posix",
+        "--nometa",
+        "/data",
+      ]
+    tmpfs:
+      - /data
+    networks:
+      - backup-egress
+
   gateway:
     environment:
       # 목 LLM/MCP 서버(compose 내부 호스트명)를 provider/MCP 주소로 허용한다 (E2E 전용)

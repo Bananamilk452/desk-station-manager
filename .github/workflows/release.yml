@@ -1,0 +1,97 @@
+name: Release
+
+# 이미지 게시 (T14.11, T14.17, ADR 055): v<semver> 태그를 밀면 모든 서비스 이미지를
+# ghcr.io/<owner>/desk-station-<서비스>:<semver> 로 게시한다 (linux/amd64, linux/arm64). latest 태그는 만들지 않는다.
+# compose는 DESK_IMAGE_PREFIX=ghcr.io/<owner>/desk-station, DESK_VERSION=<semver>로 고정해 쓴다.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  verify:
+    name: tag = package version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      owner: ${{ steps.v.outputs.owner }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./apps/gateway/package.json').version")"
+          backup="$(node -p "require('./services/backup/package.json').version")"
+          if [ "$tag" != "$pkg" ] || [ "$tag" != "$backup" ]; then
+            echo "태그($tag)와 apps/gateway($pkg), services/backup($backup) 버전이 다릅니다" >&2
+            exit 1
+          fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+  images:
+    name: image ${{ matrix.svc }}
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { svc: gateway, context: ., file: apps/gateway/Dockerfile, target: runtime }
+          - { svc: backup, context: ., file: services/backup/Dockerfile, target: runtime }
+          - {
+              svc: docrunner,
+              context: services/docrunner,
+              file: services/docrunner/Dockerfile,
+              target: runtime,
+            }
+          - { svc: terminal, context: ., file: services/terminal/Dockerfile, target: runtime }
+          - { svc: kdeconnect, context: ., file: services/kdeconnect/Dockerfile, target: runtime }
+          - {
+              svc: radicale,
+              context: services/radicale,
+              file: services/radicale/Dockerfile,
+              target: "",
+            }
+          - { svc: samba, context: services/samba, file: services/samba/Dockerfile, target: "" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          tags: ghcr.io/${{ needs.verify.outputs.owner }}/desk-station-${{ matrix.svc }}:${{ needs.verify.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.version }}
+          cache-from: type=gha,scope=release-${{ matrix.svc }}
+          cache-to: type=gha,mode=max,scope=release-${{ matrix.svc }}
+
+  release:
+    name: GitHub release
+    needs: [verify, images]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag \
+            --title "Desk Station ${{ needs.verify.outputs.version }}" \
+            --notes "업그레이드: ./scripts/upgrade.sh ${{ needs.verify.outputs.version }} (docs/install.md)"

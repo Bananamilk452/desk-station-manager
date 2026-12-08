@@ -7,14 +7,20 @@
 
 ## 실행
 
+레포(또는 릴리스의 `infra/`와 `scripts/` 폴더)를 서버에 받는다. 이미지는 GHCR에 버전별로 게시된다(ADR 055).
+
 ```sh
 cd infra
-cp .env.example .env   # HTTP_PORT, PUBLIC_ORIGIN 정도만 채운다
+cp .env.example .env   # HTTP_PORT, PUBLIC_ORIGIN, DESK_VERSION 정도만 채운다
+docker compose pull
 docker compose up -d
 docker compose logs gateway | grep "설정 토큰"   # 설치 마법사 토큰
 ```
 
-브라우저로 `PUBLIC_ORIGIN`에 접속해 설치 마법사를 끝낸다.
+- `.env`의 `DESK_IMAGE_PREFIX=ghcr.io/bananamilk452/desk-station`과 `DESK_VERSION=<semver>`가 모든 이미지를 그 버전으로 고정한다(`latest`는 없다). 둘 다 지우면 이 레포에서 `desk-station-*:local`을 빌드한다(`docker compose build`).
+- 이미지는 linux/amd64, linux/arm64로 게시한다.
+
+브라우저로 `PUBLIC_ORIGIN`에 접속해 설치 마법사를 끝낸다. 다른 서버의 백업으로 시작하려면 설정 토큰 다음 화면에서 **백업에서 복원**을 고른다([backup.md](backup.md#새-서버로-옮기기)).
 
 공개 포트는 다음뿐이다.
 
@@ -91,4 +97,32 @@ HTTPS 공개 주소(또는 그 컴퓨터의 `localhost`)로 접속하면 PWA로 
 
 ## 백업
 
-`config` 볼륨(마스터 키 포함), `files-data`, `pg-data`, `dav-data`(캘린더/연락처 원본), `mail-data`(메일 원문 복제본, 메타는 `pg-data`), `terminal-home`(터미널 홈)을 백업한다. 폰 연결을 쓰면 `kdeconnect-state`(페어링 인증서, 없으면 폰과 다시 페어링)와 `ts-state`(없으면 Tailscale 다시 로그인)도 백업하면 편하다. 메모리를 켰다면 `hindsight-pg`(에이전트 기억, 원본 데이터)도 백업한다(`docker compose exec hindsight-postgres pg_dump -U hindsight -Fc hindsight`). `cache`, `samba-auth`, `hindsight-models`, `docrunner-scratch`, `terminal-token`, `kdeconnect-token`, `kdeconnect-inbox`는 백업하지 않아도 된다(9단계에서 restic 서비스 추가).
+웹의 **백업** 앱에서 저장소(S3 호환 클라우드, NAS SFTP, 별도 디스크, restic REST)와 백업 암호를 정하면 매일 새벽 전체 백업이 돈다. 자세한 내용, 복원, 복구 테스트: [backup.md](backup.md).
+
+## 업그레이드
+
+서버의 레포 폴더에서 실행한다(웹에서는 업그레이드할 수 없다: 컨테이너에 Docker 쓰기 권한을 주지 않는다, ADR 055).
+
+```sh
+./scripts/upgrade.sh 0.15.0
+```
+
+1. 켜진 저장소 전부에 전체 백업(`--skip-backup`으로 건너뜀, 저장소가 없을 때만 권장)
+2. 지금 돌고 있는 이미지 ID/다이제스트 기록(`infra/.upgrade/<시각>-<이전>-<다음>/`)
+3. `.env`의 `DESK_VERSION` 변경 → `docker compose pull` → `up -d`
+4. gateway는 적용할 마이그레이션이 있으면 먼저 `pre-migrate-<이전>-<다음>.dump`(`db-dumps` 볼륨)를 만든다. 덤프가 실패하면 마이그레이션하지 않고 멈춘다.
+5. 헬스 체크: `/api/health`가 새 버전으로 30초 동안 정상이어야 한다(`--health-timeout`, `--stable`).
+6. 실패하면 자동 롤백: gateway 정지 → `.env`와 이미지 되돌림 → 마이그레이션 전 덤프 복원(`pnpm cli db-restore`) → 이전 버전으로 다시 시작.
+
+결과는 알림(업그레이드)과 감사 로그(`system.upgrade`), 백업 앱 > 업그레이드 탭의 기록에 남는다. 새 버전 확인은 같은 탭에서 켤 수 있다(기본 꺼짐, 하루 한 번 GitHub 릴리스 조회).
+
+덤프를 손으로 되돌릴 때:
+
+```sh
+cd infra
+docker compose stop gateway
+docker compose run --rm --no-deps gateway node apps/gateway/src/cli/index.ts db-dumps
+docker compose run --rm --no-deps gateway node apps/gateway/src/cli/index.ts db-restore pre-migrate-0.14.0-0.15.0.dump
+# .env의 DESK_VERSION을 이전 버전으로 되돌린 뒤
+docker compose up -d
+```

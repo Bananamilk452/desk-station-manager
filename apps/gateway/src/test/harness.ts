@@ -17,6 +17,8 @@ import type { DockerClient } from "../monitor/docker.ts";
 import type { PushSender } from "../notifications/service.ts";
 import type { KdeconnectClient } from "../kdeconnect/client.ts";
 import type { TerminalClient } from "../terminal/client.ts";
+import type { SourceId } from "@desk/backup/contract";
+import type { BackupClient } from "../backup/client.ts";
 
 // gateway 통합 테스트 도구: 빈 DB + 코어 + 앱 + 쿠키를 기억하는 클라이언트.
 
@@ -142,6 +144,10 @@ export async function createHarness(
     dockerClient?: DockerClient;
     /** 8단계: 가짜 kdeconnect 브리지 (inbox 폴더는 harness가 만든다) */
     kdeconnectClient?: KdeconnectClient;
+    /** 14단계: 가짜 backup 서비스와 전체 복원 대상 볼륨, 복원 뒤 종료 훅 */
+    backupClient?: BackupClient;
+    backupVolumes?: Partial<Record<SourceId, string>>;
+    onExit?: () => void;
   } = {},
 ): Promise<Harness> {
   const url = process.env["TEST_DATABASE_URL"];
@@ -153,10 +159,12 @@ export async function createHarness(
   mkdirSync(join(dataDir, "files"), { recursive: true });
   mkdirSync(cacheDir, { recursive: true });
   mkdirSync(join(configDir, "inbox"), { recursive: true });
+  mkdirSync(join(configDir, "staging"), { recursive: true });
   const push = fakePush();
   const webauthn = fakeWebAuthn();
   const logger = pino({ level: "silent" });
   const jobs = createInlineJobRunner();
+  const masterKeyBytes = new Uint8Array(randomBytes(32));
   const core = await createCore({
     config: {
       envPublicOrigin: opts.publicOrigin ?? null,
@@ -175,10 +183,25 @@ export async function createHarness(
       ...(opts.memoryFetch === undefined
         ? {}
         : { memory: { hindsightUrl: "http://hindsight:8888", keysDir: null } }),
+      backup: {
+        url: null,
+        tokenFile: null,
+        stagingDir: join(configDir, "staging"),
+        volumes: opts.backupVolumes ?? {},
+        hindsight: false,
+        uploadMaxBytes: 10 * 1024 * 1024,
+      },
+    },
+    ...(opts.backupClient === undefined ? {} : { backupClient: opts.backupClient }),
+    lifecycle: {
+      pauseWorkers: () => Promise.resolve(),
+      resumeWorkers: () => Promise.resolve(),
+      exit: () => opts.onExit?.(),
     },
     ...(opts.memoryFetch === undefined ? {} : { memoryFetch: opts.memoryFetch }),
     db: tdb.db,
-    box: await createSecretBox(new Uint8Array(randomBytes(32))),
+    box: await createSecretBox(masterKeyBytes),
+    masterKeyBytes,
     logger,
     jobs,
     modules: opts.modules ?? [],

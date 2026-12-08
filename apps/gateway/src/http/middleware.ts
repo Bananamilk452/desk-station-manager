@@ -60,6 +60,35 @@ export function ipAllowlist(core: Core): MiddlewareHandler<AppEnv> {
   };
 }
 
+const MAINTENANCE_OPEN = new Set([
+  "/api/health",
+  "/api/system/status",
+  "/api/backup/restore/status",
+  "/api/setup/restore/status",
+]);
+
+/**
+ * 유지보수 모드 (T14.8, ADR 054). 전체 복원 중에는 API/DAV/공유/웹훅/빠른 메모를 모두 503으로 막는다.
+ * 웹 셸 정적 파일은 연다 (안내 화면을 그려야 한다).
+ */
+export function maintenanceGate(core: Core): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    if (core.maintenance.state() === null) return next();
+    const p = c.req.path;
+    if (MAINTENANCE_OPEN.has(p)) return next();
+    const blocked =
+      p.startsWith("/api/") ||
+      p === "/api" ||
+      p.startsWith("/dav") ||
+      p.startsWith("/.well-known/") ||
+      isSharePath(p) ||
+      p === "/share-target";
+    if (!blocked) return next();
+    c.header("Retry-After", "30");
+    throw new AppError(ErrorCode.Maintenance, "복원 중입니다. 잠시 후 다시 시도하세요");
+  };
+}
+
 /** 상태를 바꾸는 API 요청의 Origin 검증 (T1.26) */
 export function originCheck(core: Core): MiddlewareHandler<AppEnv> {
   return async (c, next) => {

@@ -42,6 +42,8 @@ export function createMonitorService(deps: {
   moduleHealth: () => Promise<HealthMap>;
   /** 버전 저장소 사용량 (T11.12) */
   versions?: () => Promise<VersionUsage>;
+  /** 백업 상태 (T14.6, ADR 039 형식) */
+  backup?: () => Promise<MonitorOverview["backup"]>;
   procRoot?: string;
 }): MonitorService {
   const host = createHostReader(deps.procRoot);
@@ -49,7 +51,7 @@ export function createMonitorService(deps: {
 
   return {
     overview: async () => {
-      const [h, disks, usage, modules, dockerInfo, versions] = await Promise.all([
+      const [h, disks, usage, modules, dockerInfo, versions, backup] = await Promise.all([
         host.snapshot(),
         diskUsage(deps.diskPaths),
         deps.usage(),
@@ -90,6 +92,7 @@ export function createMonitorService(deps: {
           }
         })(),
         deps.versions === undefined ? Promise.resolve(null) : deps.versions().catch(() => null),
+        deps.backup === undefined ? Promise.resolve(null) : deps.backup().catch(() => null),
       ]);
       return {
         checkedAt: new Date().toISOString(),
@@ -105,12 +108,12 @@ export function createMonitorService(deps: {
           calls30d: usage.total.calls,
           unpricedCalls30d: usage.total.unpricedCalls,
         },
-        // 백업 서비스(restic)는 9단계(T9.3, T9.5)에서 연결한다
-        backup: {
+        // 14단계 backup 서비스 (T14.6). 연결 전이거나 읽지 못하면 "미구성"
+        backup: backup ?? {
           configured: false,
           status: "none",
           lastRunAt: null,
-          message: "백업이 아직 구성되지 않았습니다 (9단계 backup 서비스)",
+          message: "백업이 아직 구성되지 않았습니다",
         },
         versions:
           versions === null

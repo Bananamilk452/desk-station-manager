@@ -1,6 +1,13 @@
 // `docker compose exec gateway pnpm cli <command>` 진입점.
 import { createDb } from "@desk/db";
 import { loadEnv } from "../env.ts";
+import {
+  listDumps,
+  maintenanceOff,
+  restoreDump,
+  runBackupAndWait,
+  writeUpgradeReport,
+} from "./backup.ts";
 import { enqueueReindex, parseReindexArgs } from "./reindex.ts";
 import { CliError, resetPassword } from "./reset-password.ts";
 
@@ -48,6 +55,45 @@ async function readSecret(prompt: string): Promise<string> {
 }
 
 const commands: Record<string, Command> = {
+  backup: {
+    description:
+      "실행 중인 gateway에 전체 백업을 시키고 끝까지 기다린다 (인자: [--trigger pre_upgrade|cli] [--timeout <분>])",
+    run: async (args) => {
+      const env = loadEnv();
+      await runBackupAndWait(env.DATABASE_URL, args);
+    },
+  },
+  "upgrade-report": {
+    description:
+      "업그레이드 결과를 남긴다. 다음 기동 때 알림/감사 로그로 옮긴다 (--status rolled_back|failed|succeeded --from X --to Y)",
+    run: async (args) => {
+      const env = loadEnv();
+      await writeUpgradeReport(env.CONFIG_DIR, args);
+    },
+  },
+  "db-dumps": {
+    description: "마이그레이션 전 DB 덤프 목록 (최신 먼저)",
+    run: async () => {
+      const env = loadEnv();
+      for (const f of await listDumps(env.DB_DUMPS_DIR)) console.log(f);
+    },
+  },
+  "db-restore": {
+    description:
+      "마이그레이션 전 덤프로 DB를 되돌린다 (롤백, gateway를 멈춘 뒤). 인자: <덤프 이름>",
+    run: async (args) => {
+      const env = loadEnv();
+      await restoreDump(env.DATABASE_URL, env.DB_DUMPS_DIR, args[0]);
+    },
+  },
+  maintenance: {
+    description: "중단된 복원의 유지보수 표시를 지운다 (인자: off). CLI로 다시 복원한 뒤에 쓴다",
+    run: async (args) => {
+      if (args[0] !== "off") throw new CliError("사용법: pnpm cli maintenance off");
+      const env = loadEnv();
+      await maintenanceOff(env.CONFIG_DIR);
+    },
+  },
   reindex: {
     description:
       "검색 인덱스를 비우고 다시 만든다 (인자: [file|note|mail|event|contact] [--no-clear])",

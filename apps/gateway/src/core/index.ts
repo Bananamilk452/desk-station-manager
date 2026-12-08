@@ -1,4 +1,4 @@
-import type { Database } from "@desk/db";
+import { schema, type Database } from "@desk/db";
 import type { OAuthEndpoints } from "../accounts/oauth.ts";
 import { createAccountService, type AccountService } from "../accounts/service.ts";
 import {
@@ -39,7 +39,7 @@ import { z } from "zod";
 import type { SearchEngine } from "@desk/search";
 import { MeiliEngine } from "@desk/search/meili";
 import { ensureMeiliKey, MEILI_KEY_NAME } from "../search/key.ts";
-import { createSearchService, type SearchService } from "../search/service.ts";
+import { createSearchService, REINDEX_JOB, type SearchService } from "../search/service.ts";
 import { chmod, chown, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,6 +95,28 @@ import {
 } from "../capture/service.ts";
 import { agentShareHandler } from "../share-target/agent.ts";
 import { createShareTargetService, type ShareTargetService } from "../share-target/service.ts";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { SourceId } from "@desk/backup/contract";
+import { createBackupClient, type BackupClient } from "../backup/client.ts";
+import { createMaintenanceService, type MaintenanceService } from "../backup/maintenance.ts";
+import { masterKeyFingerprint, readJournal } from "../backup/manifest.ts";
+import { createRestoreService, type RestoreService } from "../backup/restore.ts";
+import {
+  BACKUP_CHECK_JOB,
+  BACKUP_MODULE_ID,
+  BACKUP_REQUEST_JOB,
+  BACKUP_SWEEP_JOB,
+  BACKUP_TICK_JOB,
+  createBackupService,
+  type BackupService,
+} from "../backup/service.ts";
+import {
+  createUpdateService,
+  DEFAULT_RELEASE_REPO,
+  UPDATE_CHECK_JOB,
+  type UpdateService,
+} from "../upgrade/updates.ts";
+import { APP_VERSION } from "../version.ts";
 import type { HealthStatus } from "@desk/module-sdk";
 import { terminalTools } from "../agent/terminal-tools.ts";
 import { createDockerClient, type DockerClient } from "../monitor/docker.ts";
@@ -203,6 +225,21 @@ export interface CoreConfig {
   versionsDir?: string;
   /** 테스트: 외부 변경 디바운스 */
   versionsDebounceMs?: number;
+  /** 전체 백업 (14단계, ADR 054). url이 없으면 백업 기능이 꺼진다 */
+  backup?: {
+    url: string | null;
+    tokenFile: string | null;
+    /** backup 컨테이너와 공유하는 staging 볼륨 */
+    stagingDir: string;
+    /** 전체 복원 때 gateway가 내용을 바꿀 볼륨 (backup 소스 ID → gateway 경로) */
+    volumes: Partial<Record<SourceId, string>>;
+    /** memory 프로필(hindsight)을 쓰는가 */
+    hindsight: boolean;
+    /** 마법사 아카이브 업로드 상한 */
+    uploadMaxBytes: number;
+  };
+  /** 새 버전 확인용 GitHub 저장소 (`owner/repo`) */
+  releaseRepo?: string;
 }
 
 export interface Core {
@@ -258,6 +295,14 @@ export interface Core {
   shareTargets: ShareTargetService;
   /** 빠른 메모 + API 토큰 (13단계, ADR 053) */
   capture: CaptureService;
+  /** 전체 백업 (14단계, ADR 054) */
+  backup: BackupService;
+  /** 전체 복원 (14단계) */
+  restore: RestoreService;
+  /** 유지보수 모드 (전체 복원 중) */
+  maintenance: MaintenanceService;
+  /** 업그레이드 기록과 새 버전 확인 (ADR 055) */
+  updates: UpdateService;
   /** 모듈 + 코어 서비스 상태 (`/api/modules/health`, monitor) */
   moduleHealth: () => Promise<Record<string, HealthStatus>>;
   /** 현재 적용 중인 IP allowlist */
@@ -288,6 +333,16 @@ export interface CreateCoreOptions {
   dockerClient?: DockerClient;
   /** 테스트: kdeconnect 브리지 클라이언트 */
   kdeconnectClient?: KdeconnectClient;
+  /** 마스터 키 원문 (백업 지문, 복원 때 내부 토큰 재암호화). 테스트에서 없으면 임의 키 */
+  masterKeyBytes?: Uint8Array;
+  /** 테스트: backup 서비스 클라이언트 (config.backup보다 우선) */
+  backupClient?: BackupClient;
+  /** 프로세스 수명 제어 (main.ts). 유지보수 모드에서 워커를 멈추고, 전체 복원 뒤 다시 시작한다 */
+  lifecycle?: {
+    pauseWorkers: () => Promise<void>;
+    resumeWorkers: () => Promise<void>;
+    exit: () => void;
+  };
 }
 
 export async function createCore(opts: CreateCoreOptions): Promise<Core> {
@@ -748,6 +803,137 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     shareTargets: () => shareTargets,
   });
 
+  // 14단계: 전체 백업 (ADR 054). 토큰은 gateway가 만들어 backup 컨테이너와 공유하는 파일로 넘긴다 (같은 UID 1000, 0600)
+  const masterKeyBytes = opts.masterKeyBytes ?? new Uint8Array(randomBytes(32));
+  const journal = readJournal();
+  const bk = config.backup;
+  let backupClient: BackupClient | null = opts.backupClient ?? null;
+  if (backupClient === null && bk !== undefined && bk.url !== null) {
+    const tok = (await ensureInternalToken(secrets, "backup.token", bk.tokenFile)).token;
+    backupClient = createBackupClient({
+      url: bk.url,
+      token: () => tok,
+      ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+    });
+  }
+  const masterKeyInfo = {
+    source: config.masterKey.source,
+    fingerprint: masterKeyFingerprint(masterKeyBytes),
+  };
+  const backup = createBackupService({
+    db,
+    secrets,
+    audit,
+    notifications,
+    logger: logger.child({ svc: "backup" }),
+    jobs: opts.jobs,
+    client: backupClient,
+    config: {
+      stagingDir: bk?.stagingDir ?? path.join(config.dataDir, "backup-staging"),
+      filesRoot,
+      appVersion: APP_VERSION,
+      journal,
+      masterKey: masterKeyInfo,
+      // memory 프로필이 꺼져 있으면 경고 없이 건너뛴다
+      hindsight: async () => bk?.hindsight === true && (await memory.health())?.status === "ok",
+    },
+    getSettings: () => settings.getValues(BACKUP_MODULE_ID),
+    timezone: async () => (await owner.get())?.timezone ?? "UTC",
+    publicOrigin,
+  });
+  const lifecycle = opts.lifecycle;
+  const maintenance = createMaintenanceService({
+    configDir: config.configDir,
+    stopBackground: async () => {
+      await lifecycle?.pauseWorkers();
+    },
+    resumeBackground: async () => {
+      await lifecycle?.resumeWorkers();
+    },
+  });
+  // 복원이 중간에 끊긴 채 다시 떴다: 반쯤 바뀐 데이터에 쓰지 않게 워커를 멈춘 채로 둔다 (CLI 복원 안내)
+  if (maintenance.state() !== null) {
+    logger.error("previous full restore did not finish; staying in maintenance mode");
+    await lifecycle?.pauseWorkers();
+  }
+  let haltWrites: (() => Promise<void>) | null = null;
+  const restore = createRestoreService({
+    db,
+    secrets,
+    audit,
+    logger: logger.child({ svc: "restore" }),
+    client: backupClient,
+    backup,
+    maintenance,
+    config: {
+      configDir: config.configDir,
+      stagingDir: bk?.stagingDir ?? path.join(config.dataDir, "backup-staging"),
+      volumes: bk?.volumes ?? {},
+      masterKey: { key: masterKeyBytes, ...masterKeyInfo },
+      appVersion: APP_VERSION,
+      journal,
+      hindsight: bk?.hindsight ?? false,
+    },
+    publicOrigin,
+    exit: () => (lifecycle === undefined ? undefined : lifecycle.exit()),
+    haltWrites: () => haltWrites?.() ?? Promise.resolve(),
+  });
+  const updates = createUpdateService({
+    db,
+    audit,
+    notifications,
+    logger: logger.child({ svc: "updates" }),
+    configDir: config.configDir,
+    appVersion: APP_VERSION,
+    enabled: async () => (await backup.settings()).updateCheck,
+    repo: config.releaseRepo ?? DEFAULT_RELEASE_REPO,
+    ...(opts.fetchFn === undefined ? {} : { fetchFn: opts.fetchFn }),
+  });
+  await opts.jobs.register(BACKUP_TICK_JOB, async () => {
+    if (maintenance.state() !== null) return;
+    await backup
+      .startBackup({ trigger: "schedule" })
+      .catch((err: unknown) =>
+        logger.warn({ err: err instanceof Error ? err.message : err }, "scheduled backup skipped"),
+      );
+  });
+  await opts.jobs.register(BACKUP_CHECK_JOB, async () => {
+    if (maintenance.state() === null) await backup.runCheck();
+  });
+  await opts.jobs.register(BACKUP_SWEEP_JOB, async () => {
+    await backup.sweep();
+  });
+  await opts.jobs.register(BACKUP_REQUEST_JOB, async (data) => {
+    const d = z
+      .object({
+        requestId: z.uuid(),
+        trigger: z.enum(["manual", "pre_upgrade", "cli"]),
+        targetId: z.uuid().optional(),
+      })
+      .parse(data);
+    await backup
+      .startBackup({
+        trigger: d.trigger,
+        requestId: d.requestId,
+        ...(d.targetId === undefined ? {} : { targetId: d.targetId }),
+      })
+      .catch(async (err: unknown) => {
+        // 시작도 못 했으면(저장소/암호 없음) CLI가 기다리지 않게 실패 기록을 남긴다
+        await db.insert(schema.backupRuns).values({
+          kind: "backup",
+          trigger: d.trigger,
+          status: "failed",
+          finishedAt: new Date(),
+          message: err instanceof Error ? err.message : "백업을 시작하지 못했습니다",
+          meta: { requestId: d.requestId },
+        });
+      });
+  });
+  await opts.jobs.register(UPDATE_CHECK_JOB, async () => {
+    if ((await backup.settings()).updateCheck) await updates.check();
+  });
+  await opts.jobs.schedule(UPDATE_CHECK_JOB, "11 6 * * *");
+
   // IP allowlist: 환경변수 > 설정 값 > 기본(사설망)
   let allowlist = createAllowlist(config.ipAllowlistOverride ?? DEFAULT_ALLOWLIST);
   const applyAllowlist = (entries: unknown) => {
@@ -772,13 +958,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
 
   // 모듈 + 코어 서비스 상태 (monitor, T7.12). 검색/메모리/MCP/docrunner/terminal도 함께 (T5.11, T6.44, T6.55, T6.59)
   const moduleHealth = async (): Promise<Record<string, HealthStatus>> => {
-    const [mods, memH, mcpH, docsOk, termOk, kdeOk] = await Promise.all([
+    const [mods, memH, mcpH, docsOk, termOk, kdeOk, backupH] = await Promise.all([
       modules.health(),
       memory.health(),
       mcp.health(),
       docs === null ? Promise.resolve(null) : docs.health(),
       terminalClient === null ? Promise.resolve(null) : terminalClient.health(),
       kdeconnect.configured ? kdeconnect.health() : Promise.resolve(null),
+      backupClient === null ? Promise.resolve(undefined) : backupClient.health(),
     ]);
     return {
       ...mods,
@@ -811,6 +998,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
                     "kdeconnect 서비스가 꺼져 있거나 응답하지 않습니다 (compose --profile phone)",
                 },
           }),
+      ...(backupH === undefined
+        ? {}
+        : {
+            "backup-service":
+              backupH?.ok === true
+                ? { status: "ok" as const }
+                : { status: "down" as const, message: "backup 서비스가 응답하지 않습니다" },
+          }),
     };
   };
 
@@ -836,6 +1031,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     ],
     usage: async () => llm.usageSummary("month", (await owner.get())?.timezone ?? "UTC"),
     versions: () => versions.usage(),
+    backup: () => backup.monitorSummary(),
     moduleHealth,
   });
 
@@ -882,16 +1078,48 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     automation,
     shareTargets,
     capture,
+    backup,
+    restore,
+    maintenance,
+    updates,
     moduleHealth,
     allowlist: () => allowlist,
     publicOrigin,
   };
+  haltWrites = async () => {
+    terminal.closeAll();
+    kdeconnect.stop();
+    search.stop();
+    versions.stop();
+    await modules.stop();
+  };
   await modules.init();
+  await backup
+    .recover({ restored: maintenance.notice()?.reindex === true })
+    .catch((err: unknown) => logger.warn({ err }, "backup recover failed"));
+  if (maintenance.state() === null) {
+    await backup
+      .syncSchedules()
+      .catch((err: unknown) => logger.warn({ err }, "backup schedule sync failed"));
+    settings.subscribe(BACKUP_MODULE_ID, () => {
+      void backup
+        .syncSchedules()
+        .catch((err: unknown) => logger.warn({ err }, "backup schedule sync failed"));
+    });
+  }
+  await updates
+    .recordStartup()
+    .catch((err: unknown) => logger.warn({ err }, "upgrade record failed"));
   await automation
     .syncSchedules()
     .catch((err: unknown) => logger.warn({ err }, "automation schedule sync failed"));
   enqueueBaseline();
   await search.start();
+  // 전체 복원 직후 첫 기동: 검색 인덱스는 백업하지 않으므로 다시 만든다
+  if (search.configured && maintenance.takeReindex())
+    await opts.jobs
+      .enqueue(REINDEX_JOB, { jobId: randomUUID(), source: null, force: true })
+      .catch((err: unknown) => logger.warn({ err }, "post-restore reindex enqueue failed"));
   kdeconnect.start();
   await agent.recover().catch((err: unknown) => logger.warn({ err }, "agent recover failed"));
   return core;
