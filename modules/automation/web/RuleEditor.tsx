@@ -27,6 +27,7 @@ import {
 } from "@desk/ui/components/select";
 import { Switch } from "@desk/ui/components/switch";
 import { Textarea } from "@desk/ui/components/textarea";
+import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownIcon,
@@ -132,12 +133,14 @@ export function RuleEditor({
   initial,
   onSaved,
   onDeleted,
+  narrow = false,
 }: {
   catalog: AutomationCatalog;
   rule: AutomationRule | null;
   initial: Draft;
   onSaved: (r: AutomationRule) => void;
   onDeleted: () => void;
+  narrow?: boolean;
 }) {
   const host = useHost();
   const qc = useQueryClient();
@@ -223,15 +226,16 @@ export function RuleEditor({
     host.toast({ title: "복사했습니다", body: text });
   };
   const dryOf = (id: string) => dry?.steps.find((s) => s.id === id) ?? null;
+  const cardSize = narrow ? "sm" : "default";
 
   return (
     <div className="flex flex-col gap-3 pb-6" data-testid="rule-editor">
-      <Card>
-        <CardContent className="flex flex-col gap-2 pt-4">
+      <Card size={cardSize}>
+        <CardContent className={cn("flex flex-col gap-2 pt-4", narrow && "pt-0")}>
           <div className="flex items-center gap-2">
             <Input
               aria-label="규칙 이름"
-              className="h-9 text-base font-medium"
+              className="h-9 min-w-0 text-base font-medium"
               value={d.name}
               onChange={(e) => setD({ ...d, name: e.target.value })}
             />
@@ -246,7 +250,7 @@ export function RuleEditor({
           </div>
           <Input
             aria-label="설명"
-            className="h-8 text-sm"
+            className={cn("h-8 text-sm", narrow && "h-9 text-base")}
             placeholder="설명 (선택)"
             value={d.description}
             onChange={(e) => setD({ ...d, description: e.target.value })}
@@ -257,7 +261,7 @@ export function RuleEditor({
         </CardContent>
       </Card>
 
-      <Card data-testid="trigger-card">
+      <Card size={cardSize} data-testid="trigger-card">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">트리거</CardTitle>
         </CardHeader>
@@ -289,6 +293,7 @@ export function RuleEditor({
           {trigger !== null &&
             (trigger.id === CORE_TRIGGERS.schedule ? (
               <ScheduleEditor
+                narrow={narrow}
                 value={d.trigger.config}
                 onChange={(config) => setD({ ...d, trigger: { ...d.trigger, config } })}
               />
@@ -297,6 +302,7 @@ export function RuleEditor({
                 schema={trigger.configSchema}
                 value={d.trigger.config}
                 idPrefix="trigger"
+                narrow={narrow}
                 onChange={(config) => setD({ ...d, trigger: { ...d.trigger, config } })}
               />
             ))}
@@ -315,7 +321,13 @@ export function RuleEditor({
                     <code className="flex-1 truncate rounded bg-muted px-1.5 py-1">
                       {rule.webhook.url}
                     </code>
-                    <Button size="sm" variant="ghost" onClick={() => copy(rule.webhook?.url ?? "")}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="웹훅 URL 복사"
+                      className={cn(narrow && "touch-target")}
+                      onClick={() => copy(rule.webhook?.url ?? "")}
+                    >
                       <CopyIcon />
                     </Button>
                   </div>
@@ -356,7 +368,10 @@ export function RuleEditor({
                   key={v.path}
                   type="button"
                   onClick={() => copy(`{{trigger.${v.path}}}`)}
-                  className="rounded bg-muted px-1.5 py-0.5 font-mono hover:bg-accent"
+                  className={cn(
+                    "rounded bg-muted px-1.5 py-0.5 font-mono break-all hover:bg-accent",
+                    narrow && "py-1.5",
+                  )}
                   title={v.label}
                 >
                   {`trigger.${v.path}`}
@@ -367,7 +382,7 @@ export function RuleEditor({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card size={cardSize}>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center justify-between text-sm">
             조건{" "}
@@ -376,7 +391,14 @@ export function RuleEditor({
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
           {d.conditions.map((c, i) => (
-            <div key={i} className="flex items-center gap-2">
+            <div
+              key={i}
+              className={cn(
+                "flex items-center gap-2",
+                // 좁은 화면 (모바일): 변수 선택은 한 줄 전체, 연산자/값/지우기는 다음 줄
+                narrow && "flex-wrap rounded-md border p-2",
+              )}
+            >
               <Select
                 value={c.path}
                 onValueChange={(path) =>
@@ -386,7 +408,9 @@ export function RuleEditor({
                   })
                 }
               >
-                <SelectTrigger className="h-8 w-56">
+                <SelectTrigger
+                  className={cn("h-8 w-56", narrow && "w-full data-[size=default]:h-9")}
+                >
                   <SelectValue placeholder="변수" />
                 </SelectTrigger>
                 <SelectContent>
@@ -408,7 +432,7 @@ export function RuleEditor({
                   })
                 }
               >
-                <SelectTrigger className="h-8 w-36">
+                <SelectTrigger className={cn("h-8 w-36", narrow && "w-32 data-[size=default]:h-9")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -420,7 +444,8 @@ export function RuleEditor({
                 </SelectContent>
               </Select>
               <Input
-                className="h-8 flex-1"
+                className={cn("h-8 flex-1", narrow && "h-9 min-w-0 text-base")}
+                aria-label="조건 값"
                 value={c.value}
                 onChange={(e) =>
                   setD({
@@ -435,6 +460,7 @@ export function RuleEditor({
                 size="icon"
                 variant="ghost"
                 aria-label="조건 지우기"
+                className={cn(narrow && "touch-target")}
                 onClick={() => setD({ ...d, conditions: d.conditions.filter((_, j) => j !== i) })}
               >
                 <Trash2Icon />
@@ -478,20 +504,22 @@ export function RuleEditor({
                 : "auto"
               : expectedMode(a.risk, a.tool, d.allowlist);
           return (
-            <Card key={i} data-testid="step-card" data-step={s.id}>
-              <CardContent className="flex flex-col gap-2 pt-4">
-                <div className="flex items-center gap-2">
+            <Card key={i} size={cardSize} data-testid="step-card" data-step={s.id}>
+              <CardContent className={cn("flex flex-col gap-2 pt-4", narrow && "pt-0")}>
+                <div className={cn("flex items-center gap-2", narrow && "flex-wrap")}>
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
                     {i + 1}
                   </span>
                   <ActionSelect
                     actions={catalog.actions}
                     value={s.action}
+                    // 좁은 화면 (모바일): 번호 옆 한 줄을 모두 쓰고 ID/배지/버튼은 다음 줄로
+                    className={cn(narrow && "w-[calc(100%-2rem)] data-[size=default]:h-9")}
                     onChange={(action) => patchStep(i, { action, input: {} })}
                   />
                   <Input
                     aria-label="단계 ID"
-                    className="h-8 w-32 font-mono text-xs"
+                    className={cn("h-8 w-32 font-mono text-xs", narrow && "h-9 w-28")}
                     value={s.id}
                     onChange={(e) => patchStep(i, { id: e.target.value })}
                   />
@@ -501,7 +529,7 @@ export function RuleEditor({
                       {a.risk}
                     </Badge>
                   )}
-                  <div className="ml-auto flex">
+                  <div className={cn("ml-auto flex", narrow && "[&>button]:touch-target")}>
                     <Button
                       size="icon"
                       variant="ghost"
@@ -536,6 +564,7 @@ export function RuleEditor({
                     <AgentStepEditor
                       catalog={catalog}
                       allowlist={d.allowlist}
+                      narrow={narrow}
                       value={s.input}
                       onChange={(input) => patchStep(i, { input })}
                     />
@@ -544,20 +573,26 @@ export function RuleEditor({
                       schema={a.inputSchema}
                       value={s.input}
                       idPrefix={`step-${i}`}
+                      narrow={narrow}
                       onChange={(input) => patchStep(i, { input })}
                     />
                   ))}
-                <div className="grid grid-cols-[10rem_1fr] items-center gap-2 text-xs">
+                <div
+                  className={cn(
+                    "grid grid-cols-[10rem_1fr] items-center gap-2 text-xs",
+                    narrow && "grid-cols-1 gap-1",
+                  )}
+                >
                   <Label className="text-xs text-muted-foreground">실행 조건 (선택)</Label>
                   <Input
-                    className="h-7 font-mono text-xs"
+                    className={cn("h-7 font-mono text-xs", narrow && "h-9")}
                     placeholder="예: steps.extract.events.0 (값이 있을 때만)"
                     value={s.when ?? ""}
                     onChange={(e) => patchStep(i, { when: e.target.value })}
                   />
                 </div>
                 {i > 0 && (
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-[11px] break-all text-muted-foreground">
                     앞 단계 결과:{" "}
                     {d.steps
                       .slice(0, i)
@@ -599,6 +634,7 @@ export function RuleEditor({
             actions={catalog.actions}
             value=""
             placeholder="동작 추가…"
+            className={cn(narrow && "w-full data-[size=default]:h-10")}
             onChange={(action) =>
               setD({ ...d, steps: [...d.steps, { id: nextStepId(d, action), action, input: {} }] })
             }
@@ -606,7 +642,7 @@ export function RuleEditor({
         </div>
       </div>
 
-      <Card data-testid="allowlist-card">
+      <Card size={cardSize} data-testid="allowlist-card">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">허용 목록 (승인 없이 실행할 쓰기)</CardTitle>
         </CardHeader>
@@ -621,7 +657,13 @@ export function RuleEditor({
           ) : (
             <div className="flex flex-wrap gap-3">
               {writeTools.map((t) => (
-                <label key={t} className="flex items-center gap-1.5 font-mono text-xs">
+                <label
+                  key={t}
+                  className={cn(
+                    "flex items-center gap-1.5 font-mono text-xs",
+                    narrow && "min-h-11 break-all",
+                  )}
+                >
                   <Checkbox
                     aria-label={t}
                     checked={d.allowlist.includes(t)}
@@ -641,11 +683,13 @@ export function RuleEditor({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card size={cardSize}>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">제한</CardTitle>
         </CardHeader>
-        <CardContent className="grid grid-cols-2 gap-2 text-xs">
+        <CardContent
+          className={cn("grid grid-cols-2 gap-2 text-xs", narrow && "grid-cols-1 [&_input]:h-9")}
+        >
           <NumField
             label="시간당 실행 수"
             value={d.limits.maxRunsPerHour}
@@ -666,7 +710,7 @@ export function RuleEditor({
             value={d.limits.monthlyBudget}
             onChange={(v) => setD({ ...d, limits: { ...d.limits, monthlyBudget: v } })}
           />
-          <label className="col-span-2 flex items-center gap-2">
+          <label className={cn("col-span-2 flex items-center gap-2", narrow && "col-span-1 py-1")}>
             <Switch
               checked={d.notifyOnFailure}
               onCheckedChange={(c) => setD({ ...d, notifyOnFailure: c })}
@@ -674,7 +718,7 @@ export function RuleEditor({
             실패하면 알림 (연속 실패로 꺼질 때는 항상 알림)
           </label>
           {rule !== null && (
-            <p className="col-span-2 text-muted-foreground">
+            <p className={cn("col-span-2 text-muted-foreground", narrow && "col-span-1")}>
               이번 달 비용 {formatCost(rule.monthCost)} · 마지막 실행 {formatDate(rule.lastRunAt)}
             </p>
           )}
@@ -682,7 +726,7 @@ export function RuleEditor({
       </Card>
 
       {dry !== null && (
-        <Card data-testid="dry-run-result">
+        <Card size={cardSize} data-testid="dry-run-result">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">드라이런 결과</CardTitle>
           </CardHeader>
@@ -707,7 +751,13 @@ export function RuleEditor({
         </Card>
       )}
 
-      <div className="sticky bottom-0 flex flex-wrap gap-2 border-t bg-background/95 py-2 backdrop-blur">
+      <div
+        className={cn(
+          "sticky bottom-0 flex flex-wrap gap-2 border-t bg-background/95 py-2 backdrop-blur",
+          // 좁은 화면 (모바일): 버튼을 크게 하고 글자를 줄여 한 줄에 둔다
+          narrow && "gap-1.5 [&>button]:touch-target",
+        )}
+      >
         <Button onClick={() => save.mutate()} disabled={save.isPending} data-testid="rule-save">
           <SaveIcon /> 저장
         </Button>
@@ -717,22 +767,30 @@ export function RuleEditor({
           disabled={dryRun.isPending}
           data-testid="rule-dry-run"
         >
-          <FlaskConicalIcon /> {dryRun.isPending ? "미리 실행 중…" : "미리 실행 (드라이런)"}
+          <FlaskConicalIcon />{" "}
+          {dryRun.isPending
+            ? narrow
+              ? "실행 중…"
+              : "미리 실행 중…"
+            : narrow
+              ? "드라이런"
+              : "미리 실행 (드라이런)"}
         </Button>
         {rule !== null && rule.trigger.type !== CORE_TRIGGERS.webhook && (
           <Button variant="outline" onClick={() => runNow.mutate()} disabled={runNow.isPending}>
-            <PlayIcon /> 지금 실행
+            <PlayIcon /> {narrow ? "실행" : "지금 실행"}
           </Button>
         )}
         {rule !== null && (
           <Button
             variant="ghost"
             className="ml-auto text-destructive"
+            aria-label={narrow ? "지우기" : undefined}
             onClick={() => {
               if (window.confirm(`'${rule.name}' 규칙을 지울까요?`)) remove.mutate();
             }}
           >
-            <Trash2Icon /> 지우기
+            <Trash2Icon /> {!narrow && "지우기"}
           </Button>
         )}
       </div>
@@ -751,15 +809,17 @@ function ActionSelect({
   value,
   onChange,
   placeholder,
+  className,
 }: {
   actions: CatalogAction[];
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  className?: string;
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="h-8 w-64" aria-label={placeholder ?? "동작"}>
+      <SelectTrigger className={cn("h-8 w-64", className)} aria-label={placeholder ?? "동작"}>
         <SelectValue placeholder={placeholder ?? "동작"} />
       </SelectTrigger>
       <SelectContent>
@@ -784,11 +844,13 @@ function AgentStepEditor({
   allowlist,
   value,
   onChange,
+  narrow,
 }: {
   catalog: AutomationCatalog;
   allowlist: string[];
   value: Json;
   onChange: (v: Json) => void;
+  narrow: boolean;
 }) {
   const [filter, setFilter] = useState("");
   const tools = Array.isArray(value["tools"])
@@ -804,22 +866,31 @@ function AgentStepEditor({
         value={prompt}
         onChange={(e) => onChange({ ...value, prompt: e.target.value })}
       />
-      <div className="flex items-center gap-2">
+      <div className={cn("flex items-center gap-2", narrow && "flex-wrap")}>
         <span className="text-muted-foreground">
           도구 범위 ({tools.length === 0 ? "비우면 읽기 도구만" : `${tools.length}개`})
         </span>
         <Input
-          className="h-7 w-48"
+          className={cn("h-7 w-48", narrow && "h-9 w-full text-base")}
           placeholder="도구 찾기"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
       </div>
-      <div className="grid max-h-44 grid-cols-2 gap-1 overflow-auto rounded border p-2">
+      <div
+        className={cn(
+          "grid max-h-44 grid-cols-2 gap-1 overflow-auto rounded border p-2",
+          narrow && "max-h-64 grid-cols-1",
+        )}
+      >
         {catalog.tools
           .filter((t) => filter === "" || t.name.includes(filter) || t.description.includes(filter))
           .map((t) => (
-            <label key={t.name} className="flex items-center gap-1.5" title={t.description}>
+            <label
+              key={t.name}
+              className={cn("flex items-center gap-1.5", narrow && "min-h-10 break-all")}
+              title={t.description}
+            >
               <Checkbox
                 checked={tools.includes(t.name)}
                 onCheckedChange={(c) =>
@@ -866,7 +937,15 @@ function NumField({
 
 const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
-function ScheduleEditor({ value, onChange }: { value: Json; onChange: (v: Json) => void }) {
+function ScheduleEditor({
+  value,
+  onChange,
+  narrow,
+}: {
+  value: Json;
+  onChange: (v: Json) => void;
+  narrow: boolean;
+}) {
   const mode = value["mode"] === "cron" ? "cron" : "simple";
   const frequency = typeof value["frequency"] === "string" ? value["frequency"] : "daily";
   const weekdays = Array.isArray(value["weekdays"])
@@ -874,7 +953,7 @@ function ScheduleEditor({ value, onChange }: { value: Json; onChange: (v: Json) 
     : [1];
   return (
     <div className="flex flex-col gap-2 text-sm" data-testid="schedule-editor">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={cn("flex flex-wrap items-center gap-2", narrow && "[&_input]:h-9")}>
         <Select value={mode} onValueChange={(m) => onChange({ ...value, mode: m })}>
           <SelectTrigger className="h-8 w-32">
             <SelectValue />
@@ -907,7 +986,7 @@ function ScheduleEditor({ value, onChange }: { value: Json; onChange: (v: Json) 
         ) : (
           <Input
             aria-label="cron 식"
-            className="h-8 w-48 font-mono"
+            className={cn("h-8 w-48 font-mono", narrow && "w-full")}
             placeholder="분 시 일 월 요일 (예: 0 8 * * 1-5)"
             value={typeof value["cron"] === "string" ? value["cron"] : ""}
             onChange={(e) => onChange({ ...value, cron: e.target.value })}
@@ -915,7 +994,7 @@ function ScheduleEditor({ value, onChange }: { value: Json; onChange: (v: Json) 
         )}
         <Input
           aria-label="시간대"
-          className="h-8 w-40"
+          className={cn("h-8 w-40", narrow && "w-full")}
           placeholder="시간대 (비우면 내 시간대)"
           value={typeof value["timezone"] === "string" ? value["timezone"] : ""}
           onChange={(e) => onChange({ ...value, timezone: e.target.value })}
@@ -935,7 +1014,11 @@ function ScheduleEditor({ value, onChange }: { value: Json; onChange: (v: Json) 
                     : [...weekdays, i],
                 })
               }
-              className={`size-8 rounded-full border text-xs ${weekdays.includes(i) ? "bg-primary text-primary-foreground" : ""}`}
+              className={cn(
+                "size-8 rounded-full border text-xs",
+                narrow && "size-9",
+                weekdays.includes(i) && "bg-primary text-primary-foreground",
+              )}
             >
               {name}
             </button>

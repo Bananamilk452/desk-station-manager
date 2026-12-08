@@ -1,4 +1,4 @@
-import { useHost, type AppProps } from "@desk/module-sdk/web";
+import { useBackStep, useHost, useNarrow, type AppProps } from "@desk/module-sdk/web";
 import { Badge } from "@desk/ui/components/badge";
 import { Button } from "@desk/ui/components/button";
 import {
@@ -13,7 +13,7 @@ import { Switch } from "@desk/ui/components/switch";
 import { Tabs, TabsList, TabsTrigger } from "@desk/ui/components/tabs";
 import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PauseIcon, PlusIcon, ZapIcon } from "lucide-react";
+import { ChevronLeftIcon, PauseIcon, PlusIcon, ZapIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { RULE_TEMPLATES } from "../shared/templates.ts";
 import { automationApi } from "./api.ts";
@@ -83,13 +83,22 @@ export default function AutomationApp({ params, windowId }: AppProps) {
     sel?.kind === "rule" ? (rules.data?.items.find((r) => r.id === sel.id) ?? null) : null;
   const pending = runs.data?.items.filter((r) => r.status === "waiting_approval").length ?? 0;
 
+  // 좁은 화면 (모바일): 목록과 편집기/실행 상세를 한 화면씩 보여 주고 뒤로 가기로 목록에 돌아온다
+  const [rootRef, narrow] = useNarrow();
+  useBackStep(narrow && tab === "rules" && sel !== null, () => setSel(null));
+  useBackStep(narrow && tab === "runs" && runId !== null, () => setRunId(null));
+  const ruleDetail = narrow && sel !== null;
+  const runDetail = narrow && runId !== null;
+
   return (
     <div
+      ref={rootRef}
       className="flex h-full flex-col bg-background text-foreground"
       data-testid="automation-app"
+      data-narrow={narrow}
     >
       <header className="flex items-center gap-3 border-b px-3 py-2">
-        <ZapIcon className="size-4 text-primary" />
+        <ZapIcon className="size-4 shrink-0 text-primary" />
         <Tabs value={tab} onValueChange={(v) => setTab(v === "runs" ? "runs" : "rules")}>
           <TabsList>
             <TabsTrigger value="rules">규칙</TabsTrigger>
@@ -99,9 +108,12 @@ export default function AutomationApp({ params, windowId }: AppProps) {
             </TabsTrigger>
           </TabsList>
         </Tabs>
-        <label className="ml-auto flex items-center gap-2 text-sm" data-testid="pause-switch">
+        <label
+          className="ml-auto flex shrink-0 items-center gap-2 text-sm"
+          data-testid="pause-switch"
+        >
           <PauseIcon className="size-3.5" />
-          전체 일시정지
+          <span className={cn(narrow && "sr-only")}>전체 일시정지</span>
           <Switch checked={paused} onCheckedChange={(c) => pause.mutate(c)} />
         </label>
       </header>
@@ -112,22 +124,33 @@ export default function AutomationApp({ params, windowId }: AppProps) {
       )}
       {tab === "rules" ? (
         <div className="flex min-h-0 flex-1">
-          <aside className="flex w-72 shrink-0 flex-col border-r">
+          <aside
+            className={cn(
+              "flex w-72 shrink-0 flex-col border-r",
+              narrow && "w-full border-r-0",
+              ruleDetail && "hidden",
+            )}
+          >
             <div className="flex gap-1 p-2">
               <Button
                 size="sm"
-                className="flex-1"
+                className={cn("flex-1", narrow && "touch-target")}
                 onClick={() => setSel({ kind: "new", draft: emptyDraft(), key: Date.now() })}
               >
                 <PlusIcon /> 새 규칙
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button size="sm" variant="outline" data-testid="template-menu">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className={cn(narrow && "touch-target")}
+                    data-testid="template-menu"
+                  >
                     템플릿
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-80">
+                <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-1rem)]">
                   <DropdownMenuLabel>예시 규칙에서 만들기</DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   {RULE_TEMPLATES.map((t) => (
@@ -145,7 +168,7 @@ export default function AutomationApp({ params, windowId }: AppProps) {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <ul className="flex-1 overflow-auto" data-testid="rule-list">
+            <ul className="min-h-0 flex-1 overflow-auto" data-testid="rule-list">
               {(rules.data?.items ?? []).map((r) => (
                 <li key={r.id}>
                   <div
@@ -158,6 +181,7 @@ export default function AutomationApp({ params, windowId }: AppProps) {
                     }}
                     className={cn(
                       "flex cursor-pointer items-start gap-2 border-b px-3 py-2 text-sm hover:bg-accent",
+                      narrow && "items-center py-3",
                       sel?.kind === "rule" && sel.id === r.id && "bg-accent",
                     )}
                   >
@@ -196,7 +220,24 @@ export default function AutomationApp({ params, windowId }: AppProps) {
               )}
             </ul>
           </aside>
-          <main className="min-w-0 flex-1 overflow-auto px-4 pt-3">
+          <main
+            className={cn(
+              "min-w-0 flex-1 overflow-auto px-4 pt-3",
+              narrow && "px-3 pt-1",
+              narrow && !ruleDetail && "hidden",
+            )}
+          >
+            {ruleDetail && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="touch-target -ml-2"
+                onClick={() => setSel(null)}
+                data-testid="rule-back"
+              >
+                <ChevronLeftIcon /> 규칙 목록
+              </Button>
+            )}
             {catalog.data === undefined ? (
               <p className="text-sm text-muted-foreground">불러오는 중…</p>
             ) : sel === null ? (
@@ -206,6 +247,7 @@ export default function AutomationApp({ params, windowId }: AppProps) {
             ) : sel.kind === "new" ? (
               <RuleEditor
                 key={sel.key}
+                narrow={narrow}
                 catalog={catalog.data}
                 rule={null}
                 initial={sel.draft}
@@ -215,6 +257,7 @@ export default function AutomationApp({ params, windowId }: AppProps) {
             ) : selectedRule !== null ? (
               <RuleEditor
                 key={`${selectedRule.id}:${selectedRule.updatedAt}`}
+                narrow={narrow}
                 catalog={catalog.data}
                 rule={selectedRule}
                 initial={draftOf(selectedRule)}
@@ -226,14 +269,36 @@ export default function AutomationApp({ params, windowId }: AppProps) {
         </div>
       ) : (
         <div className="flex min-h-0 flex-1">
-          <aside className="w-96 shrink-0 overflow-auto border-r">
-            <RunList runs={runs.data?.items ?? []} selected={runId} onSelect={setRunId} />
+          <aside
+            className={cn(
+              "w-96 shrink-0 overflow-auto border-r",
+              narrow && "w-full border-r-0",
+              runDetail && "hidden",
+            )}
+          >
+            <RunList
+              runs={runs.data?.items ?? []}
+              selected={runId}
+              onSelect={setRunId}
+              narrow={narrow}
+            />
           </aside>
-          <main className="min-w-0 flex-1 overflow-auto">
+          <main className={cn("min-w-0 flex-1 overflow-auto", narrow && !runDetail && "hidden")}>
+            {runDetail && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="touch-target ml-1"
+                onClick={() => setRunId(null)}
+                data-testid="run-back"
+              >
+                <ChevronLeftIcon /> 실행 기록
+              </Button>
+            )}
             {runId === null ? (
               <p className="pt-10 text-center text-sm text-muted-foreground">실행을 고르세요.</p>
             ) : (
-              <RunDetailView key={runId} id={runId} />
+              <RunDetailView key={runId} id={runId} narrow={narrow} />
             )}
           </main>
         </div>

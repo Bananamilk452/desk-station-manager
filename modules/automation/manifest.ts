@@ -28,7 +28,12 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "⚡",
   description: "트리거(스케줄, 새 메일, 파일 변경, 웹훅 등)와 동작을 묶어 자동으로 실행한다",
-  app: { defaultSize: { w: 1180, h: 760 }, minSize: { w: 760, h: 480 }, singleton: true },
+  app: {
+    defaultSize: { w: 1180, h: 760 },
+    minSize: { w: 760, h: 480 },
+    singleton: true,
+    mobile: "full",
+  },
   settings: { scope: "system", schema: automationSettingsSchema },
   actions: [
     {

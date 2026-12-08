@@ -10,6 +10,7 @@ import {
 } from "@desk/ui/components/select";
 import { Switch } from "@desk/ui/components/switch";
 import { Textarea } from "@desk/ui/components/textarea";
+import { cn } from "@desk/ui/lib/utils";
 import { useState } from "react";
 
 // JSON Schema(zod.toJSONSchema) → 간단한 입력 폼. 트리거 설정과 동작 입력에 쓴다.
@@ -46,12 +47,15 @@ export function SchemaForm({
   onChange,
   idPrefix,
   hide = [],
+  narrow = false,
 }: {
   schema: Json;
   value: Json;
   onChange: (v: Json) => void;
   idPrefix: string;
   hide?: string[];
+  /** 좁은 화면: 라벨을 칸 위에 둔다 */
+  narrow?: boolean;
 }) {
   const props = isObj(schema["properties"]) ? schema["properties"] : {};
   const required = new Set(Array.isArray(schema["required"]) ? schema["required"] : []);
@@ -73,8 +77,15 @@ export function SchemaForm({
           onChange(next);
         };
         return (
-          <div key={key} className="grid grid-cols-[10rem_1fr] items-start gap-2 text-sm">
-            <div className="pt-1.5">
+          <div
+            key={key}
+            className={cn(
+              "grid grid-cols-[10rem_1fr] items-start gap-2 text-sm",
+              narrow &&
+                "grid-cols-1 gap-1 [&_input]:h-9 [&_input]:text-base [&_textarea]:text-base",
+            )}
+          >
+            <div className={cn("pt-1.5", narrow && "pt-0")}>
               <Label htmlFor={id} className="text-xs">
                 {label}
                 {required.has(key) && s["default"] === undefined && (
@@ -85,7 +96,14 @@ export function SchemaForm({
                 <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground">{desc}</p>
               )}
             </div>
-            <Field id={id} name={key} schema={s} value={value[key]} onChange={set} />
+            <Field
+              id={id}
+              name={key}
+              schema={s}
+              value={value[key]}
+              onChange={set}
+              narrow={narrow}
+            />
           </div>
         );
       })}
@@ -99,12 +117,14 @@ function Field({
   schema,
   value,
   onChange,
+  narrow,
 }: {
   id: string;
   name: string;
   schema: Json;
   value: unknown;
   onChange: (v: unknown) => void;
+  narrow: boolean;
 }) {
   const type = schema["type"];
   const options = enumOf(schema);
@@ -221,6 +241,7 @@ function Field({
             schema={schema}
             value={isObj(value) ? value : {}}
             idPrefix={id}
+            narrow={narrow}
             onChange={(v) => onChange(Object.keys(v).length === 0 ? undefined : v)}
           />
         </div>

@@ -21,10 +21,12 @@ export function RunList({
   runs,
   selected,
   onSelect,
+  narrow = false,
 }: {
   runs: RunSummary[];
   selected: string | null;
   onSelect: (id: string) => void;
+  narrow?: boolean;
 }) {
   if (runs.length === 0)
     return <p className="p-4 text-sm text-muted-foreground">실행 기록이 없습니다.</p>;
@@ -38,6 +40,7 @@ export function RunList({
             onClick={() => onSelect(r.id)}
             className={cn(
               "flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm hover:bg-accent",
+              narrow && "py-3",
               selected === r.id && "bg-accent",
             )}
           >
@@ -61,7 +64,7 @@ export function RunList({
   );
 }
 
-export function RunDetailView({ id }: { id: string }) {
+export function RunDetailView({ id, narrow = false }: { id: string; narrow?: boolean }) {
   const host = useHost();
   const qc = useQueryClient();
   const run = useQuery({
@@ -90,19 +93,30 @@ export function RunDetailView({ id }: { id: string }) {
   if (r === undefined) return <p className="p-4 text-sm text-muted-foreground">불러오는 중…</p>;
   const active = ["queued", "running", "waiting_approval", "waiting_agent"].includes(r.status);
   return (
-    <div className="flex flex-col gap-3 p-3" data-testid="run-detail">
-      <Card>
+    <div className={cn("flex flex-col gap-3 p-3", narrow && "pt-0")} data-testid="run-detail">
+      <Card size={narrow ? "sm" : "default"}>
         <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <StatusBadge status={r.status} /> {r.ruleName}
+          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+            <StatusBadge status={r.status} />{" "}
+            <span className="min-w-0 break-words">{r.ruleName}</span>
             {active && (
-              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => stop.mutate()}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className={cn("ml-auto", narrow && "touch-target")}
+                onClick={() => stop.mutate()}
+              >
                 <SquareIcon /> 중지
               </Button>
             )}
           </CardTitle>
         </CardHeader>
-        <CardContent className="grid grid-cols-[8rem_1fr] gap-x-2 gap-y-1 text-xs">
+        <CardContent
+          className={cn(
+            "grid grid-cols-[8rem_1fr] gap-x-2 gap-y-1 text-xs",
+            narrow && "grid-cols-[6rem_minmax(0,1fr)] break-words",
+          )}
+        >
           <span className="text-muted-foreground">트리거</span>
           <span>{r.triggerSummary ?? r.triggerType}</span>
           <span className="text-muted-foreground">시작 / 끝</span>
@@ -132,9 +146,14 @@ export function RunDetailView({ id }: { id: string }) {
         </CardContent>
       </Card>
       {r.steps.map((s, i) => (
-        <Card key={s.id} data-testid="run-step" data-status={s.status}>
+        <Card
+          key={s.id}
+          size={narrow ? "sm" : "default"}
+          data-testid="run-step"
+          data-status={s.status}
+        >
           <CardContent className="flex flex-col gap-1 pt-3 text-sm">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="flex size-5 items-center justify-center rounded-full bg-muted text-[11px]">
                 {i + 1}
               </span>
@@ -165,17 +184,26 @@ export function RunDetailView({ id }: { id: string }) {
             )}
             {s.preview !== null && <PreviewBox preview={s.preview} />}
             {r.status === "waiting_approval" && r.pendingStep === s.id && (
-              <div className="mt-2 flex items-center gap-2" data-testid="approval-actions">
+              <div
+                className="mt-2 flex flex-wrap items-center gap-2"
+                data-testid="approval-actions"
+              >
                 {r.requiresReauth && (
                   <span className="flex items-center gap-1 text-xs text-destructive">
                     <ShieldAlertIcon className="size-3.5" /> 본인 확인 후 승인
                   </span>
                 )}
-                <Button size="sm" onClick={() => decide.mutate(true)} disabled={decide.isPending}>
+                <Button
+                  size={narrow ? "lg" : "sm"}
+                  className={cn(narrow && "touch-target flex-1")}
+                  onClick={() => decide.mutate(true)}
+                  disabled={decide.isPending}
+                >
                   <CheckIcon /> 승인
                 </Button>
                 <Button
-                  size="sm"
+                  size={narrow ? "lg" : "sm"}
+                  className={cn(narrow && "touch-target flex-1")}
                   variant="outline"
                   onClick={() => decide.mutate(false)}
                   disabled={decide.isPending}
