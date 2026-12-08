@@ -8,7 +8,12 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "🕒",
   description: "서버 시간을 보여주고 알림을 보내는 데모 앱",
-  app: { defaultSize: { w: 360, h: 280 }, minSize: { w: 260, h: 200 }, singleton: true },
+  app: {
+    defaultSize: { w: 360, h: 280 },
+    minSize: { w: 260, h: 200 },
+    singleton: true,
+    mobile: "full",
+  },
   settings: {
     scope: "system",
     schema: z.object({

@@ -48,7 +48,7 @@ export default function ClockApp(_props: AppProps) {
           .map((n) => String(n).padStart(2, "0"))
           .join(":")}
       </div>
-      <div className="text-sm text-muted-foreground">
+      <div className="text-center text-sm text-muted-foreground">
         {server.toLocaleDateString("ko-KR", { dateStyle: "full" })} · 서버 기준
       </div>
       <Button onClick={() => void sendAlarm()} disabled={sending}>

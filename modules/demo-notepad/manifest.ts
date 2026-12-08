@@ -8,7 +8,7 @@ export const manifest = defineModule({
   version: "0.1.0",
   icon: "📝",
   description: "창을 여러 개 열 수 있는 데모 메모장",
-  app: { defaultSize: { w: 480, h: 360 }, minSize: { w: 280, h: 200 } },
+  app: { defaultSize: { w: 480, h: 360 }, minSize: { w: 280, h: 200 }, mobile: "full" },
   settings: {
     scope: "device",
     schema: z.object({
