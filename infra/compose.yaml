@@ -14,7 +14,9 @@ services:
       target: runtime
     restart: unless-stopped
     ports:
-      - "${HTTP_PORT:-8080}:8080"
+      # 기본은 호스트 루프백에만 연다. 같은 compose의 caddy는 Docker 네트워크로 닿는다.
+      # 프록시 없이 직접 접속하거나 다른 호스트의 프록시를 쓰면 HTTP_BIND=0.0.0.0 (또는 LAN IP)
+      - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
     environment:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       DATABASE_URL: postgres://desk:${POSTGRES_PASSWORD:-desk}@postgres:5432/desk

@@ -120,6 +120,7 @@ chmod 600 .env
 
 ```sh
 HTTP_PORT=8080
+HTTP_BIND=127.0.0.1                 # 4.2의 방식별 값을 쓴다
 DESK_IMAGE_PREFIX=ghcr.io/bananamilk452/desk-station
 DESK_VERSION=<버전>                 # v 없이. 예: 0.17.0
 POSTGRES_PASSWORD=<생성한 값>
@@ -146,6 +147,15 @@ sed -i "s|^# POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" .e
 - 로컬 백업 디스크가 있으면 `BACKUP_LOCAL_DIR=<경로>`. 그 폴더는 UID 1000이 쓸 수 있어야 한다(`sudo chown 1000:1000 <경로>`, 허락을 받고).
 
 ### 4.2 접속 방식별
+
+`HTTP_BIND`는 gateway 포트를 열 호스트 주소다. 방식별로 다음 값을 쓴다.
+
+| 방식                        | `HTTP_BIND`                           | 이유                                                |
+| --------------------------- | ------------------------------------- | --------------------------------------------------- |
+| A, B, C                     | `127.0.0.1`                           | Caddy는 Docker 네트워크로 gateway에 닿는다          |
+| D (프록시가 이 서버에 있음) | `127.0.0.1`                           | 프록시는 `127.0.0.1:<HTTP_PORT>`로 보낸다           |
+| D (프록시가 다른 호스트)    | 이 서버의 LAN IP (예: `192.168.0.10`) | 프록시만 닿게 하고, 나머지는 방화벽으로 막는다(4.3) |
+| E                           | `0.0.0.0`                             | 다른 기기에서 직접 접속한다                         |
 
 **A. 공개 도메인 + Caddy**
 
@@ -195,7 +205,7 @@ PUBLIC_ORIGIN=https://<도메인>
 TRUST_PROXY=true
 ```
 
-`caddy` 프로필은 켜지 않는다. 프록시는 `http://<이 서버>:<HTTP_PORT>`로 보내고, 다음을 만족해야 한다. 프록시 설정을 직접 바꿀 권한이 없으면 이 목록을 사용자에게 넘긴다.
+`caddy` 프로필은 켜지 않는다. 프록시는 `http://<HTTP_BIND 주소>:<HTTP_PORT>`로 보내고, 다음을 만족해야 한다. 프록시 설정을 직접 바꿀 권한이 없으면 이 목록을 사용자에게 넘긴다.
 
 - `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`를 넘긴다
 - WebSocket 업그레이드를 허용한다(터미널, 실시간 기능)
@@ -207,11 +217,12 @@ TRUST_PROXY=true
 
 ```sh
 PUBLIC_ORIGIN=http://<서버 IP>:<HTTP_PORT>
+HTTP_BIND=0.0.0.0
 ```
 
 ### 4.3 TRUST_PROXY를 켰을 때
 
-A~D에서는 gateway가 `X-Forwarded-*`를 믿는다. 그런데 `HTTP_PORT`도 여전히 호스트에 열려 있어서, 그 포트로 직접 들어오면 헤더를 위조할 수 있다. 사용자에게 알리고, 원하면 방화벽에서 `HTTP_PORT`를 외부로부터 막는 방법을 제안한다(직접 바꾸지 않는다).
+A~D에서는 gateway가 `X-Forwarded-*`를 믿는다. `HTTP_BIND=127.0.0.1`이면 서버 밖에서는 gateway 포트에 닿지 않으므로 추가로 할 일이 없다. D에서 프록시가 다른 호스트라 `HTTP_BIND`를 LAN IP로 열었다면, 같은 망의 다른 기기가 그 포트로 직접 들어와 헤더를 위조할 수 있다. 사용자에게 알리고, 프록시 호스트만 `HTTP_PORT`에 닿게 하는 방화벽 규칙을 제안한다(직접 바꾸지 않는다).
 
 ### 4.4 확인
 
@@ -238,12 +249,15 @@ docker compose up -d
 
 ```sh
 PORT=$(grep -E '^HTTP_PORT=' .env | cut -d= -f2); PORT=${PORT:-8080}
+BIND=$(grep -E '^HTTP_BIND=' .env | cut -d= -f2)
+case "$BIND" in ""|0.0.0.0|127.0.0.1) HOST=127.0.0.1 ;; *) HOST=$BIND ;; esac
+BASE="http://$HOST:$PORT"
 for i in $(seq 1 100); do
-  body=$(curl -fsS --max-time 5 "http://127.0.0.1:$PORT/api/health" 2>/dev/null) && echo "$body" | grep -q '"status":"ok"' && break
+  body=$(curl -fsS --max-time 5 "$BASE/api/health" 2>/dev/null) && echo "$body" | grep -q '"status":"ok"' && break
   sleep 3
 done
 echo "$body"
-curl -fsS "http://127.0.0.1:$PORT/api/system/status"; echo
+curl -fsS "$BASE/api/system/status"; echo
 docker compose ps
 ```
 
@@ -271,7 +285,7 @@ docker compose exec gateway cat /config/setup-token
 2. 설정 토큰을 넣고 마법사를 끝낸다: 기본 정보 → 패스워드 → 패스키 → **복구 코드(서버 밖에 보관)**.
 3. 다른 서버의 백업으로 시작하려면 토큰 다음 화면에서 **백업에서 복원**을 고른다([backup.md](backup.md#새-서버로-옮기기)).
 
-사용자가 끝냈다고 하면 `curl -fsS http://127.0.0.1:$PORT/api/system/status`의 `installed`가 `true`인지 확인한다.
+사용자가 끝냈다고 하면 `curl -fsS $BASE/api/system/status`의 `installed`가 `true`인지 확인한다.
 
 그다음 설치 직후 할 일을 안내한다(에이전트가 대신하지 않는다).
 
@@ -290,7 +304,7 @@ Desk Station <버전> 설치 완료
 - 접속: <PUBLIC_ORIGIN>
 - 접속 방식: <A~E>
 - 프로필: <COMPOSE_PROFILES 또는 없음>
-- 공개 포트: <HTTP_PORT>, SMB <SMB_PORT>, (caddy면) 80/443
+- 공개 포트: <HTTP_BIND>:<HTTP_PORT>, SMB <SMB_PORT>, (caddy면) 80/443
 - 상태: /api/health ok, 서비스 <n>개 정상
 - 사용자가 할 일: 설치 마법사, 백업 설정, (선택) SMB/LLM/폰 연결
 - 주의: <발견한 문제나 사용자가 결정해야 할 것>
@@ -313,6 +327,7 @@ Desk Station <버전> 설치 완료
 | Caddy 인증서 발급 실패                                            | A: 도메인 DNS와 80/443 공개 여부. B: `CF_API_TOKEN` 권한, Caddyfile에서 B 블록만 켜졌는지. `docker compose logs caddy`                             |
 | 브라우저에서 패스키가 안 됨                                       | HTTPS(또는 `localhost`)가 아니거나, 접속 주소가 `PUBLIC_ORIGIN`과 다르다                                                                           |
 | `samba`가 445 바인드 실패                                         | 호스트가 445를 쓴다. `SMB_PORT`를 바꾸고, 설치 뒤 설정 → 앱 설정 → 파일의 "SMB 포트"도 같게 맞춘다                                                 |
+| 서버에서는 되는데 다른 기기에서 접속이 안 됨 (A~C 제외)           | `HTTP_BIND`가 `127.0.0.1`이다. E 방식이면 `0.0.0.0`, 다른 호스트의 프록시면 이 서버의 LAN IP로 바꾸고 `docker compose up -d`                       |
 | 접속이 403                                                        | `IP_ALLOWLIST`가 설정돼 있거나 설정 화면에서 대역을 제한했다. `.env`의 `IP_ALLOWLIST`로 복구한다                                                   |
 
 해결되지 않으면 `docker compose ps`, `docker compose logs --tail=200 <서비스>` 결과에서 시크릿을 지운 뒤 사용자에게 보여 주고 묻는다.

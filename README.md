@@ -68,6 +68,7 @@ cp .env.example .env
 DESK_IMAGE_PREFIX=ghcr.io/bananamilk452/desk-station
 DESK_VERSION=0.17.0                 # 이 버전으로 모든 이미지를 고정한다
 HTTP_PORT=8080
+HTTP_BIND=127.0.0.1                 # 프록시 없이 http://<서버 IP>:8080으로 직접 접속하면 0.0.0.0
 PUBLIC_ORIGIN=https://desk.example.com
 # 선택: COMPOSE_PROFILES=memory,phone  (장기 메모리, 폰 연결)
 # 선택: Caddy 자동 HTTPS → docker compose --profile caddy (docs/install.md)
@@ -118,6 +119,10 @@ git pull                        # 스크립트와 compose를 새 버전에 맞�
 6. 실패하면 자동으로 되돌린다: 이전 이미지 + 마이그레이션 전 덤프 복원 → 이전 버전으로 다시 시작
 
 결과는 알림과 감사 로그, 백업 앱의 업그레이드 탭에 남는다. 같은 탭에서 새 버전 확인(기본 꺼짐)을 켜면 릴리스 노트를 볼 수 있다.
+
+### 0.17 이하에서 올릴 때: `HTTP_BIND`
+
+0.17 다음 버전부터 gateway 포트는 기본으로 `127.0.0.1`에만 열린다(`HTTP_BIND`). 같은 compose의 Caddy나 이 서버의 리버스 프록시를 쓰면 바꿀 것이 없다. 프록시 없이 `http://<서버 IP>:8080`으로 접속하거나 다른 호스트의 프록시를 쓰고 있었다면, 업그레이드 전에 `infra/.env`에 `HTTP_BIND=0.0.0.0`(또는 LAN IP)을 넣는다.
 
 ### 0.13 이하에서 0.14로 처음 올릴 때
 
