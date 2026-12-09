@@ -91,13 +91,24 @@ for svc in $(dc ps --services); do
 done
 log "이미지 $(wc -l < "$STATE/images.txt")개를 기록했습니다"
 
+gateway_started() {
+  local id
+  id="$(dc ps -q gateway 2>/dev/null | head -n 1 || true)"
+  [ -n "$id" ] && docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$id" 2>/dev/null || true
+}
+
 health_ok() {
-  # 버전이 맞고 상태가 ok인 응답이 STABLE초 동안 이어져야 성공
-  local want="$1" deadline=$(( $(date +%s) + HEALTH_TIMEOUT )) since=0 body
+  # 버전이 맞고 상태가 ok인 응답이 STABLE초 동안 이어져야 성공.
+  # 재시작이 빨라 폴링 사이에 끝나도 놓치지 않게 gateway 컨테이너가 그동안 다시 시작되지 않았는지도 본다
+  local want="$1" deadline=$(( $(date +%s) + HEALTH_TIMEOUT )) since=0 started="" now body
   while [ "$(date +%s)" -lt "$deadline" ]; do
     body="$(curl -fsS --max-time 5 "$HEALTH_URL" 2>/dev/null || true)"
     if printf '%s' "$body" | grep -q '"status":"ok"' && printf '%s' "$body" | grep -q "\"version\":\"$want\""; then
-      [ "$since" = 0 ] && since="$(date +%s)"
+      now="$(gateway_started)"
+      if [ "$since" = 0 ] || [ "$now" != "$started" ]; then
+        since="$(date +%s)"
+        started="$now"
+      fi
       if [ $(( $(date +%s) - since )) -ge "$STABLE" ]; then return 0; fi
     else
       since=0
