@@ -195,6 +195,25 @@ const webhookStep = (destination: string) => ({
   input: { destination, title: "핑", message: "{{trigger.ping.text}}" },
 });
 
+// 중요 메일만 알림 (ADR 057): 분류 → 라벨이 같을 때만 알림
+const classifyStep = (criteria: string) => ({
+  id: "classify",
+  action: "automation.ai",
+  input: {
+    action: "classify",
+    text: "{{trigger.ping.text}}",
+    options: { labels: ["중요", "일반"], criteria },
+  },
+});
+const importantNotifyStep = {
+  id: "notify",
+  action: "automation.notify",
+  when: "steps.classify.label",
+  whenOp: "equals" as const,
+  whenValue: "중요",
+  input: { title: "중요: {{trigger.ping.text}}", body: "{{steps.classify.data.reason}}" },
+};
+
 const pingRule = (over: Partial<RuleInput> = {}): RuleInput => ({
   name: "핑 규칙",
   trigger: { type: "autotest.ping", config: {} },
@@ -748,6 +767,165 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
     expect(done.steps[0]).toMatchObject({ status: "done", agentRunId: agentRun.id });
     expect(executed.at(-1)).toBe("list:정리 완료");
     expect(executed.some((e) => e.startsWith("drop:"))).toBe(false);
+  }, 30_000);
+
+  it("단계 실행 조건 비교: 분류 라벨이 '중요'일 때만 알린다. 🔒 분류 기준에는 변수를 못 쓴다 (ADR 057)", async () => {
+    const notify = importantNotifyStep;
+    const classify = classifyStep;
+    const injected = await client.json(
+      "POST",
+      "/api/automation/rules",
+      pingRule({ steps: [classify("{{trigger.ping.text}}"), notify] }),
+    );
+    expect(JSON.stringify(injected.body)).toContain("분류 기준에는 변수를 쓸 수 없습니다");
+    const noPath = await client.json(
+      "POST",
+      "/api/automation/rules",
+      pingRule({
+        steps: [
+          { id: "n", action: "automation.notify", whenOp: "equals", whenValue: "x", input: {} },
+        ],
+      }),
+    );
+    expect(noPath.status).toBe(400);
+
+    const rule = await create(pingRule({ steps: [classify("답장이 필요하면 중요"), notify] }));
+    generated = ['{"label":"일반","confidence":0.8,"reason":"광고다"}'];
+    ping("주말 특가 안내");
+    const skipped = await lastRun(rule.id, "completed");
+    expect(skipped.steps.map((s) => [s.id, s.status])).toEqual([
+      ["classify", "done"],
+      ["notify", "skipped"],
+    ]);
+    expect(skipped.steps[1]?.summary).toBe(
+      '{{steps.classify.label}} 같음 "중요" 조건이 맞지 않아 건너뜀',
+    );
+    expect(await notifications("automation.notice")).toHaveLength(0);
+
+    generated = ['{"label":"중요","confidence":0.9,"reason":"견적 회신을 요청했다"}'];
+    ping("견적서 회신 부탁드립니다");
+    const n = await waitFor(async () => (await notifications("automation.notice"))[0] ?? null);
+    expect(n).toMatchObject({
+      title: "중요: 견적서 회신 부탁드립니다",
+      body: "견적 회신을 요청했다",
+    });
+  });
+
+  it("🔒 에이전트 자동화 도구: 승인 후에만 규칙/알림 설정을 바꾸고, 오염된 대화와 자동화 단계에서는 쓸 수 없다 (ADR 057)", async () => {
+    const ruleInput = pingRule({
+      name: "에이전트가 만든 규칙",
+      steps: [
+        { id: "notify", action: "automation.notify", input: { title: "{{trigger.ping.text}}" } },
+      ],
+    });
+    // 자동화 쪽에는 보이지 않는다 (동작/도구 범위/허용 목록 후보)
+    const cat = await client.json<{ tools: Array<{ name: string }> }>(
+      "GET",
+      "/api/automation/catalog",
+    );
+    expect(cat.body.tools.some((t) => t.name === "create_automation_rule")).toBe(false);
+    await reauth(true);
+    const scoped = await client.json(
+      "POST",
+      "/api/automation/rules",
+      pingRule({
+        steps: [
+          {
+            id: "agent",
+            action: "automation.agent",
+            input: { prompt: "규칙 만들어", tools: ["create_automation_rule"] },
+          },
+        ],
+      }),
+    );
+    expect(JSON.stringify(scoped.body)).toContain("없는 도구입니다 (create_automation_rule)");
+    await reauth(false);
+
+    // 1) 규칙 만들기: 승인 카드 → 승인 → 저장
+    script = [
+      { tool: "check_automation_rule", input: ruleInput },
+      { tool: "create_automation_rule", input: ruleInput },
+      { text: "만들었습니다" },
+    ];
+    const start = await client.json<{ runId: string }>("POST", "/api/agent/runs", {
+      text: "핑이 오면 알려 주는 규칙 만들어 줘",
+    });
+    const [appr] = await waitFor(async () => {
+      const rows = await h.core.db.select().from(schema.agentApprovals);
+      return rows.length > 0 ? rows : null;
+    });
+    expect(agentTools[0]).toEqual(expect.arrayContaining(["create_automation_rule"]));
+    expect(appr).toMatchObject({ toolName: "create_automation_rule", requiresReauth: false });
+    expect(
+      (await client.json<{ items: unknown[] }>("GET", "/api/automation/rules")).body.items,
+    ).toHaveLength(0);
+    await client.json("POST", `/api/agent/approvals/${appr?.id ?? ""}`, { approved: true });
+    const rules = await waitFor(async () => {
+      const items = (await client.json<{ items: AutomationRule[] }>("GET", "/api/automation/rules"))
+        .body.items;
+      return items.length > 0 ? items : null;
+    });
+    expect(rules[0]).toMatchObject({ name: "에이전트가 만든 규칙", enabled: true });
+    await waitFor(async () => {
+      const r = await h.core.db.query.agentRuns.findFirst({
+        where: eq(schema.agentRuns.id, start.body.runId),
+      });
+      return r?.status === "completed" ? r : null;
+    });
+
+    // 2) 알림 끄기: 승인 후 반영
+    await h.core.db.delete(schema.agentApprovals);
+    script = [
+      { tool: "set_notification_pref", input: { category: "agent.completed", enabled: false } },
+      { text: "껐습니다" },
+    ];
+    await client.json("POST", "/api/agent/runs", { text: "에이전트 완료 알림 꺼 줘" });
+    const [pa] = await waitFor(async () => {
+      const rows = await h.core.db.select().from(schema.agentApprovals);
+      return rows.length > 0 ? rows : null;
+    });
+    expect(pa?.toolName).toBe("set_notification_pref");
+    await client.json("POST", `/api/agent/approvals/${pa?.id ?? ""}`, { approved: true });
+    await waitFor(async () => {
+      const prefs = await client.json<{ categories: Array<{ id: string; enabled: boolean }> }>(
+        "GET",
+        "/api/notifications/prefs",
+      );
+      return prefs.body.categories.find((c) => c.id === "agent.completed")?.enabled === false
+        ? true
+        : null;
+    });
+
+    // 3) 외부 콘텐츠를 읽은 대화: 승인해도 만들지 않는다
+    await h.core.db.delete(schema.agentApprovals);
+    script = [
+      { tool: "peek_thing", input: {} },
+      { tool: "create_automation_rule", input: { ...ruleInput, name: "오염된 규칙" } },
+      { text: "끝" },
+    ];
+    const tainted = await client.json<{ runId: string }>("POST", "/api/agent/runs", {
+      text: "외부 글을 읽고 규칙 만들어",
+    });
+    const [ta] = await waitFor(async () => {
+      const rows = await h.core.db.select().from(schema.agentApprovals);
+      return rows.length > 0 ? rows : null;
+    });
+    await client.json("POST", `/api/agent/approvals/${ta?.id ?? ""}`, { approved: true });
+    await waitFor(async () => {
+      const r = await h.core.db.query.agentRuns.findFirst({
+        where: eq(schema.agentRuns.id, tainted.body.runId),
+      });
+      return r?.status === "completed" || r?.status === "failed" ? r : null;
+    });
+    const after = (await client.json<{ items: AutomationRule[] }>("GET", "/api/automation/rules"))
+      .body.items;
+    expect(after.map((r) => r.name)).toEqual(["에이전트가 만든 규칙"]);
+    const refused = await h.core.db
+      .select()
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.action, "agent.tool"), eq(schema.auditLog.success, false)));
+    expect(refused.some((a) => a.target === "create_automation_rule")).toBe(true);
+    expect(JSON.stringify(refused.map((a) => a.meta))).toContain("외부 콘텐츠");
   }, 30_000);
 
   it("🔒 AI 금지: 트리거 항목이 AI 금지 폴더면 LLM 단계를 실행하지 않는다", async () => {

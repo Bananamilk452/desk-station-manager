@@ -59,6 +59,7 @@ import { createResourceService } from "../ai/resources.ts";
 import { LLM_PURPOSE_IDS, type LlmPurposeId } from "@desk/shared";
 import { searchTool, skillTools } from "../agent/core-tools.ts";
 import { createMcpManager, type McpManager } from "../agent/mcp.ts";
+import { automationTools, isAutomationAdminTool } from "../agent/automation-tools.ts";
 import { mcpAdminTools } from "../agent/mcp-tools.ts";
 import { webTools } from "../agent/web-tools.ts";
 import { createMemoryService, type MemoryService } from "../agent/memory.ts";
@@ -711,6 +712,14 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     entries.push(...skillTools(skills, ctx));
     entries.push(...memory.tools(ctx.runId, ctx.settings));
     entries.push(...mcpAdminTools(mcp));
+    entries.push(
+      ...automationTools({
+        automation: () => automationRef,
+        notifications,
+        alwaysBoth: async () => (await settings.getValues("notifications"))["alwaysBoth"] === true,
+        isTainted: ctx.isTainted,
+      }),
+    );
     entries.push(...webTools());
     if (terminalClient !== null) {
       const ts = await terminal.settings().catch(() => null);
@@ -780,14 +789,17 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     timezone: async () => (await owner.get())?.timezone ?? "UTC",
     publicOrigin,
     moduleDefs: () => modules.automationDefs(),
+    // 🔒 규칙/알림 설정 도구는 자동화 동작, 에이전트 단계 도구 범위, 허용 목록 후보에서 뺀다 (ADR 057)
     tools: async () =>
-      toolProvider({
-        runId: "00000000-0000-0000-0000-000000000000",
-        settings: await agentSettings(),
-        skills: [],
-        isTainted: () => false,
-        markTainted: () => undefined,
-      }),
+      (
+        await toolProvider({
+          runId: "00000000-0000-0000-0000-000000000000",
+          settings: await agentSettings(),
+          skills: [],
+          isTainted: () => false,
+          markTainted: () => undefined,
+        })
+      ).filter((t) => !isAutomationAdminTool(t.name)),
   });
   automationRef = automation;
   await opts.jobs.register(AUTOMATION_RUN_JOB, async (data) => {
