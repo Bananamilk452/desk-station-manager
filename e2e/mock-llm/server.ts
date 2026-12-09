@@ -51,6 +51,9 @@ function aiActionReply(action: string, prompt: string): string {
       return "안녕하세요.\n\n견적 요청 잘 받았습니다. 금요일까지 견적서를 보내 드리겠습니다.\n\n감사합니다.";
     case "classify": {
       const labels = JSON.parse(/라벨 목록: (\[.*\])/.exec(prompt)?.[1] ?? "[]") as string[];
+      // "중요/일반" 분류 (ADR 057): 광고/뉴스레터는 일반
+      if (labels.includes("일반") && /특가|광고|뉴스레터|newsletter|할인/i.test(prompt))
+        return JSON.stringify({ label: "일반", confidence: 0.88, reason: "광고성 메일이다" });
       const label = labels.find((l) => l.includes("업무")) ?? labels[0] ?? "업무";
       return JSON.stringify({ label, confidence: 0.92, reason: "거래처 견적 요청이다" });
     }
@@ -67,6 +70,42 @@ function aiActionReply(action: string, prompt: string): string {
       return "알 수 없는 AI 액션";
   }
 }
+
+const IMPORTANT_MAIL_RULE = {
+  name: "중요한 메일만 알림",
+  description: "새 메일 → AI 분류 → 중요하면 알림",
+  trigger: { type: "mail.new", config: {} },
+  steps: [
+    {
+      id: "classify",
+      name: "중요도 분류",
+      action: "automation.ai",
+      input: {
+        action: "classify",
+        target: { kind: "mail", id: "{{trigger.mail.id}}" },
+        options: {
+          labels: ["중요", "일반"],
+          criteria:
+            "사람이 직접 보냈고 답장이나 조치가 필요하면 중요. 광고, 뉴스레터, 자동 알림은 일반.",
+        },
+      },
+    },
+    {
+      id: "notify",
+      name: "알림",
+      action: "automation.notify",
+      when: "steps.classify.label",
+      whenOp: "equals",
+      whenValue: "중요",
+      input: {
+        title: "중요 메일: {{trigger.mail.from}}",
+        body: "{{trigger.mail.subject}}\n{{steps.classify.data.reason ?? trigger.mail.snippet}}",
+        link: "{{trigger.mail.link}}",
+      },
+    },
+  ],
+  limits: { maxRunsPerHour: 60 },
+};
 
 /** 시나리오: 마지막 user 발화 → 첫 도구 호출. 도구 결과를 받으면 다음 단계 또는 마지막 답변 */
 function plan(
@@ -234,6 +273,24 @@ function plan(
     if (!called.includes("pdf_read"))
       return { tool: { name: "pdf_read", args: { input: "/Docs/회의 요약.pdf" } } };
     return { text: `PDF 내용: ${toolResults.join(" ").slice(0, 300)}` };
+  }
+  // 12단계 이후: 메일 알림을 끄고 "중요한 메일만 알림" 규칙을 만든다 (ADR 057, 쓰기 도구는 승인)
+  if (/중요한 메일/.test(user) && has("create_automation_rule")) {
+    if (!called.includes("set_notification_pref"))
+      return {
+        tool: {
+          name: "set_notification_pref",
+          args: { category: "mail.new", enabled: false },
+        },
+      };
+    if (!called.includes("create_automation_rule"))
+      return { tool: { name: "create_automation_rule", args: IMPORTANT_MAIL_RULE } };
+    const link = /\/app\/automation\?rule=[0-9a-f-]{36}/.exec(toolResults.join("\n"))?.[0];
+    return {
+      text: `새 메일 알림을 끄고 '중요한 메일만 알림' 규칙을 만들었습니다. 새 메일이 오면 AI가 중요/일반으로 나눠 중요한 메일만 알려 드립니다.${
+        link === undefined ? "" : `\n\n[규칙 보기](${link})`
+      }`,
+    };
   }
   if (/메일 확인/.test(user) && has("read_mail")) {
     if (!called.includes("read_mail"))
