@@ -339,7 +339,7 @@ test("전체 복원: 복원 전 자동 백업 → 유지보수 화면 → 다시
 test("업그레이드 탭: 버전, 새 버전 확인(기본 꺼짐), 호스트 스크립트 안내 (T14.14, T14.15)", async () => {
   await openBackup(page, "upgrade");
   const w = win(page, "backup");
-  await expect(w.getByTestId("backup-upgrade")).toContainText("버전 0.17.0");
+  await expect(w.getByTestId("backup-upgrade")).toContainText("버전 0.18.0");
   await expect(w.getByTestId("update-check-switch")).not.toBeChecked();
   await expect(w.getByTestId("upgrade-command")).toContainText("./scripts/upgrade.sh");
   await shot(page, "10-upgrade");
