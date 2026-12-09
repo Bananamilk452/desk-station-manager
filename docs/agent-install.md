@@ -18,7 +18,7 @@
    - 방화벽(ufw, firewalld, 클라우드 보안 그룹), 공유기 포트 포워딩 변경
    - `sudo`가 필요한 명령, Docker 설치, 시스템 패키지 설치
 4. **SMB(445)를 인터넷에 열지 않는다.** 내부망/VPN 전용이다.
-5. **이미지 버전은 고정한다.** `latest` 태그는 없다. `DESK_VERSION`에는 정확한 semver(예: `0.18.0`)를 쓴다.
+5. **이미지 버전은 고정한다.** `latest` 태그는 없다. `DESK_VERSION`에는 정확한 semver(예: `0.19.0`)를 쓴다.
 6. **설치 마법사는 사용자가 한다.** 패스워드, 패스키, 복구 코드는 사용자가 브라우저에서 정한다. 에이전트가 브라우저 자동화로 대신 끝내지 않는다.
 7. `POSTGRES_PASSWORD`는 **최초 기동 전에** 정하고 그 뒤로 바꾸지 않는다(이미 만들어진 DB의 비밀번호는 바뀌지 않는다).
 
@@ -122,7 +122,7 @@ chmod 600 .env
 HTTP_PORT=8080
 HTTP_BIND=127.0.0.1                 # 4.2의 방식별 값을 쓴다
 DESK_IMAGE_PREFIX=ghcr.io/bananamilk452/desk-station
-DESK_VERSION=<버전>                 # v 없이. 예: 0.18.0
+DESK_VERSION=<버전>                 # v 없이. 예: 0.19.0
 POSTGRES_PASSWORD=<생성한 값>
 TZ=Asia/Seoul
 ```
