@@ -5,7 +5,7 @@ import { Input } from "@desk/ui/components/input";
 import { Label } from "@desk/ui/components/label";
 import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
+import { CheckCheckIcon, CheckIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { agentApi, errorMessage } from "./api.ts";
 import type { AgentApproval } from "./types.ts";
@@ -54,12 +54,13 @@ export function ApprovalCard({ approval, runId }: { approval: AgentApproval; run
   const [error, setError] = useState<string | null>(null);
   const pending = approval.status === "pending";
   const decide = useMutation({
-    mutationFn: (approved: boolean) =>
+    mutationFn: ({ approved, remember }: { approved: boolean; remember?: boolean }) =>
       host.withReauth(() =>
         agentApi.decide(
           approval.id,
           approved,
           approved && approval.userFields.length > 0 ? values : undefined,
+          remember,
         ),
       ),
     onSuccess: async () => {
@@ -153,19 +154,36 @@ export function ApprovalCard({ approval, runId }: { approval: AgentApproval; run
       )}
       {pending && (
         <div className="mt-3 flex items-center gap-2">
-          <Button size="sm" onClick={() => decide.mutate(true)} disabled={decide.isPending}>
+          <Button
+            size="sm"
+            onClick={() => decide.mutate({ approved: true })}
+            disabled={decide.isPending}
+          >
             <CheckIcon />
             승인{approval.requiresReauth ? " (본인 확인)" : ""}
           </Button>
           <Button
             size="sm"
             variant="outline"
-            onClick={() => decide.mutate(false)}
+            onClick={() => decide.mutate({ approved: false })}
             disabled={decide.isPending}
           >
             <XIcon />
             거부
           </Button>
+          {approval.autoApprovable && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => decide.mutate({ approved: true, remember: true })}
+              disabled={decide.isPending}
+              title="이 대화에서는 이 도구를 다시 묻지 않고 실행합니다"
+              data-testid="approval-remember"
+            >
+              <CheckCheckIcon />
+              이 대화에서 자동 승인
+            </Button>
+          )}
           {approval.requiresReauth && (
             <span className="text-xs text-muted-foreground">
               되돌리기 어려운 동작이라 본인 확인이 필요합니다

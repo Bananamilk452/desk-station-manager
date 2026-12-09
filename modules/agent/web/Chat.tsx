@@ -151,7 +151,7 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
           <Badge
             variant="outline"
             className="gap-1"
-            title="외부 콘텐츠를 읽어 외부 도구는 항상 승인이 필요합니다"
+            title="외부 콘텐츠를 읽어 MCP 도구도 승인을 받습니다"
           >
             <AlertTriangleIcon className="size-3" />
             외부 콘텐츠를 읽음
@@ -224,7 +224,12 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
               case "decision":
                 return (
                   <div key={key} className="text-xs text-muted-foreground">
-                    {e.approved ? "승인함" : "거부함"} ({e.via === "notification" ? "알림" : "앱"})
+                    {e.remember === true
+                      ? "이 대화에서 자동 승인함"
+                      : e.approved
+                        ? "승인함"
+                        : "거부함"}{" "}
+                    ({e.via === "notification" ? "알림" : "앱"})
                   </div>
                 );
               case "memory":

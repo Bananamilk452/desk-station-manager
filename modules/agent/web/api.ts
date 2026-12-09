@@ -58,10 +58,14 @@ export const agentApi = {
   remove: (id: string) => apiRequest(`${BASE}/runs/${id}`, { method: "DELETE", schema: ok }),
   approvals: () =>
     apiRequest(`${BASE}/approvals`, { schema: z.object({ items: z.array(agentApprovalSchema) }) }),
-  decide: (id: string, approved: boolean, userInput?: Record<string, string>) =>
+  decide: (id: string, approved: boolean, userInput?: Record<string, string>, remember?: boolean) =>
     apiRequest(`${BASE}/approvals/${id}`, {
       method: "POST",
-      body: { approved, ...(userInput === undefined ? {} : { userInput }) },
+      body: {
+        approved,
+        ...(userInput === undefined ? {} : { userInput }),
+        ...(remember === true ? { remember: true } : {}),
+      },
       schema: ok,
     }),
   tools: () =>
