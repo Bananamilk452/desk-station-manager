@@ -1,4 +1,4 @@
-import type { Condition } from "@desk/shared";
+import { CONDITION_OP_LABEL, type AutomationStep, type Condition } from "@desk/shared";
 
 // 자동화 템플릿 변수 (SPEC 7.20, T12.7). `{{trigger.mail.subject}}`, `{{steps.summary.text}}`, `{{now.date}}`.
 // - 없는 변수는 오류다 (빈 문자열로 넘어가지 않는다). `{{a ?? b}}`는 앞에서부터 값이 있는 것을 쓴다.
@@ -215,6 +215,26 @@ export function present(v: unknown): boolean {
   if (v === undefined || v === null || v === "" || v === false) return false;
   if (Array.isArray(v)) return v.length > 0;
   return true;
+}
+
+/**
+ * 단계 실행 조건 (`when`, `whenOp`, `whenValue`). 비교 방식이 없으면 "값 있음"이다.
+ * 건너뛸 때는 결과 화면에 쓸 이유를 준다.
+ */
+export function stepWhen(
+  step: Pick<AutomationStep, "when" | "whenOp" | "whenValue">,
+  scope: TemplateScope,
+): { run: true } | { run: false; reason: string } {
+  if (step.when === undefined) return { run: true };
+  const op = step.whenOp ?? "exists";
+  const value = step.whenValue ?? "";
+  if (conditionsMatch([{ path: step.when, op, value }], scope)) return { run: true };
+  if (op === "exists") return { run: false, reason: `{{${step.when}}} 값이 없어 건너뜀` };
+  const shown = value.length > 40 ? `${value.slice(0, 40)}…` : value;
+  return {
+    run: false,
+    reason: `{{${step.when}}} ${CONDITION_OP_LABEL[op]}${op === "not_exists" ? "" : ` "${shown}"`} 조건이 맞지 않아 건너뜀`,
+  };
 }
 
 /** 규칙 조건 (모두 맞아야 한다). 정규식은 길이를 제한하고 잘못된 식은 "맞지 않음"으로 본다 */

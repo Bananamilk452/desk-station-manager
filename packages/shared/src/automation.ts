@@ -147,6 +147,9 @@ export const stepSchema = z.object({
     .max(200)
     .regex(/^(trigger|steps)(\.[A-Za-z0-9_]+)+$/, "trigger. 또는 steps.로 시작하는 변수 경로")
     .optional(),
+  /** `when` 값을 비교한다 (예: `steps.classify.label` 같음 `중요`). 없으면 "값 있음" */
+  whenOp: z.enum(CONDITION_OPS).optional(),
+  whenValue: z.string().max(500).optional(),
   /** 동작 입력. 문자열 안의 `{{trigger.x}}`, `{{steps.<id>.x}}`는 실행 때 채운다 */
   input: z.record(z.string(), z.unknown()).default({}),
 });
@@ -184,6 +187,12 @@ export const ruleInputSchema = z
       if (seen.has(s.id))
         ctx.addIssue({ code: "custom", path: ["steps", i, "id"], message: "단계 ID가 겹칩니다" });
       seen.add(s.id);
+      if (s.when === undefined && (s.whenOp !== undefined || s.whenValue !== undefined))
+        ctx.addIssue({
+          code: "custom",
+          path: ["steps", i, "when"],
+          message: "비교할 변수 경로(when)가 필요합니다",
+        });
     });
   });
 export type RuleInput = z.input<typeof ruleInputSchema>;

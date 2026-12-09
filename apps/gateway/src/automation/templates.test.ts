@@ -6,6 +6,7 @@ import {
   nowScope,
   refs,
   render,
+  stepWhen,
   TemplateError,
   type TemplateScope,
 } from "./templates.ts";
@@ -92,6 +93,40 @@ describe("conditionsMatch", () => {
     expect(
       conditionsMatch([{ path: "trigger.mail.subject", op: "matches", value: "^회의" }], scope),
     ).toBe(true);
+  });
+});
+
+describe("stepWhen", () => {
+  const s: TemplateScope = {
+    ...scope,
+    steps: { ...scope.steps, classify: { label: "중요", data: { confidence: 0.9 } } },
+  };
+
+  it("조건이 없으면 실행하고, 비교 방식이 없으면 값이 있을 때만 실행한다", () => {
+    expect(stepWhen({}, s)).toEqual({ run: true });
+    expect(stepWhen({ when: "steps.extract.events.0" }, s)).toEqual({ run: true });
+    expect(stepWhen({ when: "trigger.mail.snippet" }, s)).toEqual({
+      run: false,
+      reason: "{{trigger.mail.snippet}} 값이 없어 건너뜀",
+    });
+  });
+
+  it("분류 결과를 비교해 실행 여부를 정한다 (대소문자 무시)", () => {
+    expect(
+      stepWhen({ when: "steps.classify.label", whenOp: "equals", whenValue: "중요" }, s),
+    ).toEqual({ run: true });
+    const skip = stepWhen({ when: "steps.classify.label", whenOp: "equals", whenValue: "일반" }, s);
+    expect(skip).toEqual({
+      run: false,
+      reason: '{{steps.classify.label}} 같음 "일반" 조건이 맞지 않아 건너뜀',
+    });
+    expect(
+      stepWhen({ when: "steps.classify.label", whenOp: "not_equals", whenValue: "일반" }, s).run,
+    ).toBe(true);
+    expect(
+      stepWhen({ when: "trigger.mail.from", whenOp: "equals", whenValue: "A@B.com" }, s).run,
+    ).toBe(true);
+    expect(stepWhen({ when: "steps.classify.missing", whenOp: "not_exists" }, s).run).toBe(true);
   });
 });
 

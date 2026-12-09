@@ -41,7 +41,7 @@ const PROMPT_VERSION: Record<AiActionId, string> = {
   summarize: "1",
   translate: "1",
   reply_draft: "1",
-  classify: "1",
+  classify: "2",
   extract: "1",
   proofread: "1",
 };
@@ -113,10 +113,14 @@ export function planAction(
       const labels = Array.isArray(options["labels"])
         ? options["labels"].filter((x): x is string => typeof x === "string")
         : input.labels;
+      // 사용자가 정한 분류 기준 (자동화 규칙/AI 액션 옵션). 외부 콘텐츠가 아니다
+      const criteria = str("criteria", "").trim().slice(0, 1000);
       return {
         purpose: "fast",
         promptVersion: v,
-        system: `${BASE_RULES}\n내용을 라벨 목록 중 정확히 하나로 분류한다. 출력은 JSON 하나만: {"label": "<라벨>", "confidence": 0~1, "reason": "<한 문장>"}`,
+        system: `${BASE_RULES}\n내용을 라벨 목록 중 정확히 하나로 분류한다.${
+          criteria === "" ? "" : `\n사용자가 정한 분류 기준:\n${neutralizeTags(criteria)}`
+        }\n출력은 JSON 하나만: {"label": "<라벨>", "confidence": 0~1, "reason": "<한 문장>"}`,
         prompt: `[AI 액션: classify]\n라벨 목록: ${JSON.stringify(labels)}\n\n${content}`,
         maxOutputTokens: 300,
       };

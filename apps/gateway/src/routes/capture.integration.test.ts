@@ -267,10 +267,12 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("share targets, api tokens, cap
     const { secret, token } = await issue();
     // 토큰 없음/틀림 → 401, 세션 쿠키로는 열리지 않는다
     expect((await shortcut({ json: { kind: "note", text: "x" } })).status).toBe(401);
-    expect(
-      (await shortcut({ token: `${secret.slice(0, -1)}A`, json: { kind: "note", text: "x" } }))
-        .status,
-    ).toBe(401);
+    // 마지막 글자는 4비트만 담아 16가지뿐이라 "A"로 바꿔도 그대로일 수 있다. 가운데 글자를 확실히 다른 값으로 바꾼다
+    const i = 20;
+    const tampered = `${secret.slice(0, i)}${secret[i] === "A" ? "B" : "A"}${secret.slice(i + 1)}`;
+    expect((await shortcut({ token: tampered, json: { kind: "note", text: "x" } })).status).toBe(
+      401,
+    );
     const withCookie = await h.app.request(`${ORIGIN}/api/capture`, {
       method: "POST",
       headers: {
