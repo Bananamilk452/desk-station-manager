@@ -69,7 +69,9 @@ import {
   CORE_ACTION_DEFS,
   CORE_TRIGGER_DEFS,
   notifyInputSchema,
+  webhookSendInputSchema,
 } from "./core-defs.ts";
+import type { DestinationService } from "./destinations.ts";
 import { allowlistChanged, allowlistErrors, decideMode } from "./policy.ts";
 import { describeSchedule, isValidTimeZone, nextRuns, ScheduleError, toCron } from "./schedule.ts";
 import {
@@ -117,7 +119,7 @@ interface ActionEntry {
   moduleId: string;
   name: string;
   description: string | null;
-  kind: "tool" | "notify" | "ai" | "agent";
+  kind: "tool" | "notify" | "ai" | "agent" | "webhook";
   tool: string | null;
 }
 
@@ -199,6 +201,8 @@ export interface AutomationServiceDeps {
   agent: AgentService;
   resources: ModuleResources;
   aiPolicy: AiPolicyService;
+  /** 웹훅 보내기 대상 (ADR 056) */
+  destinations: DestinationService;
   settings: () => Promise<Record<string, unknown>>;
   timezone: () => Promise<string>;
   publicOrigin: () => Promise<string | null>;
@@ -468,7 +472,9 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
           ? ("notify" as const)
           : a.id === CORE_ACTIONS.ai
             ? ("ai" as const)
-            : ("agent" as const),
+            : a.id === CORE_ACTIONS.webhook
+              ? ("webhook" as const)
+              : ("agent" as const),
       tool: null,
     })),
     ...deps.moduleDefs().actions.map((a) => ({
@@ -539,6 +545,13 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
         else
           for (const t of p.data.tools)
             if (!tools.has(t)) errors.push(`${label}: 없는 도구입니다 (${t})`);
+      } else if (a.kind === "webhook") {
+        // 🔒 보낼 곳은 등록한 대상 ID 그대로여야 한다 (변수로 고를 수 없다, ADR 056)
+        const dest = step.input["destination"];
+        if (typeof dest !== "string" || dest.includes("{{"))
+          errors.push(`${label}: 보낼 곳을 골라 주세요 (변수는 쓸 수 없습니다)`);
+        else if ((await deps.destinations.get(dest)) === null)
+          errors.push(`${label}: 등록된 보낼 곳이 아닙니다`);
       }
       for (const bad of malformed(step.input))
         errors.push(`${label}: 변수 형식이 올바르지 않습니다 ("${bad}")`);
@@ -946,6 +959,79 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
     };
   };
 
+  /**
+   * 🔒 웹훅 보내기 (ADR 056): 등록한 대상으로만, 대상 ID는 변수로 바꿀 수 없다.
+   * 보낼 곳이 고정이라 알림처럼 자동 실행한다 (외부 콘텐츠를 읽은 실행도 같다).
+   */
+  const runWebhook = async (env: StepEnv, step: AutomationStep): Promise<StepOutcome> => {
+    const rawDest = step.input["destination"];
+    if (typeof rawDest !== "string" || rawDest.includes("{{"))
+      throw new StepError("보낼 곳은 등록한 대상을 직접 골라야 합니다");
+    const input = parseCore(webhookSendInputSchema, step.input, env.scope);
+    const dest = await deps.destinations.get(input.destination);
+    if (dest === null) throw new StepError("보낼 곳을 찾을 수 없습니다 (지워졌을 수 있습니다)");
+    let link = input.link?.trim();
+    if (link?.startsWith("/")) {
+      const origin = ((await deps.publicOrigin()) ?? "").replace(/\/$/, "");
+      link = origin === "" ? undefined : `${origin}${link}`;
+    }
+    const msg = {
+      title: input.title,
+      message: input.message,
+      link: link === "" ? undefined : link,
+      payload: input.payload,
+      meta: { rule: env.scope.rule, runId: env.runId },
+    };
+    if (env.dry)
+      return {
+        kind: "preview",
+        preview: {
+          title: `웹훅 보내기: ${dest.name}`,
+          fields: [
+            { label: "보낼 곳", value: `${dest.name} (${dest.kind})` },
+            ...(msg.title === undefined ? [] : [{ label: "제목", value: msg.title }]),
+            ...(msg.message === undefined
+              ? []
+              : [{ label: "메시지", value: msg.message.slice(0, 2000) }]),
+            ...(msg.link === undefined ? [] : [{ label: "링크", value: msg.link }]),
+          ],
+          ...(msg.payload === undefined
+            ? {}
+            : { diff: truncate(JSON.stringify(msg.payload, null, 2), 4000) }),
+        },
+        output: { dryRun: true },
+        risk: null,
+        mode: "auto",
+        tool: null,
+      };
+    let status: number;
+    try {
+      status = (await deps.destinations.send(dest.id, msg, env.signal)).status;
+    } catch (err) {
+      await deps.audit.record({
+        action: "automation.webhook.send",
+        target: dest.id,
+        success: false,
+        meta: { runId: env.runId, ruleId: env.ruleId, step: step.id, kind: dest.kind },
+      });
+      throw new StepError(errorText(err));
+    }
+    await deps.audit.record({
+      action: "automation.webhook.send",
+      target: dest.id,
+      meta: { runId: env.runId, ruleId: env.ruleId, step: step.id, kind: dest.kind, status },
+    });
+    return {
+      kind: "done",
+      output: { sent: true, status, destination: dest.name },
+      summary: `${dest.name}로 보냄 (HTTP ${status})`,
+      untrusted: false,
+      risk: null,
+      mode: "auto",
+      tool: null,
+    };
+  };
+
   const runAi = async (env: StepEnv, step: AutomationStep): Promise<StepOutcome> => {
     const input = parseCore(aiInputSchema, step.input, env.scope);
     await checkAi(env);
@@ -1094,6 +1180,8 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
     switch (action.kind) {
       case "notify":
         return runNotify(env, step);
+      case "webhook":
+        return runWebhook(env, step);
       case "ai":
         return runAi(env, step);
       case "agent":
@@ -1738,6 +1826,23 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
     settings,
     catalog: async () => {
       const tools = await toolMap();
+      const dests = await deps.destinations.list();
+      const coreSchema = (id: string) => {
+        const s = jsonSchemaOf(CORE_ACTION_DEFS.find((d) => d.id === id)?.input ?? z.object({}));
+        if (id !== CORE_ACTIONS.webhook) return s;
+        // 보낼 곳은 등록한 대상 중에서 고른다 (화면은 oneOf를 선택 상자로 그린다)
+        const props = rec(s["properties"]);
+        return {
+          ...s,
+          properties: {
+            ...props,
+            destination: {
+              ...rec(props["destination"]),
+              oneOf: dests.map((d) => ({ const: d.id, title: `${d.name} (${d.kind})` })),
+            },
+          },
+        };
+      };
       return {
         triggers: triggers().map((t) => ({
           id: t.id,
@@ -1758,10 +1863,8 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
                 name: a.name,
                 description: a.description,
                 tool: null,
-                risk: a.kind === "notify" ? null : ("read" as const),
-                inputSchema: jsonSchemaOf(
-                  CORE_ACTION_DEFS.find((d) => d.id === a.id)?.input ?? z.object({}),
-                ),
+                risk: a.kind === "notify" || a.kind === "webhook" ? null : ("read" as const),
+                inputSchema: coreSchema(a.id),
               },
             ];
           const t = a.tool === null ? undefined : tools.get(a.tool);

@@ -107,6 +107,30 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
     },
   },
   {
+    id: "mail-to-webhook",
+    title: "새 메일 → Discord/Slack 알림",
+    description:
+      "새 메일이 오면 보낸 사람과 제목을 웹훅으로 보낸다 ('보낼 곳' 탭에서 대상을 먼저 등록)",
+    rule: {
+      name: "새 메일 → 웹훅",
+      description: "보낸 사람/제목/미리보기를 등록한 웹훅으로",
+      trigger: { type: "mail.new", config: {} },
+      steps: [
+        {
+          id: "send",
+          name: "웹훅 보내기",
+          action: "automation.send_webhook",
+          input: {
+            destination: "",
+            title: "📧 {{trigger.mail.subject}}",
+            message: "{{trigger.mail.from}}\n{{trigger.mail.snippet}}",
+            link: "{{trigger.mail.link}}",
+          },
+        },
+      ],
+    },
+  },
+  {
     id: "inbox-file",
     title: "받은 파일 정리 알림",
     description: "/Inbox 폴더에 파일이 생기면 알림을 보낸다",

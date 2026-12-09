@@ -18,6 +18,7 @@ import type { PushSender } from "../notifications/service.ts";
 import type { KdeconnectClient } from "../kdeconnect/client.ts";
 import type { TerminalClient } from "../terminal/client.ts";
 import type { SourceId } from "@desk/backup/contract";
+import type { Poster } from "../automation/outbound.ts";
 import type { BackupClient } from "../backup/client.ts";
 
 // gateway 통합 테스트 도구: 빈 DB + 코어 + 앱 + 쿠키를 기억하는 클라이언트.
@@ -148,6 +149,8 @@ export async function createHarness(
     backupClient?: BackupClient;
     backupVolumes?: Partial<Record<SourceId, string>>;
     onExit?: () => void;
+    /** 자동화 웹훅 보내기 HTTP 요청 (ADR 056) */
+    webhookPoster?: Poster;
   } = {},
 ): Promise<Harness> {
   const url = process.env["TEST_DATABASE_URL"];
@@ -193,6 +196,7 @@ export async function createHarness(
       },
     },
     ...(opts.backupClient === undefined ? {} : { backupClient: opts.backupClient }),
+    ...(opts.webhookPoster === undefined ? {} : { webhookPoster: opts.webhookPoster }),
     lifecycle: {
       pauseWorkers: () => Promise.resolve(),
       resumeWorkers: () => Promise.resolve(),

@@ -142,6 +142,27 @@ export const agentInputSchema = z.object({
     .describe("쓸 수 있는 도구. 비우면 읽기 도구만"),
 });
 
+export const webhookSendInputSchema = z.object({
+  destination: z
+    .uuid()
+    .meta({ title: "보낼 곳", description: "자동화 앱 '보낼 곳' 탭에서 등록한 대상" }),
+  title: z.string().max(500).optional().meta({ title: "제목", description: "선택" }),
+  message: z
+    .string()
+    .max(20_000)
+    .optional()
+    .meta({ title: "메시지", description: "예: {{trigger.mail.from}}: {{trigger.mail.subject}}" }),
+  link: z
+    .string()
+    .max(2048)
+    .optional()
+    .meta({ title: "링크", description: "선택. /app/…로 시작하면 이 서버 주소를 붙인다" }),
+  payload: z.record(z.string(), z.unknown()).optional().meta({
+    title: "JSON 본문",
+    description: "일반 JSON 대상만. 비우면 {title, message, link, rule, runId}",
+  }),
+});
+
 export interface CoreActionDef {
   id: string;
   name: string;
@@ -155,6 +176,12 @@ export const CORE_ACTION_DEFS: CoreActionDef[] = [
     name: "알림 보내기",
     description: "토스트/Push 알림 (자동화 알림 카테고리)",
     input: notifyInputSchema,
+  },
+  {
+    id: CORE_ACTIONS.webhook,
+    name: "웹훅 보내기",
+    description: "등록한 Discord/Slack/Telegram/JSON 웹훅으로 메시지를 보낸다",
+    input: webhookSendInputSchema,
   },
   {
     id: CORE_ACTIONS.ai,

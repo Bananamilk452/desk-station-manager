@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { RULE_TEMPLATES } from "../shared/templates.ts";
 import { automationApi } from "./api.ts";
 import { errorMessage, formatDate, StatusBadge } from "./common.tsx";
+import { Destinations } from "./Destinations.tsx";
 import { draftOf, emptyDraft, RuleEditor, type Draft } from "./RuleEditor.tsx";
 import { RunDetailView, RunList } from "./Runs.tsx";
 
@@ -28,8 +29,12 @@ type Selection = { kind: "rule"; id: string } | { kind: "new"; draft: Draft; key
 export default function AutomationApp({ params, windowId }: AppProps) {
   const host = useHost();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"rules" | "runs">(
-    params["tab"] === "runs" || params["run"] !== undefined ? "runs" : "rules",
+  const [tab, setTab] = useState<"rules" | "runs" | "destinations">(
+    params["tab"] === "runs" || params["run"] !== undefined
+      ? "runs"
+      : params["tab"] === "destinations"
+        ? "destinations"
+        : "rules",
   );
   const [sel, setSel] = useState<Selection>(null);
   const [runId, setRunId] = useState<string | null>(params["run"] ?? null);
@@ -99,13 +104,19 @@ export default function AutomationApp({ params, windowId }: AppProps) {
     >
       <header className="flex items-center gap-3 border-b px-3 py-2">
         <ZapIcon className="size-4 shrink-0 text-primary" />
-        <Tabs value={tab} onValueChange={(v) => setTab(v === "runs" ? "runs" : "rules")}>
+        <Tabs
+          value={tab}
+          onValueChange={(v) =>
+            setTab(v === "runs" ? "runs" : v === "destinations" ? "destinations" : "rules")
+          }
+        >
           <TabsList>
             <TabsTrigger value="rules">규칙</TabsTrigger>
             <TabsTrigger value="runs">
               실행 기록
               {pending > 0 && <Badge className="ml-1.5 h-4 px-1 text-[10px]">{pending}</Badge>}
             </TabsTrigger>
+            <TabsTrigger value="destinations">보낼 곳</TabsTrigger>
           </TabsList>
         </Tabs>
         <label
@@ -122,7 +133,9 @@ export default function AutomationApp({ params, windowId }: AppProps) {
           모든 자동화가 멈춰 있습니다. 새 트리거는 실행하지 않습니다.
         </div>
       )}
-      {tab === "rules" ? (
+      {tab === "destinations" ? (
+        <Destinations narrow={narrow} />
+      ) : tab === "rules" ? (
         <div className="flex min-h-0 flex-1">
           <aside
             className={cn(

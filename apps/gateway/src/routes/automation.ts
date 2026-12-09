@@ -126,5 +126,35 @@ export function automationRoutes(core: Core) {
         await core.automation.stopRun(c.req.valid("param").id);
         return c.json({ ok: true });
       })
+      // 웹훅 보내기 대상 (ADR 056). 🔒 만들기/고치기는 서비스가 재인증을 요구한다. URL/토큰은 응답에 없다
+      .get("/destinations", async (c) =>
+        c.json({ items: await core.automationDestinations.list() }),
+      )
+      .post("/destinations", validate("json", z.record(z.string(), z.unknown())), async (c) =>
+        c.json(
+          await core.automationDestinations.create(c.req.valid("json"), mutation(c, core)),
+          201,
+        ),
+      )
+      .put(
+        "/destinations/:id",
+        validate("param", idParam),
+        validate("json", z.record(z.string(), z.unknown())),
+        async (c) =>
+          c.json(
+            await core.automationDestinations.update(
+              c.req.valid("param").id,
+              c.req.valid("json"),
+              mutation(c, core),
+            ),
+          ),
+      )
+      .delete("/destinations/:id", validate("param", idParam), async (c) => {
+        await core.automationDestinations.remove(c.req.valid("param").id, mutation(c, core));
+        return c.json({ ok: true });
+      })
+      .post("/destinations/:id/test", validate("param", idParam), async (c) =>
+        c.json(await core.automationDestinations.test(c.req.valid("param").id, mutation(c, core))),
+      )
   );
 }

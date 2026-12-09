@@ -41,6 +41,15 @@ function enumOf(s: Json): string[] | null {
   return null;
 }
 
+/** `oneOf: [{ const, title }]` → 이름 붙은 선택지 (예: 웹훅 보낼 곳) */
+function choicesOf(s: Json): Array<{ value: string; label: string }> | null {
+  if (!Array.isArray(s["oneOf"])) return null;
+  return s["oneOf"].filter(isObj).flatMap((o) => {
+    const v = str(o["const"]);
+    return v === undefined ? [] : [{ value: v, label: str(o["title"]) ?? v }];
+  });
+}
+
 export function SchemaForm({
   schema,
   value,
@@ -130,6 +139,24 @@ function Field({
   const options = enumOf(schema);
   const placeholder =
     schema["default"] === undefined ? "" : (JSON.stringify(schema["default"]) ?? "");
+  const choices = choicesOf(schema);
+  if (choices !== null)
+    return choices.length === 0 ? (
+      <p className="pt-1.5 text-xs text-muted-foreground">선택할 항목이 없습니다.</p>
+    ) : (
+      <Select value={typeof value === "string" ? value : ""} onValueChange={(v) => onChange(v)}>
+        <SelectTrigger id={id} className="h-8 w-full">
+          <SelectValue placeholder="선택" />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    );
   if (options !== null)
     return (
       <Select value={typeof value === "string" ? value : ""} onValueChange={(v) => onChange(v)}>

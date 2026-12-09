@@ -17,7 +17,73 @@ export const CORE_ACTIONS = {
   notify: "automation.notify",
   ai: "automation.ai",
   agent: "automation.agent",
+  webhook: "automation.send_webhook",
 } as const;
+
+// ── 웹훅 보내기 대상 (ADR 056) ──
+// URL/토큰은 서버에서 암호화해 두고 응답에는 가린 주소만 준다. 규칙은 대상 ID만 가리킨다.
+
+export const DESTINATION_KINDS = ["discord", "slack", "telegram", "json"] as const;
+export type DestinationKind = (typeof DESTINATION_KINDS)[number];
+export const DESTINATION_KIND_LABEL: Record<DestinationKind, string> = {
+  discord: "Discord",
+  slack: "Slack",
+  telegram: "Telegram",
+  json: "일반 JSON",
+};
+
+const destName = z.string().trim().min(1).max(60);
+const destUrl = z.string().trim().min(1).max(2048);
+export const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,64}$/;
+const destHeaders = z
+  .record(z.string().regex(HEADER_NAME_RE, "헤더 이름은 영문/숫자/-만"), z.string().max(2000))
+  .refine((h) => Object.keys(h).length <= 10, "헤더는 10개까지");
+export const TELEGRAM_TOKEN_RE = /^\d{1,20}:[A-Za-z0-9_-]{20,100}$/;
+export const TELEGRAM_CHAT_RE = /^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
+
+/** 대상 만들기. 고칠 때는 비밀 칸(url, botToken, headers)을 비우면 이전 값을 그대로 쓴다 */
+export const destinationInputSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("discord"),
+    name: destName,
+    url: destUrl.optional(),
+    allowPrivate: z.boolean().default(false),
+  }),
+  z.object({
+    kind: z.literal("slack"),
+    name: destName,
+    url: destUrl.optional(),
+    allowPrivate: z.boolean().default(false),
+  }),
+  z.object({
+    kind: z.literal("telegram"),
+    name: destName,
+    botToken: z.string().trim().regex(TELEGRAM_TOKEN_RE, "봇 토큰 형식이 아닙니다").optional(),
+    chatId: z.string().trim().regex(TELEGRAM_CHAT_RE, "숫자 chat ID 또는 @채널"),
+  }),
+  z.object({
+    kind: z.literal("json"),
+    name: destName,
+    url: destUrl.optional(),
+    headers: destHeaders.optional(),
+    allowPrivate: z.boolean().default(false),
+  }),
+]);
+export type DestinationInput = z.input<typeof destinationInputSchema>;
+
+export const destinationSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  kind: z.enum(DESTINATION_KINDS),
+  allowPrivate: z.boolean(),
+  /** 가린 주소 (예: `discord.com/api/webhooks/…`) */
+  target: z.string(),
+  /** 일반 JSON: 헤더 이름만 (값은 주지 않는다) */
+  headerNames: z.array(z.string()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type AutomationDestination = z.infer<typeof destinationSchema>;
 
 export const scheduleConfigSchema = z.object({
   /** `simple`: 매일/평일/매주 + 시각, `cron`: cron 식 */

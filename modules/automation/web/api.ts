@@ -1,11 +1,13 @@
 import { apiRequest } from "@desk/module-sdk/web";
 import {
   catalogSchema,
+  destinationSchema,
   dryRunResultSchema,
   ruleSchema,
   runDetailSchema,
   runSummarySchema,
   settingsResponseSchema,
+  type DestinationInput,
   type RuleInput,
 } from "@desk/shared";
 import { z } from "zod";
@@ -56,6 +58,24 @@ export const automationApi = {
   decide: (id: string, approved: boolean) =>
     apiRequest(`${base}/runs/${id}/decide`, { method: "POST", body: { approved } }),
   stop: (id: string) => apiRequest(`${base}/runs/${id}/stop`, { method: "POST" }),
+  destinations: () =>
+    apiRequest(`${base}/destinations`, {
+      schema: z.object({ items: z.array(destinationSchema) }),
+    }),
+  createDestination: (input: DestinationInput) =>
+    apiRequest(`${base}/destinations`, { method: "POST", body: input, schema: destinationSchema }),
+  updateDestination: (id: string, input: DestinationInput) =>
+    apiRequest(`${base}/destinations/${id}`, {
+      method: "PUT",
+      body: input,
+      schema: destinationSchema,
+    }),
+  removeDestination: (id: string) => apiRequest(`${base}/destinations/${id}`, { method: "DELETE" }),
+  testDestination: (id: string) =>
+    apiRequest(`${base}/destinations/${id}/test`, {
+      method: "POST",
+      schema: z.object({ status: z.number() }),
+    }),
   settings: () => apiRequest("/api/settings/automation", { schema: settingsResponseSchema }),
   saveSettings: (values: Record<string, unknown>) =>
     apiRequest("/api/settings/automation", { method: "PUT", body: { values } }),

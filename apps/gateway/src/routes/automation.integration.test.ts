@@ -23,6 +23,7 @@ import { serverModule as tasksModule } from "@desk/module-tasks/server";
 import type { AutomationRule, DryRunResult, RunDetail, RuleInput } from "@desk/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import type { PostRequest, PostResponse } from "../automation/outbound.ts";
 import { signBody } from "../automation/webhook.ts";
 import {
   completeSetup,
@@ -185,6 +186,15 @@ const testModule = defineServerModule({
   }),
 });
 
+// 웹훅 보내기: 실제 네트워크 대신 요청을 기록한다
+const posted: PostRequest[] = [];
+let postReply: PostResponse = { status: 204, retryAfter: null, body: "" };
+const webhookStep = (destination: string) => ({
+  id: "send",
+  action: "automation.send_webhook",
+  input: { destination, title: "핑", message: "{{trigger.ping.text}}" },
+});
+
 const pingRule = (over: Partial<RuleInput> = {}): RuleInput => ({
   name: "핑 규칙",
   trigger: { type: "autotest.ping", config: {} },
@@ -240,7 +250,13 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
     script = [];
     agentTools.length = 0;
     makeLabel = "A";
+    posted.length = 0;
+    postReply = { status: 204, retryAfter: null, body: "" };
     h = await createHarness({
+      webhookPoster: (req) => {
+        posted.push(req);
+        return Promise.resolve(postReply);
+      },
       modules: [
         notesModule,
         tasksModule,
@@ -761,5 +777,76 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
         and(eq(schema.automationRuns.ruleId, rule.id), eq(schema.automationRuns.status, "failed")),
       );
     expect(runsDb).toHaveLength(1);
+  });
+
+  it("🔒 웹훅 보내기 (ADR 056): 대상 재인증·비밀 비노출, 변수 대상 거부, 외부 콘텐츠 실행에서도 자동, 드라이런 무전송", async () => {
+    const token = "SECRET_DISCORD_TOKEN_abcdef0123";
+    const url = `https://discord.com/api/webhooks/123/${token}`;
+    const dest = { kind: "discord", name: "디스코드", url };
+    const noReauth = await client.json("POST", "/api/automation/destinations", dest);
+    expect(noReauth.body).toMatchObject({ error: { code: "REAUTH_REQUIRED" } });
+    await reauth(true);
+    const created = await client.json<{ id: string; target: string }>(
+      "POST",
+      "/api/automation/destinations",
+      dest,
+    );
+    expect(created.status).toBe(201);
+    const id = created.body.id;
+    const list = await client.json("GET", "/api/automation/destinations");
+    expect(JSON.stringify([created.body, list.body])).not.toContain(token);
+    const catalog = await client.json<{
+      actions: Array<{ id: string; risk: string | null; inputSchema: Record<string, unknown> }>;
+    }>("GET", "/api/automation/catalog");
+    const action = catalog.body.actions.find((a) => a.id === "automation.send_webhook");
+    expect(action?.risk).toBeNull();
+    expect(JSON.stringify(action?.inputSchema)).toContain(id);
+    await reauth(false);
+
+    const step = webhookStep;
+    const templated = await client.json("POST", "/api/automation/rules", {
+      ...pingRule({ trigger: { type: "autotest.ext", config: {} } }),
+      steps: [step("{{trigger.ping.text}}")],
+    });
+    expect(JSON.stringify(templated.body)).toContain("변수는 쓸 수 없습니다");
+    const unknown = await client.json("POST", "/api/automation/rules", {
+      ...pingRule({ trigger: { type: "autotest.ext", config: {} } }),
+      steps: [step("00000000-0000-4000-8000-000000000099")],
+    });
+    expect(JSON.stringify(unknown.body)).toContain("등록된 보낼 곳이 아닙니다");
+
+    const ruleInput = pingRule({
+      trigger: { type: "autotest.ext", config: {} },
+      steps: [step(id)],
+    });
+    const dry = await client.json<DryRunResult>("POST", "/api/automation/dry-run", {
+      rule: ruleInput,
+      event: { ping: { text: "x" } },
+    });
+    expect(dry.body.steps[0]?.status).toBe("preview");
+    expect(posted).toHaveLength(0);
+
+    const rule = await create(ruleInput);
+    ping("@everyone 긴급", "autotest.ext");
+    const r = await lastRun(rule.id, "completed");
+    expect(r.tainted).toBe(true);
+    expect(r.steps[0]).toMatchObject({ status: "done", mode: "auto" });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.url.href).toBe(url);
+    expect(JSON.parse(posted[0]?.body ?? "{}")).toMatchObject({
+      embeds: [{ title: "핑", description: "@everyone 긴급" }],
+      allowed_mentions: { parse: [] },
+    });
+
+    // 실패하면 단계가 실패하고, 오류/감사 로그에 URL이 없다
+    postReply = { status: 404, retryAfter: null, body: `{"message":"Unknown Webhook ${url}"}` };
+    ping("두 번째", "autotest.ext");
+    const failed = await lastRun(rule.id, "failed");
+    expect(failed.steps[0]?.error).toContain("404");
+    expect(JSON.stringify(failed)).not.toContain(token);
+    const audit = await h.core.db.select().from(schema.auditLog);
+    expect(audit.filter((a) => a.action === "automation.webhook.send")).toHaveLength(2);
+    expect(audit.some((a) => a.action === "automation.destination.create")).toBe(true);
+    expect(JSON.stringify(audit)).not.toContain(token);
   });
 });

@@ -79,6 +79,8 @@ import {
   createAutomationService,
   type AutomationService,
 } from "../automation/service.ts";
+import { createDestinationService, type DestinationService } from "../automation/destinations.ts";
+import { createPinnedPoster, type Poster } from "../automation/outbound.ts";
 import {
   extractSkillDirectives,
   loadSkillCatalog,
@@ -293,6 +295,8 @@ export interface Core {
   share: ShareService;
   /** 자동화 (12단계, ADR 050) */
   automation: AutomationService;
+  /** 자동화 웹훅 보내기 대상 (ADR 056) */
+  automationDestinations: DestinationService;
   /** PWA 공유 타깃 저장 (13단계, ADR 053) */
   shareTargets: ShareTargetService;
   /** 빠른 메모 + API 토큰 (13단계, ADR 053) */
@@ -339,6 +343,8 @@ export interface CreateCoreOptions {
   masterKeyBytes?: Uint8Array;
   /** 테스트: backup 서비스 클라이언트 (config.backup보다 우선) */
   backupClient?: BackupClient;
+  /** 테스트: 자동화 웹훅 보내기 HTTP 요청 */
+  webhookPoster?: Poster;
   /** 프로세스 수명 제어 (main.ts). 유지보수 모드에서 워커를 멈추고, 전체 복원 뒤 다시 시작한다 */
   lifecycle?: {
     pauseWorkers: () => Promise<void>;
@@ -752,6 +758,11 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     await agent.execute(runId);
   });
 
+  const automationDestinations = createDestinationService({
+    secrets,
+    audit,
+    poster: opts.webhookPoster ?? createPinnedPoster(),
+  });
   const automation = createAutomationService({
     db,
     logger: logger.child({ svc: "automation" }),
@@ -764,6 +775,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     agent,
     resources,
     aiPolicy,
+    destinations: automationDestinations,
     settings: () => settings.getValues(AUTOMATION_MODULE_ID),
     timezone: async () => (await owner.get())?.timezone ?? "UTC",
     publicOrigin,
@@ -1080,6 +1092,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     versions,
     share,
     automation,
+    automationDestinations,
     shareTargets,
     capture,
     backup,
