@@ -811,7 +811,7 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
     });
   });
 
-  it("🔒 에이전트 자동화 도구: 승인 후에만 규칙/알림 설정을 바꾸고, 오염된 대화와 자동화 단계에서는 쓸 수 없다 (ADR 057)", async () => {
+  it("🔒 에이전트 자동화 도구: 승인 후에만 규칙/알림 설정을 바꾸고, 오염된 대화는 경고와 함께 묻고, 자동화 단계에서는 쓸 수 없다 (ADR 057, 058)", async () => {
     const ruleInput = pingRule({
       name: "에이전트가 만든 규칙",
       steps: [
@@ -896,7 +896,7 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
         : null;
     });
 
-    // 3) 외부 콘텐츠를 읽은 대화: 승인해도 만들지 않는다
+    // 3) 외부 콘텐츠를 읽은 대화: 거부하지 않고 경고가 붙은 승인 카드로 묻는다 (ADR 058)
     await h.core.db.delete(schema.agentApprovals);
     script = [
       { tool: "peek_thing", input: {} },
@@ -910,6 +910,15 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
       const rows = await h.core.db.select().from(schema.agentApprovals);
       return rows.length > 0 ? rows : null;
     });
+    expect(ta).toMatchObject({ toolName: "create_automation_rule", requiresReauth: false });
+    expect(ta?.preview.summary).toContain("외부 콘텐츠");
+    expect(ta?.preview.title).not.toContain("거부됨");
+    // 자동 승인은 MCP 도구에만 있다
+    const noRemember = await client.json("POST", `/api/agent/approvals/${ta?.id ?? ""}`, {
+      approved: true,
+      remember: true,
+    });
+    expect(noRemember.status).toBe(400);
     await client.json("POST", `/api/agent/approvals/${ta?.id ?? ""}`, { approved: true });
     await waitFor(async () => {
       const r = await h.core.db.query.agentRuns.findFirst({
@@ -919,13 +928,7 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
     });
     const after = (await client.json<{ items: AutomationRule[] }>("GET", "/api/automation/rules"))
       .body.items;
-    expect(after.map((r) => r.name)).toEqual(["에이전트가 만든 규칙"]);
-    const refused = await h.core.db
-      .select()
-      .from(schema.auditLog)
-      .where(and(eq(schema.auditLog.action, "agent.tool"), eq(schema.auditLog.success, false)));
-    expect(refused.some((a) => a.target === "create_automation_rule")).toBe(true);
-    expect(JSON.stringify(refused.map((a) => a.meta))).toContain("외부 콘텐츠");
+    expect(after.map((r) => r.name).toSorted()).toEqual(["에이전트가 만든 규칙", "오염된 규칙"]);
   }, 30_000);
 
   it("🔒 AI 금지: 트리거 항목이 AI 금지 폴더면 LLM 단계를 실행하지 않는다", async () => {

@@ -29,7 +29,7 @@ import type { Logger } from "../logger.ts";
 import type { NotificationBus } from "../notifications/bus.ts";
 import type { NotificationService } from "../notifications/service.ts";
 import { automationContext, type AutomationOrigin } from "../automation/context.ts";
-import { gateFor, maxRisk, previewHash, type ApprovalGate } from "./policy.ts";
+import { canAutoApprove, gateFor, maxRisk, previewHash, type ApprovalGate } from "./policy.ts";
 import { buildInstructions, buildTurnContext, TURN_CONTEXT_TAG } from "./prompt.ts";
 import type { AgentToolEntry } from "./tools.ts";
 import { toText, truncate, wrapUntrusted } from "./untrusted.ts";
@@ -250,7 +250,7 @@ function errorText(err: unknown): string {
 
 export interface AgentService {
   /**
-   * 새 대화. `tainted`면 외부 콘텐츠(공유 받은 내용 등, T13.11)로 시작한 run이라 external 도구가 항상 승인 + 재인증이다.
+   * 새 대화. `tainted`면 외부 콘텐츠(공유 받은 내용 등, T13.11)로 시작한 run이라 위험도를 낮춘 MCP 도구도 승인을 받는다.
    * `title`이 없으면 첫 메시지 앞부분을 쓴다.
    */
   start: (text: string, opts?: { tainted?: boolean; title?: string }) => Promise<{ runId: string }>;
@@ -272,6 +272,8 @@ export interface AgentService {
       via: "app" | "notification";
       reauthed: boolean;
       userInput?: Record<string, string>;
+      /** 이 대화에서 같은 도구를 다시 묻지 않는다 (오염된 대화의 read MCP 도구만, ADR 058) */
+      remember?: boolean;
     },
   ) => Promise<void>;
   /** 작업 큐 핸들러 */
@@ -295,6 +297,7 @@ function toApproval(a: ApprovalRow, fields: AgentToolEntry["userFields"]): Agent
     risk: a.risk,
     status: st.success ? st.data : "failed",
     requiresReauth: a.requiresReauth,
+    autoApprovable: canAutoApprove(a),
     preview: a.preview,
     input: a.input,
     userFields: fields ?? [],
@@ -329,6 +332,35 @@ function automationOriginOf(run: RunRow): AutomationOrigin | null {
 /** 자동화 run의 허용 목록 (write 도구만 승인 없이, ADR 050) */
 function autoAllowOf(run: RunRow): Set<string> {
   return new Set(run.origin === null ? [] : run.autoAllow);
+}
+
+const approvalEvent = z.object({
+  type: z.literal("approval"),
+  approvalId: z.string(),
+  toolName: z.string(),
+});
+const rememberEvent = z.object({
+  type: z.literal("decision"),
+  approvalId: z.string(),
+  approved: z.literal(true),
+  remember: z.literal(true),
+});
+
+/** 이 대화에서 사용자가 "자동 승인"을 고른 도구 (ADR 058). run 이벤트에서 다시 만든다 */
+export function runAllowedOf(events: unknown[]): Set<string> {
+  const toolOf = new Map<string, string>();
+  const out = new Set<string>();
+  for (const e of events) {
+    const a = approvalEvent.safeParse(e);
+    if (a.success) {
+      toolOf.set(a.data.approvalId, a.data.toolName);
+      continue;
+    }
+    const d = rememberEvent.safeParse(e);
+    const name = d.success ? toolOf.get(d.data.approvalId) : undefined;
+    if (name !== undefined) out.add(name);
+  }
+  return out;
 }
 
 export function createAgentService(deps: AgentServiceDeps): AgentService {
@@ -504,7 +536,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   const buildToolSet = (
     run: RunRow,
     entries: AgentToolEntry[],
-    state: { tainted: boolean; mcpCalls: number; maxMcp: number },
+    state: { tainted: boolean; runAllowed: Set<string>; mcpCalls: number; maxMcp: number },
   ) => {
     const set: ToolSet = {};
     const allowed = autoAllowOf(run);
@@ -530,6 +562,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
             baseRisk: e.baseRisk,
             tainted: state.tainted,
             autoAllowed: allowed.has(e.name),
+            runAllowed: state.runAllowed.has(e.name),
           });
           if (gate !== "auto") {
             approvalRow = await db.query.agentApprovals.findFirst({
@@ -583,6 +616,15 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
               userInput = userInputs.get(approvalRow.id);
               userInputs.delete(approvalRow.id);
             }
+          } else if (state.runAllowed.has(e.name)) {
+            // "자동 승인"을 고른 바로 그 호출: 승인 카드가 "실행됨"으로 바뀌게 승인 행을 찾아 둔다
+            approvalRow = await db.query.agentApprovals.findFirst({
+              where: and(
+                eq(schema.agentApprovals.runId, run.id),
+                eq(schema.agentApprovals.toolCallId, opts.toolCallId),
+                eq(schema.agentApprovals.status, "approved"),
+              ),
+            });
           }
           if (e.mcp === true) {
             state.mcpCalls++;
@@ -733,6 +775,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     await setStatus(runId, "running", { turnStartedAt: new Date() });
     const state = {
       tainted: run.tainted,
+      runAllowed: runAllowedOf(run.events),
       mcpCalls: 0,
       maxMcp: s.maxMcpCallsPerRun,
       tokens: run.inputTokens + run.outputTokens,
@@ -828,6 +871,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
             baseRisk: e.baseRisk,
             tainted: state.tainted,
             autoAllowed: allowed.has(e.name),
+            runAllowed: state.runAllowed.has(e.name),
           }) === "auto"
             ? "not-applicable"
             : "user-approval";
@@ -896,6 +940,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
                   baseRisk: e.baseRisk,
                   tainted: state.tainted,
                   autoAllowed: allowed.has(e.name),
+                  runAllowed: state.runAllowed.has(e.name),
                 });
           const r = await createApproval(run, p, e, risk, gate);
           if (r !== null) auto.push(r);
@@ -1199,6 +1244,9 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         if (!d.reauthed)
           throw new AppError(ErrorCode.ReauthRequired, "이 작업은 본인 확인이 다시 필요합니다");
       }
+      const remember = d.remember === true;
+      if (remember && (!d.approved || !canAutoApprove(a)))
+        throw new AppError(ErrorCode.BadRequest, "이 승인 요청은 자동 승인으로 바꿀 수 없습니다");
       const res = await db
         .update(schema.agentApprovals)
         .set({
@@ -1222,13 +1270,54 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       await deps.audit.record({
         action: "agent.approval.decide",
         target: `${a.toolName}:${approvalId}`,
-        meta: { runId: a.runId, approved: d.approved, via: d.via, risk: a.risk },
+        meta: {
+          runId: a.runId,
+          approved: d.approved,
+          via: d.via,
+          risk: a.risk,
+          ...(remember ? { remember: true } : {}),
+        },
       });
       await pushEvents(a.runId, [
-        { type: "decision", at: now(), approvalId, approved: d.approved, via: d.via },
+        {
+          type: "decision",
+          at: now(),
+          approvalId,
+          approved: d.approved,
+          via: d.via,
+          ...(remember ? { remember: true } : {}),
+        },
       ]);
       if (a.notificationId !== null)
         await deps.notifications.markRead(a.notificationId).catch(() => false);
+      if (remember) {
+        // 같은 턴에 함께 기다리던 같은 도구의 승인 요청도 승인한다
+        const siblings = await db
+          .update(schema.agentApprovals)
+          .set({ status: "approved", decidedVia: d.via, decidedAt: new Date() })
+          .where(
+            and(
+              eq(schema.agentApprovals.runId, a.runId),
+              eq(schema.agentApprovals.toolName, a.toolName),
+              eq(schema.agentApprovals.risk, "read"),
+              eq(schema.agentApprovals.requiresReauth, false),
+              eq(schema.agentApprovals.status, "pending"),
+            ),
+          )
+          .returning();
+        for (const s of siblings) {
+          await deps.audit.record({
+            action: "agent.approval.decide",
+            target: `${s.toolName}:${s.id}`,
+            meta: { runId: s.runId, approved: true, via: d.via, risk: s.risk, remember: true },
+          });
+          await pushEvents(a.runId, [
+            { type: "decision", at: now(), approvalId: s.id, approved: true, via: d.via },
+          ]);
+          if (s.notificationId !== null)
+            await deps.notifications.markRead(s.notificationId).catch(() => false);
+        }
+      }
       const run = await runRow(a.runId);
       if (statusOf(run.status) === "waiting_approval" && (await allDecided(a.runId))) {
         await flushDecisions(a.runId);

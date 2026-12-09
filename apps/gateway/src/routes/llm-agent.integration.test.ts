@@ -24,6 +24,7 @@ const bodyText = (init?: RequestInit) => (typeof init?.body === "string" ? init.
 // 가짜 MCP 서버 + 가짜 OpenAI 호환 /models
 let mcpTools: Json[] = [];
 const mcpCalls: string[] = [];
+const callCount = () => mcpCalls.filter((m) => m === "tools/call").length;
 async function fakeFetch(input: string, init?: RequestInit): Promise<Response> {
   const url = new URL(input);
   if (url.pathname.endsWith("/models")) {
@@ -375,6 +376,63 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("MCP client", () => {
       risk: "read",
     });
     expect(res.status).toBe(403);
+  });
+
+  it("🔒 read로 낮춘 MCP 도구: 오염 전 자동, 오염 후 승인 카드, '이 대화에서 자동 승인'은 같은 대화의 같은 도구만 (ADR 058)", async () => {
+    const r = await create();
+    await client.json("POST", `/api/agent/mcp/${r.body.id}/approve`);
+    const lowered = await client.json("PUT", `/api/agent/mcp/${r.body.id}/tools/echo`, {
+      enabled: true,
+      risk: "read",
+    });
+    expect(lowered.status).toBe(200);
+    const get = async (id: string) =>
+      (await client.json<AgentRunDetail>("GET", `/api/agent/runs/${id}`)).body;
+
+    // 첫 호출은 오염 전이라 자동 실행되고, 결과(untrusted)로 오염된다
+    script = [
+      { tool: "mcp__mock__echo", input: { text: "1" } },
+      { tool: "mcp__mock__echo", input: { text: "2" } },
+      { tool: "mcp__mock__echo", input: { text: "3" } },
+      { text: "완료" },
+    ];
+    const start = await client.json<{ runId: string }>("POST", "/api/agent/runs", { text: "MCP" });
+    let run = await get(start.body.runId);
+    expect(callCount()).toBe(1);
+    expect(run.tainted).toBe(true);
+    expect(run.status).toBe("waiting_approval");
+    const a = run.approvals[0];
+    expect(a).toMatchObject({ risk: "read", requiresReauth: false, autoApprovable: true });
+
+    // 거부하면 자동 승인을 같이 보낼 수 없다
+    const bad = await client.json("POST", `/api/agent/approvals/${a?.id ?? ""}`, {
+      approved: false,
+      remember: true,
+    });
+    expect(bad.status).toBe(400);
+    await client.json("POST", `/api/agent/approvals/${a?.id ?? ""}`, {
+      approved: true,
+      remember: true,
+    });
+    run = await get(start.body.runId);
+    // 승인한 호출과 그 다음 호출이 모두 실행됐다 (다시 묻지 않음)
+    expect(callCount()).toBe(3);
+    expect(run.status).toBe("completed");
+    expect(run.approvals).toHaveLength(1);
+    expect(run.approvals[0]?.status).toBe("executed");
+    expect(run.events.some((e) => e.type === "decision" && e.remember === true)).toBe(true);
+
+    // 새 대화에서는 다시 묻는다
+    script = [
+      { tool: "mcp__mock__echo", input: { text: "4" } },
+      { tool: "mcp__mock__echo", input: { text: "5" } },
+      { text: "완료" },
+    ];
+    const next = await client.json<{ runId: string }>("POST", "/api/agent/runs", { text: "MCP" });
+    const run2 = await get(next.body.runId);
+    expect(callCount()).toBe(4);
+    expect(run2.status).toBe("waiting_approval");
+    expect(run2.approvals[0]).toMatchObject({ autoApprovable: true, status: "pending" });
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gateFor, maxRisk, previewHash } from "./policy.ts";
+import { canAutoApprove, gateFor, maxRisk, previewHash } from "./policy.ts";
 import { neutralizeTags, wrapUntrusted } from "./untrusted.ts";
 
 // T6.20, T6.22 🔒
@@ -12,12 +12,40 @@ describe("gateFor", () => {
     ["external", "external", false, "approve_reauth"],
     ["read", "read", true, "auto"],
     ["write", "write", true, "approve"],
-    // 사용자가 MCP 도구(external)를 read로 낮춰도, 외부 콘텐츠를 읽은 뒤에는 다시 승인 + 재인증
+    // 사용자가 MCP 도구(external)를 낮춰도, 외부 콘텐츠를 읽은 뒤에는 승인을 받는다 (ADR 058)
     ["read", "external", false, "auto"],
-    ["read", "external", true, "approve_reauth"],
-    ["write", "external", true, "approve_reauth"],
+    ["read", "external", true, "approve"],
+    ["write", "external", false, "approve"],
+    ["write", "external", true, "approve"],
+    ["external", "external", true, "approve_reauth"],
   ] as const)("risk=%s base=%s tainted=%s → %s", (risk, baseRisk, tainted, gate) => {
     expect(gateFor({ risk, baseRisk, tainted })).toBe(gate);
+  });
+
+  it("이 대화에서 자동 승인한 도구는 read로 낮춘 MCP 도구만 자동 실행한다", () => {
+    expect(gateFor({ risk: "read", baseRisk: "external", tainted: true, runAllowed: true })).toBe(
+      "auto",
+    );
+    expect(gateFor({ risk: "write", baseRisk: "external", tainted: true, runAllowed: true })).toBe(
+      "approve",
+    );
+    expect(
+      gateFor({ risk: "external", baseRisk: "external", tainted: true, runAllowed: true }),
+    ).toBe("approve_reauth");
+    expect(gateFor({ risk: "write", baseRisk: "write", tainted: true, runAllowed: true })).toBe(
+      "approve",
+    );
+    expect(
+      gateFor({ risk: "destructive", baseRisk: "destructive", tainted: false, runAllowed: true }),
+    ).toBe("approve_reauth");
+  });
+
+  it("canAutoApprove: read 위험도의 MCP 승인 요청만", () => {
+    const a = { toolName: "mcp__x__echo", risk: "read", requiresReauth: false };
+    expect(canAutoApprove(a)).toBe(true);
+    expect(canAutoApprove({ ...a, risk: "write" })).toBe(false);
+    expect(canAutoApprove({ ...a, requiresReauth: true })).toBe(false);
+    expect(canAutoApprove({ ...a, toolName: "create_automation_rule" })).toBe(false);
   });
 
   it("maxRisk는 riskFor가 위험도를 낮추지 못하게 한다", () => {

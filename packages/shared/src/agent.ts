@@ -60,6 +60,8 @@ export const agentEventSchema = z.discriminatedUnion("type", [
     approvalId: z.uuid(),
     approved: z.boolean(),
     via: z.string(),
+    /** "이 대화에서 자동 승인" (ADR 058) */
+    remember: z.boolean().optional(),
   }),
   z.object({ type: z.literal("memory"), at: z.string(), count: z.number(), tainted: z.boolean() }),
   z.object({ type: z.literal("error"), at: z.string(), message: z.string() }),
@@ -79,6 +81,8 @@ export const agentApprovalSchema = z.object({
   risk: z.string(),
   status: z.enum(["pending", "approved", "rejected", "expired", "executed", "failed"]),
   requiresReauth: z.boolean(),
+  /** "이 대화에서 자동 승인"을 고를 수 있다 (오염된 대화의 read MCP 도구, ADR 058) */
+  autoApprovable: z.boolean(),
   preview: toolPreviewSchema,
   input: z.unknown(),
   /** 승인 카드에서 사용자가 입력할 값 (예: PDF 비밀번호) */

@@ -14,8 +14,9 @@ import type { AgentToolEntry } from "./tools.ts";
 // 에이전트가 자동화 규칙과 알림 설정을 다루는 도구 (ADR 057) 🔒
 // - 읽기(카탈로그, 규칙 목록, 검사, 알림 설정 보기)는 바로 실행한다.
 // - 규칙 만들기와 알림 설정 바꾸기는 승인 카드를 거친다. 허용 목록이 있는 규칙은 승인 + 본인 확인이다.
-// - 외부 콘텐츠를 읽은 대화(오염)와 자동화가 시작한 실행에서는 쓰기 도구를 거부한다.
-//   메일 본문 같은 외부 콘텐츠가 "이런 규칙을 만들어라"로 상시 권한을 얻지 못하게 한다.
+// - 외부 콘텐츠를 읽은 대화(오염)에서도 승인 카드로 묻는다. 카드에 경고를 붙여 메일 본문 같은 외부 콘텐츠가
+//   시킨 요청인지 사용자가 판단하게 한다 (ADR 058). "자동 승인"은 두지 않는다.
+// - 자동화가 시작한 실행에서는 쓰기 도구를 거부한다 (규칙이 규칙을 만드는 경로 차단).
 // - 이 도구들은 자동화 동작/허용 목록 후보에 넣지 않는다 (core/index.ts에서 뺀다).
 
 export const AUTOMATION_ADMIN_TOOLS = [
@@ -59,16 +60,18 @@ export interface AutomationToolDeps {
 }
 
 /** 🔒 쓰기 도구 공통 거부 조건 */
-export function writeRefusal(
-  ctx: Pick<AgentToolContext, "actor">,
-  tainted: boolean,
-): string | null {
+export function writeRefusal(ctx: Pick<AgentToolContext, "actor">): string | null {
   if (ctx.actor === "automation")
     return "자동화가 시작한 실행에서는 자동화 규칙이나 알림 설정을 바꿀 수 없습니다";
-  if (tainted)
-    return "이 대화는 외부 콘텐츠(메일, 웹 페이지, 파일 등)를 읽어서 자동화 규칙과 알림 설정을 바꿀 수 없습니다. 새 대화에서 다시 요청하세요";
   return null;
 }
+
+/** 오염된 대화의 승인 카드에 붙이는 경고 */
+export const TAINTED_WARNING =
+  "⚠ 이 대화는 외부 콘텐츠(메일, 웹 페이지, 파일 등)를 읽었습니다. 직접 요청한 변경이 맞는지 확인하세요.";
+
+const warned = (tainted: boolean, summary: string) =>
+  tainted ? `${TAINTED_WARNING} ${summary}` : summary;
 
 const catalogInput = z.object({
   triggers: z
@@ -165,12 +168,12 @@ function ruleFields(check: RuleCheck) {
   ];
 }
 
-export function automationTools(deps: AutomationToolDeps): AgentToolEntry[] {
-  const guard = (ctx: Pick<AgentToolContext, "actor">) => {
-    const refusal = writeRefusal(ctx, deps.isTainted());
-    if (refusal !== null) throw new Error(refusal);
-  };
+function guard(ctx: Pick<AgentToolContext, "actor">) {
+  const refusal = writeRefusal(ctx);
+  if (refusal !== null) throw new Error(refusal);
+}
 
+export function automationTools(deps: AutomationToolDeps): AgentToolEntry[] {
   return [
     {
       name: "list_automation_catalog",
@@ -272,7 +275,7 @@ export function automationTools(deps: AutomationToolDeps): AgentToolEntry[] {
     {
       name: "create_automation_rule",
       description:
-        "자동화 규칙을 만든다. 사용자 승인이 필요하고, 허용 목록(allowlist)이 있으면 본인 확인도 필요하다. 외부 콘텐츠(메일 본문 등)를 읽은 대화에서는 쓸 수 없으니 메일을 읽기 전에 부른다. 먼저 check_automation_rule로 검사한다",
+        "자동화 규칙을 만든다. 사용자 승인이 필요하고, 허용 목록(allowlist)이 있으면 본인 확인도 필요하다. 먼저 check_automation_rule로 검사한다",
       risk: "write",
       baseRisk: "write",
       untrusted: false,
@@ -285,17 +288,15 @@ export function automationTools(deps: AutomationToolDeps): AgentToolEntry[] {
         return p.success && p.data.allowlist.length > 0 ? "destructive" : "write";
       },
       preview: async (raw) => {
-        if (deps.isTainted())
-          return {
-            title: "자동화 규칙 만들기 (거부됨)",
-            summary: writeRefusal({ actor: "agent" }, true) ?? "",
-          };
         const check = await requireAutomation(deps).checkRule(raw);
         return {
           title: "자동화 규칙 만들기",
-          summary: `승인하면 아래 내용 그대로 저장됩니다.${
-            check.tainted ? " 트리거 내용(메일 등)은 외부 콘텐츠로 다룹니다." : ""
-          }`,
+          summary: warned(
+            deps.isTainted(),
+            `승인하면 아래 내용 그대로 저장됩니다.${
+              check.tainted ? " 트리거 내용(메일 등)은 외부 콘텐츠로 다룹니다." : ""
+            }`,
+          ),
           fields: ruleFields(check),
           // 단계 입력(알림 문구, 분류 기준 등)까지 그대로 보여 준다
           diff: JSON.stringify(
@@ -365,14 +366,15 @@ export function automationTools(deps: AutomationToolDeps): AgentToolEntry[] {
         const cur = prefs.categories.find((c) => c.id === i.category);
         if (cur === undefined) throw new Error(`알 수 없는 알림 카테고리입니다: ${i.category}`);
         const channel = i.channel ?? cur.channel;
-        const refusal = deps.isTainted()
-          ? writeRefusal({ actor: "agent" }, true)
-          : !i.enabled && isProtectedCategory(i.category)
+        const refusal =
+          !i.enabled && isProtectedCategory(i.category)
             ? "이 알림은 끌 수 없습니다 (승인 요청/보안/실패 알림). 승인해도 실행하지 않습니다"
             : null;
         return {
           title: refusal === null ? "알림 설정 바꾸기" : "알림 설정 바꾸기 (거부됨)",
-          summary: refusal ?? `${cur.moduleName} · ${cur.name} 알림 설정을 바꿉니다`,
+          summary:
+            refusal ??
+            warned(deps.isTainted(), `${cur.moduleName} · ${cur.name} 알림 설정을 바꿉니다`),
           fields: [
             { label: "카테고리", value: `${cur.name} (${cur.id})` },
             { label: "켜기", value: `${onOff(cur.enabled)} → ${onOff(i.enabled)}` },

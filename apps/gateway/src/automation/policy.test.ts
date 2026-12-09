@@ -78,11 +78,13 @@ const g = (risk: "read" | "write" | "destructive" | "external", baseRisk = risk,
   gateFor({ risk, baseRisk, tainted, autoAllowed: true });
 
 describe("gateFor + 자동화 허용 목록 (규칙 안의 에이전트 실행)", () => {
-  it("write만 autoAllowed로 승인 없이, destructive/external과 오염된 external은 그대로", () => {
+  it("write만 autoAllowed로 승인 없이, destructive/external과 낮춘 external(MCP)은 승인", () => {
     expect(g("write")).toBe("auto");
     expect(g("destructive")).toBe("approve_reauth");
     expect(g("external")).toBe("approve_reauth");
-    expect(g("write", "external", true)).toBe("approve_reauth");
+    // 오염된 run의 낮춘 MCP 도구는 승인 (ADR 058: 재인증 없음)
+    expect(g("write", "external", true)).toBe("approve");
+    expect(g("read", "external", true)).toBe("approve");
     expect(g("write", "external", false)).toBe("approve");
     expect(gateFor({ risk: "write", baseRisk: "write", tainted: false })).toBe("approve");
   });

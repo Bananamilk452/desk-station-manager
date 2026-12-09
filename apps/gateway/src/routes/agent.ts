@@ -117,6 +117,7 @@ export function agentRoutes(core: Core) {
           z.object({
             approved: z.boolean(),
             userInput: z.record(z.string().max(64), z.string().max(1024)).optional(),
+            remember: z.boolean().optional(),
           }),
         ),
         async (c) => {
@@ -127,6 +128,7 @@ export function agentRoutes(core: Core) {
             via: "app",
             reauthed: core.sessions.isReauthValid(session),
             ...(body.userInput === undefined ? {} : { userInput: body.userInput }),
+            ...(body.remember === true ? { remember: true } : {}),
           });
           return c.json({ ok: true });
         },

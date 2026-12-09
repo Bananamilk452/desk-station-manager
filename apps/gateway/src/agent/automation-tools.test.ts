@@ -12,6 +12,7 @@ import {
   automationTools,
   isAutomationAdminTool,
   isProtectedCategory,
+  TAINTED_WARNING,
   writeRefusal,
   type AutomationToolDeps,
 } from "./automation-tools.ts";
@@ -220,22 +221,26 @@ describe("automation admin tools", () => {
     expect(s.created[1]?.m.reauthed).toBe(true);
   });
 
-  it("🔒 외부 콘텐츠를 읽은 대화에서는 규칙을 만들지도, 알림 설정을 바꾸지도 않는다", async () => {
+  it("🔒 외부 콘텐츠를 읽은 대화에서도 거부하지 않고, 승인 카드에 경고를 붙인다 (ADR 058)", async () => {
     const s = setup();
+    const clean = await s.tool("create_automation_rule").preview?.(RULE, { signal });
+    expect(clean?.summary).not.toContain(TAINTED_WARNING);
     s.taint();
-    await expect(s.tool("create_automation_rule").execute(RULE, { signal })).rejects.toThrow(
-      /외부 콘텐츠/,
-    );
-    await expect(
-      s.tool("set_notification_pref").execute({ category: "mail.new", enabled: false }, { signal }),
-    ).rejects.toThrow(/외부 콘텐츠/);
-    expect(s.created).toHaveLength(0);
-    expect(s.prefCalls).toHaveLength(0);
-    // 승인 카드에도 거부된다고 보여 준다
     const p = await s.tool("create_automation_rule").preview?.(RULE, { signal });
-    expect(p?.title).toContain("거부됨");
-    // 읽기 도구는 그대로 쓸 수 있다
-    await expect(s.tool("list_notification_prefs").execute({}, { signal })).resolves.toBeTruthy();
+    expect(p?.title).toBe("자동화 규칙 만들기");
+    expect(p?.summary?.startsWith(TAINTED_WARNING)).toBe(true);
+    const pp = await s
+      .tool("set_notification_pref")
+      .preview?.({ category: "mail.new", enabled: false }, { signal });
+    expect(pp?.title).toBe("알림 설정 바꾸기");
+    expect(pp?.summary?.startsWith(TAINTED_WARNING)).toBe(true);
+    // 승인을 받은 뒤 실행하면 그대로 바뀐다 (승인은 gateFor가 받는다: 둘 다 write)
+    await s.tool("create_automation_rule").execute(RULE, { signal });
+    await s
+      .tool("set_notification_pref")
+      .execute({ category: "mail.new", enabled: false }, { signal });
+    expect(s.created).toHaveLength(1);
+    expect(s.prefCalls).toEqual([["mail.new", false, "auto"]]);
   });
 
   it("🔒 자동화가 시작한 실행에서는 쓰기 도구를 거부한다", async () => {
@@ -250,7 +255,7 @@ describe("automation admin tools", () => {
     ).rejects.toThrow(/자동화가 시작한/);
     expect(s.created).toHaveLength(0);
     expect(s.prefCalls).toHaveLength(0);
-    expect(writeRefusal({ actor: "agent" }, false)).toBeNull();
+    expect(writeRefusal({ actor: "agent" })).toBeNull();
   });
 
   it("알림을 끄고, 채널을 주지 않으면 지금 채널을 유지한다", async () => {

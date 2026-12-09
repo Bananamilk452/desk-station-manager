@@ -10,7 +10,7 @@ import {
   type RawResponse,
 } from "./web-tools.ts";
 
-// 🔒 web_fetch: 사설망/내부 주소 거부(리다이렉트, DNS 결과 포함), 결과는 untrusted, tainted run에서는 승인
+// 🔒 web_fetch: 사설망/내부 주소 거부(리다이렉트, DNS 결과 포함), 결과는 untrusted, 승인 없이 실행
 
 const signal = new AbortController().signal;
 
@@ -118,13 +118,13 @@ function fake(map: Record<string, Partial<RawResponse>>, calls: string[] = []): 
 }
 
 describe("web_fetch", () => {
-  it("read지만 원래 위험도가 external이라 외부 콘텐츠를 읽은 run에서는 승인 + 본인 확인", () => {
+  it("read이고 외부 콘텐츠를 읽은 run에서도 승인 없이 실행한다 (ADR 058)", () => {
     const [t] = webTools({ fetcher: fake({}) });
     expect(t?.untrusted).toBe(true);
     const gate = (tainted: boolean) =>
-      gateFor({ risk: t?.risk ?? "read", baseRisk: t?.baseRisk ?? "read", tainted });
+      gateFor({ risk: t?.risk ?? "external", baseRisk: t?.baseRisk ?? "external", tainted });
     expect(gate(false)).toBe("auto");
-    expect(gate(true)).toBe("approve_reauth");
+    expect(gate(true)).toBe("auto");
   });
 
   it("내부 주소로의 리다이렉트를 거부한다", async () => {
