@@ -1,5 +1,7 @@
 # 설치
 
+코딩 에이전트에게 설치를 맡기려면 [agent-install.md](agent-install.md)를 읽게 한다.
+
 ## 준비
 
 - Docker Engine + Compose v2

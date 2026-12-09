@@ -8,6 +8,27 @@
 - **에이전트는 승인 아래에서**: LLM 호출은 AI SDK(`packages/llm`) 하나로만 한다. 쓰기/외부 동작은 승인과 재인증을 거친다.
 - **데이터 보호**: 파일/메모 버전 기록, restic 암호화 전체 백업, 업그레이드 전 자동 백업과 마이그레이션 전 DB 덤프.
 
+![대시보드](docs/screenshots/phase-12/01-dashboard.png)
+
+## 스크린샷
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/phase-5/02-unified-search-korean.png" alt="스포트라이트 통합 검색"><br><sub>스포트라이트: 파일, 메모, 메일, 일정, 연락처 통합 검색</sub></td>
+    <td width="50%"><img src="docs/screenshots/phase-6/04-approval-card-write.png" alt="에이전트 승인 카드"><br><sub>AI 에이전트: 쓰기 동작은 diff를 보고 승인한다</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/phase-4/01-unified-inbox.png" alt="메일 통합 받은편지함"><br><sub>메일: 여러 계정의 통합 받은편지함</sub></td>
+    <td><img src="docs/screenshots/phase-3/17-calendar-outlook.png" alt="캘린더"><br><sub>캘린더: 로컬, Google, Outlook을 한 화면에</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/phase-2/02-files-column-view.png" alt="파일 관리자"><br><sub>파일 관리자: SMB 네트워크 드라이브와 같은 볼륨</sub></td>
+    <td align="center"><img src="docs/screenshots/phase-13/01-mobile-home.png" alt="모바일 셸" height="420"><br><sub>모바일 셸 (PWA)</sub></td>
+  </tr>
+</table>
+
+더 많은 화면: [`docs/screenshots/`](docs/screenshots)
+
 ## 주요 기능
 
 | 영역      | 내용                                                                                                    |
@@ -22,6 +43,8 @@
 설계와 결정 기록: [`SPEC.md`](SPEC.md), [`docs/adr/`](docs/adr), [`docs/decisions.md`](docs/decisions.md). 단계별 정리: `docs/phase-*.md`.
 
 ## 배포
+
+> **코딩 에이전트로 설치하기**: 서버에서 Claude Code, OpenCode 같은 에이전트에게 "[`docs/agent-install.md`](docs/agent-install.md)를 읽고 이 서버에 Desk Station을 설치해 줘"라고 시키면 된다. 에이전트가 필요한 것을 먼저 묻고, 사전 점검, `.env` 작성, 기동, 동작 확인까지 한 뒤 설치 마법사 토큰을 넘겨 준다.
 
 ### 준비
 
