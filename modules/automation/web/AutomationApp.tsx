@@ -36,7 +36,9 @@ export default function AutomationApp({ params, windowId }: AppProps) {
         ? "destinations"
         : "rules",
   );
-  const [sel, setSel] = useState<Selection>(null);
+  const [sel, setSel] = useState<Selection>(
+    params["rule"] === undefined ? null : { kind: "rule", id: params["rule"] },
+  );
   const [runId, setRunId] = useState<string | null>(params["run"] ?? null);
   const catalog = useQuery({ queryKey: ["automation", "catalog"], queryFn: automationApi.catalog });
   const rules = useQuery({ queryKey: ["automation", "rules"], queryFn: automationApi.rules });
@@ -61,6 +63,15 @@ export default function AutomationApp({ params, windowId }: AppProps) {
     if (params["run"] !== undefined) {
       setTab("runs");
       setRunId(params["run"]);
+    }
+  }
+  // 에이전트가 만든 규칙 링크 (`?rule=<id>`)
+  const [seenRule, setSeenRule] = useState(params["rule"]);
+  if (params["rule"] !== seenRule) {
+    setSeenRule(params["rule"]);
+    if (params["rule"] !== undefined) {
+      setTab("rules");
+      setSel({ kind: "rule", id: params["rule"] });
     }
   }
   useEffect(

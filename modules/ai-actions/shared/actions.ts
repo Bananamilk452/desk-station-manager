@@ -47,7 +47,11 @@ export const optionSchemas = {
     tone: z.enum(TONES).default("formal"),
     length: z.enum(LENGTHS).default("short"),
   }),
-  classify: z.object({ labels: z.array(labelSchema).min(2).max(20).optional() }),
+  classify: z.object({
+    labels: z.array(labelSchema).min(2).max(20).optional(),
+    /** 분류 기준 (예: "답장이나 조치가 필요하면 중요") */
+    criteria: z.string().trim().max(1000).optional(),
+  }),
   extract: z.object({}),
   proofread: z.object({}),
 } satisfies Record<AiActionId, z.ZodObject>;

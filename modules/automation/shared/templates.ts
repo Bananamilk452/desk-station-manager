@@ -107,6 +107,48 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
     },
   },
   {
+    id: "important-mail",
+    title: "중요한 메일만 알림",
+    description:
+      "새 메일을 AI가 '중요/일반'으로 나눠 중요한 메일만 알린다. 알림 설정에서 '새 메일' 알림은 끄고 쓴다",
+    rule: {
+      name: "중요한 메일만 알림",
+      description: "새 메일 → AI 분류 → 중요하면 알림",
+      trigger: { type: "mail.new", config: {} },
+      steps: [
+        {
+          id: "classify",
+          name: "중요도 분류",
+          action: "automation.ai",
+          input: {
+            action: "classify",
+            target: { kind: "mail", id: "{{trigger.mail.id}}" },
+            options: {
+              labels: ["중요", "일반"],
+              criteria:
+                "사람이 직접 보냈고 답장, 결정, 기한 안의 조치가 필요하면 중요. 뉴스레터, 광고, 자동 알림, 영수증은 일반.",
+            },
+          },
+        },
+        {
+          id: "notify",
+          name: "알림",
+          action: "automation.notify",
+          when: "steps.classify.label",
+          whenOp: "equals",
+          whenValue: "중요",
+          input: {
+            title: "중요 메일: {{trigger.mail.from}}",
+            body: "{{trigger.mail.subject}}\n{{steps.classify.data.reason ?? trigger.mail.snippet}}",
+            link: "{{trigger.mail.link}}",
+          },
+        },
+      ],
+      allowlist: [],
+      limits: { maxRunsPerHour: 60 },
+    },
+  },
+  {
     id: "mail-to-webhook",
     title: "새 메일 → Discord/Slack 알림",
     description:

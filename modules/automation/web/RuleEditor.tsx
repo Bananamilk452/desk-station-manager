@@ -64,7 +64,15 @@ export interface Draft {
   enabled: boolean;
   trigger: { type: string; config: Json };
   conditions: Array<{ path: string; op: ConditionOp; value: string }>;
-  steps: Array<{ id: string; action: string; name?: string; when?: string; input: Json }>;
+  steps: Array<{
+    id: string;
+    action: string;
+    name?: string;
+    when?: string;
+    whenOp?: ConditionOp;
+    whenValue?: string;
+    input: Json;
+  }>;
   allowlist: string[];
   limits: {
     maxRunsPerHour: number;
@@ -87,6 +95,8 @@ export function draftOf(r: AutomationRule | RuleInput): Draft {
       action: s.action,
       ...(s.name === undefined ? {} : { name: s.name }),
       ...(s.when === undefined ? {} : { when: s.when }),
+      ...(s.whenOp === undefined ? {} : { whenOp: s.whenOp }),
+      ...(s.whenValue === undefined ? {} : { whenValue: s.whenValue }),
       input: { ...s.input },
     })),
     allowlist: [...(r.allowlist ?? [])],
@@ -110,11 +120,18 @@ export const emptyDraft = (): Draft =>
 function toInput(d: Draft): RuleInput {
   return {
     ...d,
-    steps: d.steps.map((s) => ({
-      ...s,
-      ...(s.name === "" ? { name: undefined } : {}),
-      ...(s.when === "" ? { when: undefined } : {}),
-    })),
+    steps: d.steps.map((s) => {
+      const noWhen = s.when === undefined || s.when === "";
+      const op = noWhen || s.whenOp === "exists" ? undefined : s.whenOp;
+      const valued = op !== undefined && op !== "not_exists";
+      return {
+        ...s,
+        ...(s.name === "" ? { name: undefined } : {}),
+        ...(noWhen ? { when: undefined } : {}),
+        whenOp: op,
+        whenValue: valued ? (s.whenValue ?? "") : undefined,
+      };
+    }),
   };
 }
 
@@ -584,12 +601,53 @@ export function RuleEditor({
                   )}
                 >
                   <Label className="text-xs text-muted-foreground">실행 조건 (선택)</Label>
-                  <Input
-                    className={cn("h-7 font-mono text-xs", narrow && "h-9")}
-                    placeholder="예: steps.extract.events.0 (값이 있을 때만)"
-                    value={s.when ?? ""}
-                    onChange={(e) => patchStep(i, { when: e.target.value })}
-                  />
+                  <div className={cn("flex items-center gap-2", narrow && "flex-wrap")}>
+                    <Input
+                      aria-label="실행 조건 변수"
+                      className={cn("h-7 min-w-0 flex-1 font-mono text-xs", narrow && "h-9")}
+                      placeholder="예: steps.classify.label 또는 steps.extract.events.0"
+                      value={s.when ?? ""}
+                      onChange={(e) => patchStep(i, { when: e.target.value })}
+                    />
+                    {(s.when ?? "") !== "" && (
+                      <>
+                        <Select
+                          value={s.whenOp ?? "exists"}
+                          onValueChange={(op) =>
+                            patchStep(i, {
+                              whenOp: CONDITION_OPS.find((o) => o === op) ?? "exists",
+                            })
+                          }
+                        >
+                          <SelectTrigger
+                            aria-label="실행 조건 비교"
+                            size="sm"
+                            className={cn("h-7 w-32 text-xs", narrow && "data-[size=sm]:h-9")}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {CONDITION_OPS.map((o) => (
+                              <SelectItem key={o} value={o}>
+                                {CONDITION_OP_LABEL[o]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {s.whenOp !== undefined &&
+                          s.whenOp !== "exists" &&
+                          s.whenOp !== "not_exists" && (
+                            <Input
+                              aria-label="실행 조건 값"
+                              className={cn("h-7 w-40 text-xs", narrow && "h-9 flex-1")}
+                              placeholder="예: 중요"
+                              value={s.whenValue ?? ""}
+                              onChange={(e) => patchStep(i, { whenValue: e.target.value })}
+                            />
+                          )}
+                      </>
+                    )}
+                  </div>
                 </div>
                 {i > 0 && (
                   <p className="text-[11px] break-all text-muted-foreground">
