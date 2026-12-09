@@ -33,7 +33,7 @@ test("설치된 Chrome에서 Push 구독 → 테스트 Push → Service Worker�
     await page.getByRole("button", { name: "패스워드로 로그인" }).click();
     await expect(page.getByTestId("desktop")).toBeVisible();
 
-    await page.getByRole("button", { name: "시작" }).click();
+    await page.getByRole("button", { name: "시작", exact: true }).click();
     await page
       .getByRole("dialog", { name: "앱 런처" })
       .getByRole("button", { name: "설정" })

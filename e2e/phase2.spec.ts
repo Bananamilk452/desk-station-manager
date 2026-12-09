@@ -52,7 +52,7 @@ async function reset(p: Page) {
 }
 
 async function openFromLauncher(p: Page, name: string) {
-  await p.getByRole("button", { name: "시작" }).click();
+  await p.getByRole("button", { name: "시작", exact: true }).click();
   // 버튼 이름은 "<아이콘> <앱 이름>" (이름이 같은 접미사로 끝나는 앱을 구분한다)
   await p
     .getByRole("dialog", { name: "앱 런처" })

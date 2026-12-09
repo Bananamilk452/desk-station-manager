@@ -107,7 +107,7 @@ test("로그인: 패스워드, 패스키, 복구 코드", async ({ page }) => {
   await expect(page.getByTestId("health")).toHaveAttribute("data-status", "ok");
 
   // 로그아웃 후 복구 코드로 로그인
-  await page.getByRole("button", { name: "시작" }).click();
+  await page.getByRole("button", { name: "시작", exact: true }).click();
   await page.getByRole("button", { name: "로그아웃" }).click();
   await expect(page).toHaveURL(/\/login/);
   await page.getByRole("button", { name: /모두 잃어버렸나요/ }).click();
@@ -124,7 +124,7 @@ async function login(page: Page) {
 }
 
 async function openFromLauncher(page: Page, name: string) {
-  await page.getByRole("button", { name: "시작" }).click();
+  await page.getByRole("button", { name: "시작", exact: true }).click();
   await page
     .getByRole("dialog", { name: "앱 런처" })
     // 버튼 이름은 "아이콘 앱이름". "설정"이 "LLM 설정"에 걸리지 않게 앱 이름 전체를 맞춘다
