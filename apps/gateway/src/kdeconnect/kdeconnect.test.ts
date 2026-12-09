@@ -38,7 +38,7 @@ function fakeClient(devices: KdeDevice[] = [device()]) {
     devices,
   };
   const client: KdeconnectClient = {
-    health: () => Promise.resolve(true),
+    health: () => Promise.resolve({ ok: true as const }),
     status: () => Promise.resolve(status),
     setAddresses: (a) => {
       calls.push({ op: "addresses", args: [a] });

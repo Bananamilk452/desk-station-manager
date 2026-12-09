@@ -107,6 +107,14 @@ describe("compose: tailscale + kdeconnect (T8.2, T8.3) 🔒", () => {
       expect(v.startsWith("/") || v.startsWith(".")).toBe(false);
     }
   });
+  it("키 없이 대화형 로그인할 시간을 준다 (기본 60초 재시작 루프 방지, 이슈 #15)", () => {
+    expect(ts.environment?.["TS_BOOT_TIMEOUT"]).toBe("${TS_BOOT_TIMEOUT:-30m}");
+  });
+  it("tailscale을 compose로 다시 만들면 kdeconnect도 다시 시작한다 (이슈 #15)", () => {
+    expect(k["depends_on"]).toEqual({
+      tailscale: { condition: "service_started", restart: true },
+    });
+  });
   it("둘 다 선택 프로필(phone)이다", () => {
     expect(ts["profiles"]).toEqual(["phone"]);
     expect(k["profiles"]).toEqual(["phone"]);

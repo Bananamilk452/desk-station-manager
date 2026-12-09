@@ -23,7 +23,12 @@ import type { AuditService } from "../core/audit.ts";
 import type { NotificationBus } from "../notifications/bus.ts";
 import type { NotificationService } from "../notifications/service.ts";
 import type { Logger } from "../logger.ts";
-import { KdeBridgeError, type KdeconnectClient, type PairAction } from "./client.ts";
+import {
+  KdeBridgeError,
+  type KdeconnectClient,
+  type KdeHealth,
+  type PairAction,
+} from "./client.ts";
 
 // kdeconnect (SPEC 7.13, T8.6~T8.11, ADR 040). 브리지 이벤트를 받아 알림 센터 미러링, 받은 파일 반영, 클립보드를 처리하고
 // 웹 API가 쓰는 동작(주소 등록, 페어링, 핑, 파일 보내기, 클립보드, 연락처)을 감사 로그와 함께 감싼다.
@@ -37,7 +42,7 @@ export interface KdeconnectService {
   configured: boolean;
   settings: () => Promise<KdeconnectSettings>;
   status: () => Promise<KdeconnectStatus>;
-  health: () => Promise<boolean>;
+  health: () => Promise<KdeHealth>;
   setAddresses: (addresses: string[], req?: RequestInfo | null) => Promise<void>;
   setName: (name: string, req?: RequestInfo | null) => Promise<void>;
   refresh: () => Promise<void>;
@@ -419,7 +424,10 @@ export function createKdeconnectService(deps: {
   return {
     configured: client !== null,
     settings,
-    health: async () => (client === null ? false : client.health()),
+    health: async () =>
+      client === null
+        ? { ok: false, reason: "폰 연결(kdeconnect) 서비스가 구성되지 않았습니다" }
+        : client.health(),
     status: async () => {
       if (client === null)
         return {
