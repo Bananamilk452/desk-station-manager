@@ -197,6 +197,12 @@ describe("compose: backup (T14.2) 🔒", () => {
   });
 });
 
+describe("compose: gateway 공개 포트 🔒", () => {
+  it("기본으로 호스트 루프백에만 연다 (TRUST_PROXY 헤더 위조 방지)", () => {
+    expect(svc("gateway").ports).toEqual(["${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:8080"]);
+  });
+});
+
 describe("compose: versions-data (T11.3) 🔒", () => {
   it("버전 저장소 볼륨은 gateway만 쓰고 backup은 읽기만 (SMB/docrunner/terminal에 없다)", () => {
     const users = Object.entries(compose.services)

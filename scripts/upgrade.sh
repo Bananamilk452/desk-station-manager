@@ -8,7 +8,7 @@
 #          → 결과 보고(system.upgrade 알림/감사 로그) → 이전 버전으로 다시 시작
 #
 # 환경변수: DESK_INFRA_DIR(기본 <레포>/infra), DESK_ENV_FILE(기본 <infra>/.env), DESK_COMPOSE_FILES(기본 "compose.yaml",
-#          공백 구분), DESK_HEALTH_URL(기본 http://127.0.0.1:<HTTP_PORT>/api/health)
+#          공백 구분), DESK_HEALTH_URL(기본 http://<HTTP_BIND 또는 127.0.0.1>:<HTTP_PORT>/api/health)
 set -euo pipefail
 
 usage() {
@@ -63,7 +63,13 @@ PREV="$(env_get DESK_VERSION)"
 [ -n "$PREV" ] || { echo "$ENV_FILE에 DESK_VERSION이 없습니다 (지금 버전을 적으세요)" >&2; exit 2; }
 if [ "$PREV" = "$NEW" ]; then log "이미 $NEW 입니다"; exit 0; fi
 PORT="$(env_get HTTP_PORT)"
-HEALTH_URL="${DESK_HEALTH_URL:-http://127.0.0.1:${PORT:-8080}/api/health}"
+# HTTP_BIND가 특정 주소(LAN IP)면 루프백으로는 닿지 않으므로 그 주소로 확인한다
+BIND="$(env_get HTTP_BIND)"
+case "$BIND" in ""|0.0.0.0|::|127.0.0.1) HEALTH_HOST=127.0.0.1 ;; *:*) HEALTH_HOST="[$BIND]" ;; *) HEALTH_HOST="$BIND" ;; esac
+HEALTH_URL="${DESK_HEALTH_URL:-http://$HEALTH_HOST:${PORT:-8080}/api/health}"
+if [ -z "$BIND" ]; then
+  log "주의: $ENV_FILE에 HTTP_BIND가 없어 웹 패널이 127.0.0.1에만 열립니다. 프록시 없이 직접 접속한다면 HTTP_BIND=0.0.0.0을 넣으세요"
+fi
 
 STATE="$INFRA/.upgrade/$(date -u +%Y%m%dT%H%M%SZ)-$PREV-$NEW"
 mkdir -p "$STATE"

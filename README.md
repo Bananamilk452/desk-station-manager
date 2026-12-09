@@ -8,6 +8,27 @@
 - **에이전트는 승인 아래에서**: LLM 호출은 AI SDK(`packages/llm`) 하나로만 한다. 쓰기/외부 동작은 승인과 재인증을 거친다.
 - **데이터 보호**: 파일/메모 버전 기록, restic 암호화 전체 백업, 업그레이드 전 자동 백업과 마이그레이션 전 DB 덤프.
 
+![대시보드](docs/screenshots/phase-12/01-dashboard.png)
+
+## 스크린샷
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/phase-5/02-unified-search-korean.png" alt="스포트라이트 통합 검색"><br><sub>스포트라이트: 파일, 메모, 메일, 일정, 연락처 통합 검색</sub></td>
+    <td width="50%"><img src="docs/screenshots/phase-6/04-approval-card-write.png" alt="에이전트 승인 카드"><br><sub>AI 에이전트: 쓰기 동작은 diff를 보고 승인한다</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/phase-4/01-unified-inbox.png" alt="메일 통합 받은편지함"><br><sub>메일: 여러 계정의 통합 받은편지함</sub></td>
+    <td><img src="docs/screenshots/phase-3/17-calendar-outlook.png" alt="캘린더"><br><sub>캘린더: 로컬, Google, Outlook을 한 화면에</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/phase-2/02-files-column-view.png" alt="파일 관리자"><br><sub>파일 관리자: SMB 네트워크 드라이브와 같은 볼륨</sub></td>
+    <td align="center"><img src="docs/screenshots/phase-13/01-mobile-home.png" alt="모바일 셸" height="420"><br><sub>모바일 셸 (PWA)</sub></td>
+  </tr>
+</table>
+
+더 많은 화면: [`docs/screenshots/`](docs/screenshots)
+
 ## 주요 기능
 
 | 영역      | 내용                                                                                                    |
@@ -22,6 +43,8 @@
 설계와 결정 기록: [`SPEC.md`](SPEC.md), [`docs/adr/`](docs/adr), [`docs/decisions.md`](docs/decisions.md). 단계별 정리: `docs/phase-*.md`.
 
 ## 배포
+
+> **코딩 에이전트로 설치하기**: 서버에서 Claude Code, OpenCode 같은 에이전트에게 "[`docs/agent-install.md`](docs/agent-install.md)를 읽고 이 서버에 Desk Station을 설치해 줘"라고 시키면 된다. 에이전트가 필요한 것을 먼저 묻고, 사전 점검, `.env` 작성, 기동, 동작 확인까지 한 뒤 설치 마법사 토큰을 넘겨 준다.
 
 ### 준비
 
@@ -45,6 +68,7 @@ cp .env.example .env
 DESK_IMAGE_PREFIX=ghcr.io/bananamilk452/desk-station
 DESK_VERSION=0.17.0                 # 이 버전으로 모든 이미지를 고정한다
 HTTP_PORT=8080
+HTTP_BIND=127.0.0.1                 # 프록시 없이 http://<서버 IP>:8080으로 직접 접속하면 0.0.0.0
 PUBLIC_ORIGIN=https://desk.example.com
 # 선택: COMPOSE_PROFILES=memory,phone  (장기 메모리, 폰 연결)
 # 선택: Caddy 자동 HTTPS → docker compose --profile caddy (docs/install.md)
@@ -95,6 +119,10 @@ git pull                        # 스크립트와 compose를 새 버전에 맞�
 6. 실패하면 자동으로 되돌린다: 이전 이미지 + 마이그레이션 전 덤프 복원 → 이전 버전으로 다시 시작
 
 결과는 알림과 감사 로그, 백업 앱의 업그레이드 탭에 남는다. 같은 탭에서 새 버전 확인(기본 꺼짐)을 켜면 릴리스 노트를 볼 수 있다.
+
+### 0.17 이하에서 올릴 때: `HTTP_BIND`
+
+0.17 다음 버전부터 gateway 포트는 기본으로 `127.0.0.1`에만 열린다(`HTTP_BIND`). 같은 compose의 Caddy나 이 서버의 리버스 프록시를 쓰면 바꿀 것이 없다. 프록시 없이 `http://<서버 IP>:8080`으로 접속하거나 다른 호스트의 프록시를 쓰고 있었다면, 업그레이드 전에 `infra/.env`에 `HTTP_BIND=0.0.0.0`(또는 LAN IP)을 넣는다.
 
 ### 0.13 이하에서 0.14로 처음 올릴 때
 
