@@ -77,12 +77,11 @@ import { describeSchedule, isValidTimeZone, nextRuns, ScheduleError, toCron } fr
 import {
   checkRef,
   conditionsMatch,
-  lookup,
   malformed,
   nowScope,
-  present,
   refs,
   renderInput,
+  stepWhen,
   TemplateError,
   type RenderOptions,
   type TemplateScope,
@@ -228,11 +227,28 @@ export interface MutationContext {
   sessionId: string | null;
 }
 
+export interface RuleCheck {
+  rule: RuleDef;
+  triggerName: string;
+  /** 트리거가 외부 콘텐츠라 실행이 오염 상태로 시작한다 */
+  tainted: boolean;
+  steps: Array<{
+    id: string;
+    action: string;
+    name: string;
+    risk: AgentToolRisk | null;
+    /** 첫 단계 기준 예상 정책 (앞 단계가 외부 콘텐츠를 읽으면 실행 때 더 엄격해질 수 있다) */
+    mode: StepMode;
+  }>;
+}
+
 export interface AutomationService {
   catalog: () => Promise<AutomationCatalog>;
   listRules: () => Promise<AutomationRule[]>;
   getRule: (id: string) => Promise<AutomationRule>;
   createRule: (input: unknown, m: MutationContext) => Promise<AutomationRule>;
+  /** 저장하지 않고 검사만 한다 (에이전트 도구). 단계마다 예상 무인 실행 정책을 준다 */
+  checkRule: (input: unknown) => Promise<RuleCheck>;
   updateRule: (id: string, input: unknown, m: MutationContext) => Promise<AutomationRule>;
   setEnabled: (id: string, enabled: boolean, m: MutationContext) => Promise<AutomationRule>;
   deleteRule: (id: string, m: MutationContext) => Promise<void>;
@@ -429,6 +445,12 @@ const defaultPreview = (entry: AgentToolEntry, input: unknown): ToolPreview => (
   diff: truncate(toText(input), 20_000),
 });
 
+/** AI 동작의 분류 기준(`options.criteria`)에 템플릿 변수가 있는가 */
+const criteriaHasVariable = (input: Record<string, unknown>): boolean => {
+  const c = rec(input["options"])["criteria"];
+  return typeof c === "string" && (c.includes("{{") || c.includes("}}"));
+};
+
 const agentRunIds = (steps: StepResult[]) =>
   steps.map((s) => s.agentRunId).filter((x): x is string => x !== null);
 
@@ -552,6 +574,9 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
           errors.push(`${label}: 보낼 곳을 골라 주세요 (변수는 쓸 수 없습니다)`);
         else if ((await deps.destinations.get(dest)) === null)
           errors.push(`${label}: 등록된 보낼 곳이 아닙니다`);
+      } else if (a.kind === "ai" && criteriaHasVariable(step.input)) {
+        // 🔒 분류 기준은 시스템 프롬프트에 들어간다. 외부 콘텐츠(트리거 변수)가 섞이지 않게 한다
+        errors.push(`${label}: 분류 기준에는 변수를 쓸 수 없습니다`);
       }
       for (const bad of malformed(step.input))
         errors.push(`${label}: 변수 형식이 올바르지 않습니다 ("${bad}")`);
@@ -1033,6 +1058,7 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
   };
 
   const runAi = async (env: StepEnv, step: AutomationStep): Promise<StepOutcome> => {
+    if (criteriaHasVariable(step.input)) throw new StepError("분류 기준에는 변수를 쓸 수 없습니다");
     const input = parseCore(aiInputSchema, step.input, env.scope);
     await checkAi(env);
     await env.checkBudget();
@@ -1353,10 +1379,11 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
         if (step === undefined) break;
         const res = steps[i] ?? emptyStep(step, nameOf(step));
         steps[i] = res;
-        if (step.when !== undefined && !present(lookup(scope, step.when))) {
+        const gate = stepWhen(step, scope);
+        if (!gate.run) {
           Object.assign(res, {
             status: "skipped",
-            summary: `{{${step.when}}} 값이 없어 건너뜀`,
+            summary: gate.reason,
             finishedAt: now().toISOString(),
           });
           await save(i + 1);
@@ -1780,8 +1807,9 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
         res.status = "skipped";
         continue;
       }
-      if (step.when !== undefined && !present(lookup(scope, step.when))) {
-        Object.assign(res, { status: "skipped", summary: `{{${step.when}}} 값이 없어 건너뜀` });
+      const gate = stepWhen(step, scope);
+      if (!gate.run) {
+        Object.assign(res, { status: "skipped", summary: gate.reason });
         continue;
       }
       try {
@@ -1914,6 +1942,38 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
       });
       await applySchedule(row);
       return toRule(row);
+    },
+
+    checkRule: async (input) => {
+      const def = await validate(parseInput(input));
+      const tools = await toolMap();
+      const trig = triggerOf(def.trigger.type);
+      const tainted = trig?.untrusted === true;
+      return {
+        rule: def,
+        triggerName: trig?.name ?? def.trigger.type,
+        tainted,
+        steps: def.steps.map((s) => {
+          const a = actionOf(s.action);
+          const entry = a?.kind === "tool" && a.tool !== null ? tools.get(a.tool) : undefined;
+          return {
+            id: s.id,
+            action: s.action,
+            name: s.name ?? a?.name ?? s.action,
+            risk: entry?.risk ?? null,
+            mode:
+              entry === undefined
+                ? "auto"
+                : decideMode({
+                    risk: entry.risk,
+                    baseRisk: entry.baseRisk,
+                    tool: entry.name,
+                    allowlist: def.allowlist,
+                    tainted,
+                  }),
+          };
+        }),
+      };
     },
 
     updateRule: async (id, input, m) => {
