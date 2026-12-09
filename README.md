@@ -43,7 +43,7 @@ cp .env.example .env
 
 ```sh
 DESK_IMAGE_PREFIX=ghcr.io/bananamilk452/desk-station
-DESK_VERSION=0.16.0                 # 이 버전으로 모든 이미지를 고정한다
+DESK_VERSION=0.17.0                 # 이 버전으로 모든 이미지를 고정한다
 HTTP_PORT=8080
 PUBLIC_ORIGIN=https://desk.example.com
 # 선택: COMPOSE_PROFILES=memory,phone  (장기 메모리, 폰 연결)
@@ -101,7 +101,7 @@ git pull                        # 스크립트와 compose를 새 버전에 맞�
 이전 버전의 `.env`에는 `DESK_VERSION`이 없어서 스크립트를 쓸 수 없다. 한 번만 손으로 올린다.
 
 1. 먼저 볼륨을 직접 백업한다. 특히 `pg-data`와 `config`(마스터 키)가 중요하다. 백업 기능은 0.14부터 생긴다.
-2. `git pull` 뒤 `infra/.env`에 `DESK_IMAGE_PREFIX=ghcr.io/bananamilk452/desk-station`, `DESK_VERSION=0.16.0`을 넣는다.
+2. `git pull` 뒤 `infra/.env`에 `DESK_IMAGE_PREFIX=ghcr.io/bananamilk452/desk-station`, `DESK_VERSION=0.17.0`을 넣는다.
 3. `docker compose pull && docker compose up -d`. 새 서비스 `backup`과 새 볼륨이 함께 생긴다.
 4. 백업 앱에서 백업 암호와 저장소를 등록하고 "지금 백업"을 돌린다.
 
