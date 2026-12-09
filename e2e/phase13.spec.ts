@@ -342,11 +342,16 @@ test("iOS 단축어: capture 토큰 발급(재인증, 1회 표시) → /api/capt
     `/api/modules/notes/note?path=${encodeURIComponent("/Inbox/빠른 메모.md")}`,
   );
   expect(inbox.content).toContain(memo);
-  // 목록에 마지막 사용 시각이 남는다
-  await page.reload();
+  // 목록에 마지막 사용 시각이 남는다. 셸은 /app 딥링크를 열고 주소를 /로 바꾸므로 새로고침 대신 다시 연다
+  await page.goto("/app/settings?tab=capture");
+  // 토큰 앞부분(base64url)에도 "-"가 나올 수 있으므로 마지막 사용 칸만 본다
   await expect(
-    page.getByTestId("api-token-row").filter({ hasText: `아이폰 ${RUN}` }),
-  ).not.toContainText("-");
+    page
+      .getByTestId("api-token-row")
+      .filter({ hasText: `아이폰 ${RUN}` })
+      .locator("td")
+      .nth(2),
+  ).not.toHaveText("-");
 });
 
 test("셸 강제 선택: 설정에서 데스크톱으로 바꾸면 작업표시줄, 자동으로 되돌린다 (T13.2)", async () => {

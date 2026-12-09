@@ -302,6 +302,7 @@ services:
   # ── 폰 연결 (T8.2, T8.3, ADR 040). 프로필 phone ──
   # Tailscale은 KDE Connect 전용이다 (웹 패널/SMB 노출에는 쓰지 않는다, SPEC 7.13). 커널 TUN 모드라 /dev/net/tun + NET_ADMIN이 필요하다.
   # 처음 한 번 TS_AUTHKEY(재사용 불가, 태그 권장)로 로그인하면 ts-state 볼륨에 노드 키가 남는다. 포트는 공개하지 않는다.
+  # 키 없이 띄우면 로그의 로그인 URL로 인증해야 하는데, 그 URL은 TS_BOOT_TIMEOUT 동안만 유효하다 (이슈 #15).
   # phone 네트워크(gateway + tailscale만)에서 gateway가 kdeconnect 브리지(:7690)에 닿는다. tailscale-egress는 제어 서버/DERP 접속용.
   tailscale:
     profiles: ["phone"]
@@ -315,6 +316,9 @@ services:
       TS_USERSPACE: "false"
       TS_ACCEPT_DNS: "false"
       TS_AUTH_ONCE: "true"
+      # 인증키 없이 대화형 로그인을 기다리는 시간. tailscale 기본값(60s)이 지나면 컨테이너가 끝나고
+      # 다시 시작할 때마다 노드 키와 로그인 URL이 바뀌어 URL로는 인증할 수 없다 (재시작 루프, 이슈 #15)
+      TS_BOOT_TIMEOUT: ${TS_BOOT_TIMEOUT:-30m}
     devices:
       - /dev/net/tun:/dev/net/tun
     cap_add: [NET_ADMIN]
@@ -327,6 +331,8 @@ services:
   # kdeconnectd(헤드리스, dbus-run-session) + D-Bus ↔ HTTP/WS 브리지 (T8.3~T8.5). tailscale과 네트워크를 공유한다.
   # 페어링 정보/인증서와 연락처 캐시는 kdeconnect-state(홈) 볼륨에 남는다. 파일 볼륨은 보내기용으로 읽기 전용만 본다.
   # 받은 파일은 kdeconnect-inbox에 쓰고 gateway가 검증 후 파일 볼륨으로 옮긴다 (원격 명령/입력 플러그인은 이미지에서 지웠다).
+  # tailscale이 다시 시작되면 새 네트워크 네임스페이스가 생긴다. compose로 다시 만들 때는 depends_on.restart가,
+  # 컨테이너가 스스로 재시작될 때는 브리지의 네임스페이스 감시(lo만 남으면 종료 → 재시작 정책)가 kdeconnect를 다시 붙인다.
   kdeconnect:
     profiles: ["phone"]
     image: ${KDECONNECT_IMAGE:-${DESK_IMAGE_PREFIX:-desk-station}-kdeconnect:${DESK_VERSION:-local}}
@@ -356,7 +362,9 @@ services:
       - kdeconnect-inbox:/data/inbox
       - files-data:/data/files:ro
     depends_on:
-      - tailscale
+      tailscale:
+        condition: service_started
+        restart: true
 
   # 읽기 전용 Docker API 프록시 (T7.8, ADR 039). GET만 허용(POST=0)하고 컨테이너/정보/시스템(df) 섹션만 연다.
   # gateway만 붙는 monitor 네트워크에 둔다. 포트 비공개.
