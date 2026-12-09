@@ -72,9 +72,11 @@ docker compose logs gateway | grep "설정 토큰"   # 설치 마법사 토큰
 
 KDE Connect로 폰 알림·배터리·파일·클립보드·연락처를 주고받는다(ADR 040). Tailscale은 **이 기능 전용**이고 웹 패널/SMB 공개에는 쓰지 않는다.
 
-1. Tailscale 관리 콘솔에서 인증 키(재사용 불가, 태그 권장)를 만든다. `.env`에 `COMPOSE_PROFILES=phone`(메모리도 쓰면 `memory,phone`)과 `TS_AUTHKEY=...`를 넣고 `docker compose up -d`.
-   - `tailscale` 사이드카는 커널 TUN 모드라 호스트에 `/dev/net/tun`이 있어야 하고 `NET_ADMIN` 권한을 쓴다. 노드 키는 `ts-state` 볼륨에 남으므로 키는 처음 한 번만 필요하다.
+1. Tailscale 관리 콘솔에서 인증 키(재사용 불가, 태그 권장)를 만든다. `.env`에 `COMPOSE_PROFILES=phone`(메모리도 쓰면 `memory,phone`)과 `TS_AUTHKEY=...`를 넣고 `docker compose up -d`. **인증 키 사용을 권장한다.**
+   - `tailscale` 사이드카는 커널 TUN 모드라 호스트에 `/dev/net/tun`이 있어야 하고 `NET_ADMIN` 권한을 쓴다.
+   - 로그인 상태(노드 키)는 `ts-state` 볼륨에 남으므로 인증이 끝나면 `.env`의 `TS_AUTHKEY`는 지워도 된다. 관리 콘솔에서 이 노드의 **key expiry를 끄지 않으면** 만료될 때 다시 로그인해야 한다.
    - Tailscale ACL로 이 노드에는 폰만 1714~1764(TCP/UDP)로 닿게 하는 것을 권장한다.
+   - 인증 키 없이(대화형 로그인) 쓰려면 `TS_AUTHKEY`를 비우고 띄운 뒤 `docker compose logs tailscale`에 나온 로그인 URL로 인증한다. URL은 `TS_BOOT_TIMEOUT`(기본 30분) 동안만 유효하다. 그 안에 인증하지 않으면 컨테이너가 다시 시작되고 **URL이 바뀌므로** 로그에서 새 URL을 다시 찾는다. 더 오래 기다려야 하면 `.env`에 `TS_BOOT_TIMEOUT=2h`처럼 늘린다(tailscale 기본값 60초로는 인증 전에 URL이 무효가 되어 60초마다 재시작이 반복된다, 이슈 #15).
 2. 폰에 Tailscale과 KDE Connect 앱을 설치하고 같은 tailnet에 로그인한다.
 3. 웹의 **폰 연결** 앱에서 폰의 tailnet IP(100.x.y.z)를 추가한다(본인 확인). tailnet/사설망 IP만 받는다. 브로드캐스트 탐색이 안 되므로 IP를 직접 적는다.
 4. 폰이 보이면 페어링을 요청하거나 폰에서 요청한 것을 수락한다(본인 확인). 양쪽 화면의 **확인 코드(8자리)가 같은지** 보고 수락한다.
@@ -84,6 +86,12 @@ KDE Connect로 폰 알림·배터리·파일·클립보드·연락처를 주고�
 - 연락처는 폰 연결 앱 → 연락처 → "연락처 가져오기"로 연락처 앱 가져오기 화면(중복 감지, 병합 미리보기)에서 반영한다.
 - 문자: 폰 연결 앱 → 문자 탭에서 대화를 보고 답장한다. 새 번호로 보낼 때는 확인 창을 거치고, 감사 로그에는 받는 사람과 길이만 남는다(본문 없음). 끄려면 설정 → 앱 설정 → 폰 연결 → 문자 (ADR 041).
 - 원격 명령, 원격 입력, SFTP 등의 플러그인은 이미지에서 지워서 쓰지 않는다. 원격 입력은 후속이다.
+
+kdeconnect는 tailscale 컨테이너의 네트워크를 같이 쓰므로 tailscale이 다시 시작되면 새 네트워크에 다시 붙어야 한다. `docker compose`로 tailscale을 다시 만들면 kdeconnect도 함께 다시 시작되고(`depends_on.restart`), tailscale 컨테이너가 스스로 재시작된 경우에는 kdeconnect 브리지가 네트워크가 사라진 것을 감지해 약 30초 뒤 스스로 재시작한다. 폰 연결 앱이나 모니터에 `ECONNREFUSED`가 계속 보이면 직접 다시 만든다.
+
+```sh
+docker compose up -d --force-recreate kdeconnect
+```
 
 ## 앱으로 설치 (9단계)
 

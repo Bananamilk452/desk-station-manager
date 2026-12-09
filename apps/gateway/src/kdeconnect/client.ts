@@ -27,8 +27,39 @@ export class KdeBridgeError extends Error {
 
 export type PairAction = "request" | "accept" | "reject" | "unpair";
 
+export type KdeHealth = { ok: true } | { ok: false; reason: string };
+
+const UNREACHABLE = "kdeconnect 서비스에 연결할 수 없습니다";
+
+function errorCode(err: unknown): string | null {
+  for (let e: unknown = err, i = 0; e !== null && typeof e === "object" && i < 4; i++) {
+    if ("name" in e && (e.name === "TimeoutError" || e.name === "AbortError")) return "TIMEOUT";
+    if ("code" in e && typeof e.code === "string" && /^E[A-Z_]+$/.test(e.code)) return e.code;
+    e = "cause" in e ? e.cause : null;
+  }
+  return null;
+}
+
+/** 브리지에 닿지 못한 이유를 사용자에게 보일 문장으로 (원인 코드 포함, 주소/토큰은 넣지 않는다) */
+export function describeBridgeFailure(err: unknown): string {
+  const code = errorCode(err);
+  switch (code) {
+    case "ECONNREFUSED":
+      return "브리지 연결 거부 (ECONNREFUSED). tailscale 컨테이너가 다시 시작된 뒤라면 kdeconnect가 옛 네트워크에 남았을 수 있습니다: docker compose up -d --force-recreate kdeconnect";
+    case "ENOTFOUND":
+    case "EAI_AGAIN":
+      return `tailscale 컨테이너를 찾을 수 없음 (${code}). phone 프로필이 꺼져 있거나 tailscale이 다시 시작하는 중입니다 (docker compose logs tailscale)`;
+    case "TIMEOUT":
+      return "브리지 응답 시간 초과. kdeconnect 컨테이너 상태를 확인하세요";
+    case null:
+      return UNREACHABLE;
+    default:
+      return `${UNREACHABLE} (${code})`;
+  }
+}
+
 export interface KdeconnectClient {
-  health: () => Promise<boolean>;
+  health: () => Promise<KdeHealth>;
   status: () => Promise<KdeBridgeStatus>;
   setAddresses: (addresses: string[]) => Promise<void>;
   setName: (name: string) => Promise<void>;
@@ -90,7 +121,7 @@ export function createKdeconnectClient(cfg: {
       });
     } catch (err) {
       if (err instanceof KdeBridgeError) throw err;
-      throw new KdeBridgeError(503, "kdeconnect 서비스에 연결할 수 없습니다");
+      throw new KdeBridgeError(503, describeBridgeFailure(err));
     }
     const data: unknown = await res.json().catch(() => null);
     if (!res.ok) {
@@ -110,14 +141,17 @@ export function createKdeconnectClient(cfg: {
 
   return {
     health: async () => {
+      let res: Response;
       try {
-        const res = await f(`${base}/health`, { signal: AbortSignal.timeout(3000) });
-        if (!res.ok) return false;
-        const j: unknown = await res.json();
-        return typeof j === "object" && j !== null && "daemon" in j && j.daemon === true;
-      } catch {
-        return false;
+        res = await f(`${base}/health`, { signal: AbortSignal.timeout(3000) });
+      } catch (err) {
+        return { ok: false, reason: describeBridgeFailure(err) };
       }
+      if (!res.ok) return { ok: false, reason: `kdeconnect 브리지 오류 (HTTP ${res.status})` };
+      const j: unknown = await res.json().catch(() => null);
+      return typeof j === "object" && j !== null && "daemon" in j && j.daemon === true
+        ? { ok: true }
+        : { ok: false, reason: "kdeconnectd가 아직 시작되지 않았습니다" };
     },
     status: () => req("GET", "/status", kdeBridgeStatusSchema),
     setAddresses: async (addresses) => {

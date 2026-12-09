@@ -34,7 +34,7 @@ function fake() {
     ],
   };
   const client: KdeconnectClient = {
-    health: () => Promise.resolve(true),
+    health: () => Promise.resolve({ ok: true as const }),
     status: () => Promise.resolve(status),
     setAddresses: (a) => {
       addresses.push(a);

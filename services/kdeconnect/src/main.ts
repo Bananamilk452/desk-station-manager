@@ -7,6 +7,7 @@ import { z } from "zod";
 import { watchClipboard, xclipClipboard } from "./clipboard.ts";
 import { connectSessionBus, KDE_SERVICE } from "./dbus.ts";
 import { createKdeBridge } from "./kde.ts";
+import { watchNetns } from "./netns.ts";
 import { createBridgeServer } from "./server.ts";
 
 // kdeconnect 컨테이너 진입점 (T8.3, ADR 040). `dbus-run-session -- node main.ts`로 뜬다.
@@ -147,17 +148,25 @@ async function main() {
   server.listen(env.BRIDGE_PORT, env.HOST, () =>
     log({ port: env.BRIDGE_PORT }, "kdeconnect bridge listening"),
   );
-  const stop = () => {
+  const stop = (code = 0) => {
+    netns.stop();
     watcher.stop();
     kde.stop();
     daemon.stop();
     xvfb.stop();
     dbus.close();
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+    server.close(() => process.exit(code));
+    setTimeout(() => process.exit(code), 3000).unref();
   };
-  process.once("SIGTERM", stop);
-  process.once("SIGINT", stop);
+  // tailscale이 다시 시작되면 옛 네트워크 네임스페이스에 고립된다. 끝내서 재시작 정책으로 다시 붙게 한다
+  const netns = watchNetns({
+    onOrphaned: () => {
+      log({}, "network namespace lost (tailscale restarted?), exiting to rejoin");
+      stop(1);
+    },
+  });
+  process.once("SIGTERM", () => stop());
+  process.once("SIGINT", () => stop());
 }
 
 main().catch((err: unknown) => {

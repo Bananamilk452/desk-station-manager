@@ -986,7 +986,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
 
   // 모듈 + 코어 서비스 상태 (monitor, T7.12). 검색/메모리/MCP/docrunner/terminal도 함께 (T5.11, T6.44, T6.55, T6.59)
   const moduleHealth = async (): Promise<Record<string, HealthStatus>> => {
-    const [mods, memH, mcpH, docsOk, termOk, kdeOk, backupH] = await Promise.all([
+    const [mods, memH, mcpH, docsOk, termOk, kdeH, backupH] = await Promise.all([
       modules.health(),
       memory.health(),
       mcp.health(),
@@ -1014,17 +1014,13 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
               ? { status: "ok" as const }
               : { status: "down" as const, message: "terminal 서비스가 응답하지 않습니다" },
           }),
-      // 폰 연결은 선택 프로필(phone)이라 꺼져 있으면 degraded로만 표시한다
-      ...(kdeOk === null
+      // 폰 연결은 선택 프로필(phone)이라 꺼져 있으면 degraded로만 표시한다. 원인(ECONNREFUSED 등)을 함께 보인다
+      ...(kdeH === null
         ? {}
         : {
-            kdeconnect: kdeOk
+            kdeconnect: kdeH.ok
               ? { status: "ok" as const }
-              : {
-                  status: "degraded" as const,
-                  message:
-                    "kdeconnect 서비스가 꺼져 있거나 응답하지 않습니다 (compose --profile phone)",
-                },
+              : { status: "degraded" as const, message: kdeH.reason },
           }),
       ...(backupH === undefined
         ? {}

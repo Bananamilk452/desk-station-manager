@@ -26,7 +26,7 @@ const origin = () => ({ origin: new URL(page.url()).origin });
 const win = (app: string): Locator => page.locator(`[data-testid=window][data-app="${app}"]`);
 
 async function openFromLauncher(name: string) {
-  await page.getByRole("button", { name: "시작" }).click();
+  await page.getByRole("button", { name: "시작", exact: true }).click();
   await page
     .getByRole("dialog", { name: "앱 런처" })
     .getByRole("button", { name: new RegExp(`^\\S+\\s+${name}$`) })
