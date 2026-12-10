@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { opendir, readFile, stat } from "node:fs/promises";
 import { aiBlockedResult, type AgentToolDef, type ModuleContext } from "@desk/module-sdk/server";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import { isReservedPath, joinPath } from "../shared/paths.ts";
 import { resolveSafePath } from "./safe-path.ts";
 
 // files 에이전트 도구 (T6.32, ADR 029): list_files, read_file (read). 파일 내용은 외부 콘텐츠(untrusted)다.
-// 문서 도구(docx/pdf 등)와 create_document는 docs-tools.ts.
+// 문서 도구(docx/pdf 등)와 create_document는 docs-tools.ts, 텍스트 편집/이동/삭제는 edit-tools.ts.
 
 export const MAX_READ_FILE_BYTES = 256 * 1024;
 const MAX_LIST = 300;
@@ -22,6 +23,11 @@ const readInput = z.object({
 export function isReadableText(name: string): boolean {
   const k = previewKindOf(name);
   return k === "text" || k === "code" || k === "markdown";
+}
+
+/** 파일 내용의 etag (edit_file/write_file 충돌 검사, ADR 062). notes의 etag와 같은 형식 */
+export function etagOf(content: string | Buffer): string {
+  return createHash("sha256").update(content).digest("hex").slice(0, 20);
 }
 
 export function filesAgentTools(ctx: ModuleContext, root: string): AgentToolDef[] {
@@ -87,7 +93,7 @@ export function filesAgentTools(ctx: ModuleContext, root: string): AgentToolDef[
   const readFileTool: AgentToolDef<typeof readInput> = {
     name: "read_file",
     description:
-      "텍스트 파일(.txt, .md, .csv, 코드 등) 내용을 읽는다 (256KB까지). Office/PDF는 docx_read/pdf_read 등을 쓴다",
+      "텍스트 파일(.txt, .md, .csv, 코드 등) 내용을 읽는다 (256KB까지). 고칠 때 쓰는 etag도 돌려준다. Office/PDF는 docx_read/pdf_read 등을 쓴다",
     risk: "read",
     untrusted: true,
     input: readInput,
@@ -107,6 +113,7 @@ export function filesAgentTools(ctx: ModuleContext, root: string): AgentToolDef[
       return {
         path: f.virtual,
         size: s.size,
+        etag: etagOf(buf),
         truncated: buf.length > MAX_READ_FILE_BYTES,
         content: slice.toString("utf8"),
       };

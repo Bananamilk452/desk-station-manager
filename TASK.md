@@ -396,6 +396,9 @@
 - [x] T6.33 calendar 도구: `create_event`, `update_event`(write), `delete_event`(destructive)
 - [x] T6.34 ~~`packages/docgen`(TS docx/pdfmake)~~ → ADR 033으로 대체. mdast → `docx_create`/`pdf_create` JSON 스펙 변환기(gateway), 원격 이미지/raw HTML 거부, 크기 제한
 - [x] T6.35 `create_document` 도구(write, 덮어쓰기는 destructive, 작업 큐, docrunner 경유), notes 앱 "내보내기(DOCX/PDF)" 메뉴
+- [x] T6.62 🔒 files 텍스트 편집 도구 (ADR 062): `read_file`에 etag 추가, `write_file`(새 파일, 덮어쓰기는 overwrite + etag), `edit_file`(etag + 부분 교체). 텍스트·UTF-8만, diff 미리보기, 직전 스냅샷 실패 시 쓰지 않음
+- [x] T6.63 🔒 files `create_folder`, `move_file`(write, 대상이 있으면 실패, 버전 히스토리 이동). 원본·대상 모두 보호 폴더와 AI 금지 폴더 검사
+- [x] T6.64 🔒 files `delete_file`(destructive, 휴지통으로만, 최대 50개, 미리보기에 크기·파일 수)
 
 ### docrunner: Hermes Office/PDF 스크립트 (ADR 033)
 - [x] T6.56 🔍 Hermes `microsoft-office`/`pdf` 벤더링: 특정 커밋 복사, `LICENSE`, `UPSTREAM.md`(커밋/로컬 수정 목록), 갱신 스크립트. OCR 스크립트 제외 (R20)

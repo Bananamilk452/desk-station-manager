@@ -12,6 +12,7 @@ import { parentPath } from "../shared/paths.ts";
 import type { ChangedEvent, TaskInfo } from "../shared/types.ts";
 import { filesAgentTools } from "./agent-tools.ts";
 import { docsAgentTools } from "./docs-tools.ts";
+import { filesEditTools } from "./edit-tools.ts";
 import { createFilesApp, type FilesServices, type FilesSettings } from "./routes.ts";
 import { resolveSafePath, toVirtualPath } from "./safe-path.ts";
 import { filesShareHandler } from "./share.ts";
@@ -181,6 +182,8 @@ export const serverModule = defineServerModule({
   ],
   agentTools: (ctx) => [
     ...filesAgentTools(ctx, filesRoot(ctx)),
+    // 텍스트 편집, 폴더 만들기, 이동, 휴지통 (T6.62~T6.64, ADR 062)
+    ...filesEditTools(ctx, { root: filesRoot(ctx), trash: servicesOf(ctx).svc.trash }),
     // Office/PDF 문서 도구와 create_document (docrunner가 있을 때만, T6.34, T6.60)
     ...docsAgentTools(ctx, { root: filesRoot(ctx), trash: servicesOf(ctx).svc.trash }),
   ],
