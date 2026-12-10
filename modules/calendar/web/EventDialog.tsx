@@ -197,7 +197,7 @@ export function EventDialog({
           </DialogDescription>
         </DialogHeader>
         <form
-          className="grid gap-3"
+          className="grid min-w-0 grid-cols-1 gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (!readOnly && !invalid) save.mutate();
@@ -212,13 +212,13 @@ export function EventDialog({
             autoFocus
             className="text-base"
           />
-          <div className="grid grid-cols-[1fr_auto] items-center gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
             <Select
               value={calendarId}
               onValueChange={setCalendarId}
               disabled={readOnly || (occ?.recurring === true && scope === "occurrence")}
             >
-              <SelectTrigger aria-label="캘린더" className="w-full">
+              <SelectTrigger aria-label="캘린더" className="w-full min-w-0">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -228,12 +228,13 @@ export function EventDialog({
                       className="mr-1.5 inline-block size-2.5 rounded-full"
                       style={{ background: c.color }}
                     />
-                    {c.name} <span className="text-xs text-muted-foreground">· {c.sourceName}</span>
+                    <span className="truncate">{c.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">· {c.sourceName}</span>
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
               <Switch
                 id="ev-allday"
                 checked={allDay}
@@ -244,7 +245,7 @@ export function EventDialog({
             </div>
           </div>
           <div className="grid gap-2">
-            <div className="grid grid-cols-[2.5rem_1fr_auto] items-center gap-2">
+            <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2">
               <Label htmlFor="ev-start">시작</Label>
               <div className="contents">
                 <Input
@@ -266,7 +267,7 @@ export function EventDialog({
                 )}
               </div>
             </div>
-            <div className="grid grid-cols-[2.5rem_1fr_auto] items-center gap-2">
+            <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2">
               <Label htmlFor="ev-end">끝</Label>
               <div className="contents">
                 <Input
