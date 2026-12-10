@@ -55,6 +55,7 @@
 | R25 ✅ | Web Share Target 브라우저별 지원 범위, Service Worker 가로채기와 `SameSite=Strict` 쿠키, iOS 단축어 요청 형식 (ADR 053: Chromium 계열만(Firefox/Safari 미지원), SW가 받아 IndexedDB 보관 → 쿠키 불필요, 단축어 POST + Bearer + JSON/양식) | 7.15.2 | 13단계 |
 | R26 ✅ | 백업: restic 대상(로컬/SFTP/S3/REST)과 암호 관리, 단일 아카이브 형식, 서비스 정지 없이 가능한 복원 범위 (ADR 054: restic 0.20.0 UID 1000 읽기 전용 컨테이너, 암호 하나 + 재인증 + 따로 보관 확인, 아카이브 = 평문 매니페스트 + 스냅샷 하나만 든 restic 저장소 tar, DB는 한 트랜잭션 복원 + gateway 볼륨 교체 + 설치별 토큰 유지, 나머지는 CLI) | 7.22 | 14단계 |
 | R27 ✅ | 업그레이드/롤백: 호스트 스크립트 vs 업데이터 컨테이너(Docker 쓰기 권한), 이미지 태그/다이제스트 고정 (ADR 055: 호스트 스크립트만, GHCR semver 태그 + `DESK_VERSION`, 이미지 ID 기록 후 다시 붙이기, 마이그레이션 전 덤프로 DB 롤백) | 7.22 | 14단계 |
+| R28 ✅ | 에이전트 웹 검색 백엔드: SearXNG 이미지/JSON API/설정 키, 상용 API(Exa) 인증·응답·가격, 공급자 내장 도구 적합성 (ADR 061: SearXNG `2026.12.6-410179429` 기본 + Exa REST(키 필수) 선택, 키 없는 MCP·공급자 내장 제외) | 7.10.1 | T12.26 전 |
 
 ---
 
@@ -584,6 +585,12 @@
 - [x] T12.23 🔒 분류 기준 옵션 (`classify` `criteria`, 시스템 프롬프트, 자동화에서는 변수 불가) + "중요한 메일만 알림" 템플릿, 자동화 앱 `?rule=` 링크 (ADR 057)
 - [x] T12.24 🔒 에이전트 자동화 도구: 카탈로그/규칙 목록/검사(read), 규칙 만들기(승인, 허용 목록 있으면 본인 확인), 알림 설정 보기/바꾸기(승인, 보호 카테고리는 끄기 불가). 오염된 대화와 자동화 실행에서는 쓰기 거부, 자동화 도구 목록에서 제외 (ADR 057)
 - [x] T12.25 🔒 오염된 대화의 거부를 승인으로 대체: 자동화 도구는 경고가 붙은 승인 카드(거부 없음), 위험도를 낮춘 MCP 도구는 오염 후 승인(재인증 없음) + read면 "이 대화에서 자동 승인"(run 이벤트에 기록, 같은 대화·같은 도구만), `web_fetch`는 항상 자동 (ADR 058)
+
+### 에이전트 웹 검색 (7.10.1, ADR 061)
+- [ ] T12.26 🔒 코어 도구 `web_search` + `SearchBackend` 어댑터: 입력 zod, 결과 URL 필터(http/https), 요약 정화·500자, untrusted, 타임아웃 10초·run당 20회·1MB, 백엔드 `off`면 미등록
+- [ ] T12.27 🔒 백엔드: SearXNG(`SEARXNG_URL`, 리다이렉트 거부), Exa REST(`x-api-key`, 키 `secrets` 암호화, 401/402/429 메시지에 키·본문 없음, `costDollars` run 이벤트 기록)
+- [ ] T12.28 compose `websearch` 프로필: `searxng` 이미지 태그 고정, `search`/`search-egress` 네트워크, `infra/searxng/settings.yml`(json 형식, limiter/image_proxy 끔), `SEARXNG_SECRET`·`SEARXNG_URL` `.env.example`
+- [ ] T12.29 에이전트 설정 UI: 백엔드 선택(off/searxng/exa), Exa 키 입력·연결 테스트, 무료 크레딧 안내. SPEC 7.10.1 도구 목록에 `web_search` 추가
 
 ### 대시보드 위젯 (7.21)
 - [x] T12.15 🔍 그리드 라이브러리 선택 ADR (R24) (ADR 051)

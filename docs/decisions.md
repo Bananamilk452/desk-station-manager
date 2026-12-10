@@ -92,3 +92,4 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 | 2026-12-10 | 에이전트 승인 요청(`agent.approval`)과 MCP 도구 변경(`agent.mcp_changed`) 기본 채널은 `auto`: 활성 탭이 있으면 토스트만, 없으면 Push. | ADR 011      |
 | 2026-12-10 | 터미널은 root 대신 홈 설치를 쓴다. mise/pixi/cargo/go 경로를 이미지 PATH에 넣어 재시작 뒤에도, 모든 실행 경로에서 보이게 한다.        | ADR 059      |
 | 2026-12-10 | 터미널 `/tmp` tmpfs는 `exec`(nosuid/nodev 유지): Bun 단일 바이너리(OpenCode)가 내장 .so를 /tmp에서 불러온다.                          | ADR 060      |
+| 2026-12-10 | 에이전트 웹 검색 `web_search`: SearXNG(기본, 직접 운영) 또는 Exa(API 키 필수). 사용자가 고르고 자동 대체 없음.                        | ADR 061      |
