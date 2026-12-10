@@ -54,6 +54,7 @@ export interface AgentSettings {
   memoryRetainToolResults: boolean;
   memoryExcludeModules: string[];
   memoryRecallTokens: number;
+  webSearchBackend: "off" | "searxng" | "exa";
 }
 
 export const agentSettingsSchema = z.object({
@@ -68,6 +69,7 @@ export const agentSettingsSchema = z.object({
   memoryRetainToolResults: z.boolean().default(false),
   memoryExcludeModules: z.array(z.string()).default([]),
   memoryRecallTokens: z.number().default(2000),
+  webSearchBackend: z.enum(["off", "searxng", "exa"]).default("off"),
 });
 
 /** run 시작 시 고정하는 스킬 목록 항목 */

@@ -127,6 +127,8 @@ export const envSchema = z
     DOCRUNNER_URL: optionalUrl,
     DOCRUNNER_TOKEN_FILE: optionalString,
     DOCRUNNER_SCRATCH_DIR: z.string().default("/scratch"),
+    // 에이전트 웹 검색 (ADR 061). 직접 운영 SearXNG 주소. 비우면 searxng 백엔드를 쓸 수 없다
+    SEARXNG_URL: optionalUrl,
     // 7단계: terminal (ADR 038). 비우면 터미널, 에이전트 터미널 도구, stdio MCP가 꺼진다
     TERMINAL_URL: optionalUrl,
     /** terminal 컨테이너와 공유하는 내부 토큰 파일 */

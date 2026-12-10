@@ -587,8 +587,8 @@
 - [x] T12.25 🔒 오염된 대화의 거부를 승인으로 대체: 자동화 도구는 경고가 붙은 승인 카드(거부 없음), 위험도를 낮춘 MCP 도구는 오염 후 승인(재인증 없음) + read면 "이 대화에서 자동 승인"(run 이벤트에 기록, 같은 대화·같은 도구만), `web_fetch`는 항상 자동 (ADR 058)
 
 ### 에이전트 웹 검색 (7.10.1, ADR 061)
-- [ ] T12.26 🔒 코어 도구 `web_search` + `SearchBackend` 어댑터: 입력 zod, 결과 URL 필터(http/https), 요약 정화·500자, untrusted, 타임아웃 10초·run당 20회·1MB, 백엔드 `off`면 미등록
-- [ ] T12.27 🔒 백엔드: SearXNG(`SEARXNG_URL`, 리다이렉트 거부), Exa REST(`x-api-key`, 키 `secrets` 암호화, 401/402/429 메시지에 키·본문 없음, `costDollars` run 이벤트 기록)
+- [x] T12.26 🔒 코어 도구 `web_search` + `SearchBackend` 어댑터: 입력 zod, 결과 URL 필터(http/https), 요약 정화·500자, untrusted, 타임아웃 10초·run당 20회·1MB, 백엔드 `off`면 미등록 (`agent/web-search.ts`, 설정 필드는 평면 `webSearchBackend` + 시크릿 `exaApiKey`, 호출 수는 실행(turn)마다 센다. MCP 호출 수와 같은 방식)
+- [x] T12.27 🔒 백엔드: SearXNG(`SEARXNG_URL`, 리다이렉트 거부), Exa REST(`x-api-key`, 키 `secrets` 암호화, 401/402/429 메시지에 키·본문 없음, `costDollars` run 이벤트 기록) (`costDollars`는 도구 결과에 넣어 run 기록에 남는다, `routes/web-search.integration.test.ts`)
 - [ ] T12.28 compose `websearch` 프로필: `searxng` 이미지 태그 고정, `search`/`search-egress` 네트워크, `infra/searxng/settings.yml`(json 형식, limiter/image_proxy 끔), `SEARXNG_SECRET`·`SEARXNG_URL` `.env.example`
 - [ ] T12.29 에이전트 설정 UI: 백엔드 선택(off/searxng/exa), Exa 키 입력·연결 테스트, 무료 크레딧 안내. SPEC 7.10.1 도구 목록에 `web_search` 추가
 

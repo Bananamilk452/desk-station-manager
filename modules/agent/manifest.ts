@@ -74,7 +74,15 @@ export const manifest = defineModule({
       memoryRecallTokens: z.number().int().min(200).max(8000).default(2000).meta({
         title: "recall 토큰 예산",
       }),
+      // 웹 검색 (ADR 061)
+      webSearchBackend: z.enum(["off", "searxng", "exa"]).default("off").meta({
+        title: "웹 검색",
+        description:
+          "searxng: 직접 운영(compose websearch 프로필), exa: Exa API(키 필요, Starter 플랜 월 $10 무료 크레딧)",
+      }),
+      exaApiKey: z.string().trim().min(1).max(256).optional().meta({ title: "Exa API 키" }),
     }),
+    secrets: ["exaApiKey"],
     uiSchema: {
       skillsOff: { "ui:widget": "hidden" },
       skillsOn: { "ui:widget": "hidden" },

@@ -96,6 +96,7 @@ async function main(): Promise<void> {
         tokenFile: env.DOCRUNNER_TOKEN_FILE ?? null,
         scratchDir: env.DOCRUNNER_SCRATCH_DIR,
       },
+      webSearch: { searxngUrl: env.SEARXNG_URL ?? null },
       allowInternalHosts: env.LLM_ALLOW_INTERNAL_HOSTS ?? [],
       terminal: { url: env.TERMINAL_URL ?? null, tokenFile: env.TERMINAL_TOKEN_FILE ?? null },
       monitor: {

@@ -151,6 +151,9 @@ export async function createHarness(
     onExit?: () => void;
     /** 자동화 웹훅 보내기 HTTP 요청 (ADR 056) */
     webhookPoster?: Poster;
+    /** 에이전트 웹 검색 (ADR 061): SearXNG 주소와 가짜 백엔드 HTTP 요청 */
+    searxngUrl?: string;
+    webSearchFetch?: (url: string, init: RequestInit) => Promise<Response>;
   } = {},
 ): Promise<Harness> {
   const url = process.env["TEST_DATABASE_URL"];
@@ -186,6 +189,7 @@ export async function createHarness(
       ...(opts.memoryFetch === undefined
         ? {}
         : { memory: { hindsightUrl: "http://hindsight:8888", keysDir: null } }),
+      ...(opts.searxngUrl === undefined ? {} : { webSearch: { searxngUrl: opts.searxngUrl } }),
       backup: {
         url: null,
         tokenFile: null,
@@ -197,6 +201,7 @@ export async function createHarness(
     },
     ...(opts.backupClient === undefined ? {} : { backupClient: opts.backupClient }),
     ...(opts.webhookPoster === undefined ? {} : { webhookPoster: opts.webhookPoster }),
+    ...(opts.webSearchFetch === undefined ? {} : { webSearchFetch: opts.webSearchFetch }),
     lifecycle: {
       pauseWorkers: () => Promise.resolve(),
       resumeWorkers: () => Promise.resolve(),

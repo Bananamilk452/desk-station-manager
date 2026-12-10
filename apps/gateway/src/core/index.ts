@@ -61,6 +61,13 @@ import { searchTool, skillTools } from "../agent/core-tools.ts";
 import { createMcpManager, type McpManager } from "../agent/mcp.ts";
 import { automationTools, isAutomationAdminTool } from "../agent/automation-tools.ts";
 import { mcpAdminTools } from "../agent/mcp-tools.ts";
+import {
+  exaBackend,
+  searxngBackend,
+  webSearchTool,
+  type HttpFetch,
+  type SearchBackend,
+} from "../agent/web-search.ts";
 import { webTools } from "../agent/web-tools.ts";
 import { createMemoryService, type MemoryService } from "../agent/memory.ts";
 import {
@@ -218,6 +225,8 @@ export interface CoreConfig {
   memory?: { hindsightUrl: string | null; keysDir: string | null };
   /** 문서 실행기 (6단계, ADR 033) */
   docrunner?: { url: string | null; tokenFile: string | null; scratchDir: string };
+  /** 에이전트 웹 검색 (ADR 061). searxngUrl이 없으면 searxng 백엔드를 쓸 수 없다 */
+  webSearch?: { searxngUrl: string | null };
   /** E2E 전용: 허용할 내부 호스트명 (목 LLM/MCP 서버) */
   allowInternalHosts?: string[];
   /** 터미널 서비스 (7단계, ADR 038). url이 없으면 터미널/에이전트 터미널 도구/stdio MCP가 꺼진다 */
@@ -346,6 +355,8 @@ export interface CreateCoreOptions {
   backupClient?: BackupClient;
   /** 테스트: 자동화 웹훅 보내기 HTTP 요청 */
   webhookPoster?: Poster;
+  /** 테스트: 웹 검색 백엔드(SearXNG/Exa) HTTP 요청 */
+  webSearchFetch?: HttpFetch;
   /** 프로세스 수명 제어 (main.ts). 유지보수 모드에서 워커를 멈추고, 전체 복원 뒤 다시 시작한다 */
   lifecycle?: {
     pauseWorkers: () => Promise<void>;
@@ -706,6 +717,23 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
   };
   const agentSettings = () =>
     settings.getValues(AGENT_MODULE_ID).then((v) => agentSettingsSchema.parse(v));
+  // 웹 검색 백엔드 (ADR 061). 설정이 off거나 필요한 값(SearXNG 주소, Exa 키)이 없으면 도구를 등록하지 않는다
+  const webSearchBackend = async (
+    backend: AgentSettings["webSearchBackend"],
+  ): Promise<SearchBackend | null> => {
+    const fetchOpt = opts.webSearchFetch === undefined ? {} : { fetch: opts.webSearchFetch };
+    if (backend === "searxng") {
+      const baseUrl = config.webSearch?.searxngUrl ?? null;
+      return baseUrl === null ? null : searxngBackend({ baseUrl, ...fetchOpt });
+    }
+    if (backend === "exa") {
+      const apiKey = await settings.getSecret(AGENT_MODULE_ID, "exaApiKey");
+      return apiKey === null || apiKey.trim() === ""
+        ? null
+        : exaBackend({ apiKey: apiKey.trim(), ...fetchOpt });
+    }
+    return null;
+  };
   const toolProvider = async (ctx: RunContext): Promise<AgentToolEntry[]> => {
     const entries: AgentToolEntry[] = modules.agentTools().map(fromModuleTool);
     entries.push(searchTool(search, aiPolicy));
@@ -721,6 +749,8 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
       }),
     );
     entries.push(...webTools());
+    const searchBackend = await webSearchBackend(ctx.settings.webSearchBackend);
+    if (searchBackend !== null) entries.push(webSearchTool(searchBackend));
     if (terminalClient !== null) {
       const ts = await terminal.settings().catch(() => null);
       if (ts !== null)
