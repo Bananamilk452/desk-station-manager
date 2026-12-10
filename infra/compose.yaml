@@ -277,8 +277,9 @@ services:
       target: runtime
     restart: unless-stopped
     read_only: true
+    # exec: Docker tmpfs 기본값은 noexec다. Bun 단일 바이너리(OpenCode 등)가 내장 .so를 /tmp에 풀어 불러오므로 실행을 허용한다 (ADR 060)
     tmpfs:
-      - /tmp:rw,nosuid,size=1g
+      - /tmp:rw,exec,nosuid,nodev,size=1g
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true

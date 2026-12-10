@@ -22,6 +22,7 @@ const service = z
     networks: z.array(z.string()).optional(),
     environment: z.record(z.string(), z.string()).optional(),
     user: z.string().optional(),
+    tmpfs: z.array(z.string()).optional(),
   })
   .loose();
 
@@ -64,6 +65,14 @@ describe("compose: terminal (T7.6) 🔒", () => {
       expect(v).not.toMatch(/docker\.sock/);
       expect(v.startsWith("/") || v.startsWith(".") || v.startsWith("$")).toBe(false);
     }
+  });
+  it("/tmp는 실행은 되지만 setuid/장치 파일은 막는다 (ADR 060)", () => {
+    const tmp = t.tmpfs?.find((m) => m.startsWith("/tmp:"));
+    const opts = tmp?.slice("/tmp:".length).split(",") ?? [];
+    expect(opts).toContain("exec");
+    expect(opts).toContain("nosuid");
+    expect(opts).toContain("nodev");
+    expect(opts).not.toContain("noexec");
   });
   it("internal 서비스(postgres 등)와 같은 네트워크에 있지 않다", () => {
     expect(t.networks).toEqual(["terminal", "terminal-egress"]);

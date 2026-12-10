@@ -91,3 +91,4 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 | 2026-12-09 | gateway 호스트 포트는 기본 `127.0.0.1`에만 연다(`HTTP_BIND`). 직접 접속/다른 호스트 프록시는 `0.0.0.0`이나 LAN IP로 바꾼다.           | ADR 011      |
 | 2026-12-10 | 에이전트 승인 요청(`agent.approval`)과 MCP 도구 변경(`agent.mcp_changed`) 기본 채널은 `auto`: 활성 탭이 있으면 토스트만, 없으면 Push. | ADR 011      |
 | 2026-12-10 | 터미널은 root 대신 홈 설치를 쓴다. mise/pixi/cargo/go 경로를 이미지 PATH에 넣어 재시작 뒤에도, 모든 실행 경로에서 보이게 한다.        | ADR 059      |
+| 2026-12-10 | 터미널 `/tmp` tmpfs는 `exec`(nosuid/nodev 유지): Bun 단일 바이너리(OpenCode)가 내장 .so를 /tmp에서 불러온다.                          | ADR 060      |

@@ -69,7 +69,7 @@ gateway 포트는 기본으로 호스트 루프백(`HTTP_BIND=127.0.0.1`)에만 
   - apt 대신 홈에 설치하는 도구를 쓴다(ADR 059). 아래 경로는 PATH에 미리 들어 있어 컨테이너를 다시 띄워도, 이미지를 올려도 남는다.
     `~/.local/bin`(npm -g, pip --user, uv tool, 단일 바이너리), `~/.local/share/mise/shims`(mise), `~/.pixi/bin`(pixi global), `~/.cargo/bin`, `~/go/bin`.
     예: `curl https://mise.run | sh` 후 `mise use -g go@latest`, `curl -fsSL https://pixi.sh/install.sh | bash` 후 `pixi global install ffmpeg`.
-  - `/tmp`는 메모리(tmpfs)라 재시작하면 지워진다. 캐시는 `~/.cache`에 두면 백업에서 빠진다.
+  - `/tmp`는 메모리(tmpfs, 1GB, 실행 허용)라 재시작하면 지워진다. 캐시는 `~/.cache`에 두면 백업에서 빠진다.
   - 시스템 패키지가 꼭 필요하면 이미지를 확장해 `.env`의 `TERMINAL_IMAGE`로 지정한다(`FROM desk-station-terminal:local` + `USER root` + `apt-get install` + `USER desk`).
   - 파일 볼륨을 터미널에서 쓰려면 `docker compose -f compose.yaml -f compose.terminal-files.yaml up -d` (`/home/desk/files`). 터미널에서 지운 파일은 휴지통을 거치지 않는다.
   - 호스트 셸이나 Docker에는 닿지 않는다(Docker 소켓·호스트 경로 미마운트).
