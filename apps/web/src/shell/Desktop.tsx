@@ -19,7 +19,6 @@ import { fetchHealth } from "../api/client.ts";
 import { modulesQuery } from "../api/queries.ts";
 import { resolveTheme, useThemeStore } from "../lib/theme.ts";
 import { webModuleMap } from "../modules/registry.ts";
-import { HttpBanner } from "./HttpBanner.tsx";
 import { OfflineBanner, useUpdateToast } from "./PwaStatus.tsx";
 import { openApp } from "./host.ts";
 import { Launcher } from "./Launcher.tsx";
@@ -149,7 +148,6 @@ export function Desktop({
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex h-full flex-col bg-gradient-to-br from-desktop-from via-desktop-via to-desktop-to text-foreground">
-        <HttpBanner />
         <OfflineBanner />
         <main ref={areaRef} data-testid="desktop" className="relative flex-1 overflow-hidden">
           <SakuraPetals />
