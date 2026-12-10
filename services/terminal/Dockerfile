@@ -37,12 +37,15 @@ RUN groupmod -n desk node \
     && usermod -l desk -d /home/desk -m -s /bin/bash node \
     && mkdir -p /run/desk-terminal /opt/desk-terminal \
     && chown desk:desk /run/desk-terminal
-# npm -g, pip --user 설치가 홈(볼륨) 아래로 가게 한다 (루트 파일시스템은 읽기 전용으로 띄운다)
+# npm -g, pip --user 설치가 홈(볼륨) 아래로 가게 한다 (루트 파일시스템은 읽기 전용으로 띄운다, ADR 059).
+# 사용자 패키지 매니저(mise, pixi, cargo, go)의 기본 설치 위치도 홈 아래이므로 PATH에 미리 넣어 재시작 뒤에도,
+# .bashrc를 읽지 않는 terminal_run/스킬 스크립트/stdio MCP에서도 보이게 한다. 캐시는 백업에서 빠지는 ~/.cache로 모은다.
 ENV HOME=/home/desk \
     TERMINAL_HOME=/home/desk \
     NPM_CONFIG_PREFIX=/home/desk/.local \
+    NPM_CONFIG_CACHE=/home/desk/.cache/npm \
     PIP_USER=1 \
-    PATH=/home/desk/.local/bin:$PATH \
+    PATH=/home/desk/.local/bin:/home/desk/.local/share/mise/shims:/home/desk/.pixi/bin:/home/desk/.cargo/bin:/home/desk/go/bin:$PATH \
     LANG=C.UTF-8 \
     EDITOR=nano
 COPY --from=deps /repo/node_modules /opt/desk-terminal/node_modules

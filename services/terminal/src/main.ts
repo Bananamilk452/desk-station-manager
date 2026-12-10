@@ -61,7 +61,7 @@ async function main() {
     COLORTERM: "truecolor",
     LANG: process.env["LANG"] ?? "C.UTF-8",
   };
-  for (const k of ["PATH", "TZ", "NPM_CONFIG_PREFIX", "PIP_USER", "EDITOR"]) {
+  for (const k of ["PATH", "TZ", "NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE", "PIP_USER", "EDITOR"]) {
     const v = process.env[k];
     if (v !== undefined) childEnv[k] = v;
   }
