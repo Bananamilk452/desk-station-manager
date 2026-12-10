@@ -9,6 +9,7 @@ import rehypeSanitize, { defaultSchema, type Options as SanitizeSchema } from "r
 import { unified } from "unified";
 import { SKIP, visit } from "unist-util-visit";
 import { parseWikilinkInner } from "./parse.ts";
+import { completeStreamingMarkdown } from "./streaming.ts";
 
 // 마크다운 → React (T2.20 퀵룩, T2.26 notes 미리보기).
 // unified/remark로 파싱하고 rehype-sanitize로 정화한 hast를 JSX로 바꾼다. dangerouslySetInnerHTML은 쓰지 않는다.
@@ -90,6 +91,28 @@ export function markdownToHast(source: string): HastRoot {
   return processor.runSync(mdast);
 }
 
+const NO_CARET = new Set(["pre", "table", "hr", "img", "input", "br"]);
+
+/** 스트리밍 중일 때 글이 끝나는 자리에 커서를 붙인다 (정화 뒤에 넣는 고정 요소라 안전하다) */
+function appendCaret(root: HastRoot): void {
+  const caret: Element = {
+    type: "element",
+    tagName: "span",
+    properties: { className: ["desk-md-caret"], ariaHidden: "true" },
+    children: [],
+  };
+  let parent: HastRoot | Element = root;
+  for (;;) {
+    const last: RootContent | undefined = parent.children.findLast(
+      (c) => !(c.type === "text" && c.value.trim() === ""),
+    );
+    if (last?.type !== "element" || NO_CARET.has(last.tagName)) break;
+    if (last.children.length === 0) break;
+    parent = last;
+  }
+  parent.children.push(caret);
+}
+
 export interface MarkdownViewProps {
   source: string;
   className?: string;
@@ -99,6 +122,8 @@ export interface MarkdownViewProps {
   onLocalLink?: (href: string) => void;
   /** 이미지 src(상대 경로 또는 위키 임베드 대상)를 실제 URL로 바꾼다. null이면 표시하지 않는다 */
   resolveImage?: (src: string, wiki: boolean) => string | null;
+  /** 아직 생성 중인 글: 덜 닫힌 문법을 보정하고 끝에 커서를 표시한다 */
+  streaming?: boolean;
 }
 
 interface Handlers {
@@ -312,8 +337,14 @@ export function MarkdownView({
   onWikilink,
   onLocalLink,
   resolveImage,
+  streaming = false,
 }: MarkdownViewProps) {
-  const content = useMemo(() => markdownToHast(source).children.map(toReact), [source]);
+  const content = useMemo(() => {
+    if (!streaming) return markdownToHast(source).children.map(toReact);
+    const tree = markdownToHast(completeStreamingMarkdown(source));
+    appendCaret(tree);
+    return tree.children.map(toReact);
+  }, [source, streaming]);
   const handlers = useMemo(
     () => ({ onWikilink, onLocalLink, resolveImage }),
     [onWikilink, onLocalLink, resolveImage],

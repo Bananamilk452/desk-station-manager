@@ -265,6 +265,29 @@
   color: var(--muted-foreground);
 }
 
+/* 스트리밍 중 글 끝 커서 */
+.desk-markdown .desk-md-caret {
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 0.15em;
+  vertical-align: -0.12em;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.6;
+  animation: desk-md-caret-blink 1s steps(2, start) infinite;
+}
+@keyframes desk-md-caret-blink {
+  to {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desk-markdown .desk-md-caret {
+    animation: none;
+  }
+}
+
 /* 에이전트 대화처럼 좁은 곳: 간격과 제목 크기를 줄인다 */
 .desk-markdown.desk-markdown-compact {
   line-height: 1.65;

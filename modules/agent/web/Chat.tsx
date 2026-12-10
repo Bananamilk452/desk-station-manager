@@ -14,7 +14,7 @@ import {
   SendIcon,
   WrenchIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { agentApi, errorMessage } from "./api.ts";
 import { ApprovalCard, openLink, RISK_LABEL } from "./ApprovalCard.tsx";
 import type { AgentEvent, AgentRunDetail } from "./types.ts";
@@ -97,6 +97,8 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  // 글자가 빠르게 들어와도 매번 다시 파싱하느라 입력이 밀리지 않게 한다
+  const streamed = useDeferredValue(delta);
 
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ["agent", "run", runId] });
@@ -256,12 +258,17 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
                 return null;
             }
           })}
-          {busy && delta !== "" && (
-            <div className="text-sm whitespace-pre-wrap" data-testid="msg-streaming">
-              {delta}
+          {busy && streamed !== "" && (
+            <div className="text-sm" data-testid="msg-streaming">
+              <MarkdownView
+                source={streamed}
+                streaming
+                className="desk-markdown desk-markdown-compact"
+                onLocalLink={(href) => openLink(host, href)}
+              />
             </div>
           )}
-          {busy && (
+          {busy && streamed === "" && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Spinner className="size-3" />
               생각하는 중…
