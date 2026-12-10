@@ -70,7 +70,7 @@ DESK_VERSION=0.20.0                 # 이 버전으로 모든 이미지를 고�
 HTTP_PORT=8080
 HTTP_BIND=127.0.0.1                 # 프록시 없이 http://<서버 IP>:8080으로 직접 접속하면 0.0.0.0
 PUBLIC_ORIGIN=https://desk.example.com
-# 선택: COMPOSE_PROFILES=memory,phone  (장기 메모리, 폰 연결)
+# 선택: COMPOSE_PROFILES=memory,phone,websearch  (장기 메모리, 폰 연결, 웹 검색 SearXNG)
 # 선택: Caddy 자동 HTTPS → docker compose --profile caddy (docs/install.md)
 ```
 

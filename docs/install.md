@@ -61,6 +61,9 @@ gateway 포트는 기본으로 호스트 루프백(`HTTP_BIND=127.0.0.1`)에만 
 - 장기 메모리(Hindsight): RAM을 약 2.2GB 더 쓰므로 선택이다. `.env`에 `COMPOSE_PROFILES=memory`를 넣고 띄운다.
   처음 한 번 `hindsight-models`가 인터넷에서 다국어 임베딩/리랭커 모델(약 250MB)을 받는다. Hindsight 본체는 인터넷이 없는 `memory` 네트워크에서 돈다.
   메모리의 LLM 호출은 gateway 내부 프록시를 거쳐 "메모리" 용도 모델로 실행되고 비용에 잡힌다.
+- 웹 검색(ADR 061): 기본은 꺼져 있다. 설정 → 앱 설정 → 에이전트의 "웹 검색"에서 고른다.
+  - `searxng`: 직접 운영 메타검색. `.env`의 `COMPOSE_PROFILES`에 `websearch`를 넣고 띄운다. 포트를 공개하지 않고 gateway만 닿는다. 검색어는 원본 엔진(Google 등)으로 나간다.
+  - `exa`: Exa API. "Exa API 키"를 넣는다(암호화 저장). Starter 플랜은 매월 $10 무료 크레딧이 있다. 프로필은 필요 없다.
 
 ## 터미널, 모니터 (7단계)
 

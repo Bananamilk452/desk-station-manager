@@ -589,7 +589,7 @@
 ### 에이전트 웹 검색 (7.10.1, ADR 061)
 - [x] T12.26 🔒 코어 도구 `web_search` + `SearchBackend` 어댑터: 입력 zod, 결과 URL 필터(http/https), 요약 정화·500자, untrusted, 타임아웃 10초·run당 20회·1MB, 백엔드 `off`면 미등록 (`agent/web-search.ts`, 설정 필드는 평면 `webSearchBackend` + 시크릿 `exaApiKey`, 호출 수는 실행(turn)마다 센다. MCP 호출 수와 같은 방식)
 - [x] T12.27 🔒 백엔드: SearXNG(`SEARXNG_URL`, 리다이렉트 거부), Exa REST(`x-api-key`, 키 `secrets` 암호화, 401/402/429 메시지에 키·본문 없음, `costDollars` run 이벤트 기록) (`costDollars`는 도구 결과에 넣어 run 기록에 남는다, `routes/web-search.integration.test.ts`)
-- [ ] T12.28 compose `websearch` 프로필: `searxng` 이미지 태그 고정, `search`/`search-egress` 네트워크, `infra/searxng/settings.yml`(json 형식, limiter/image_proxy 끔), `SEARXNG_SECRET`·`SEARXNG_URL` `.env.example`
+- [x] T12.28 compose `websearch` 프로필: `searxng` 이미지 태그 고정, `search`/`search-egress` 네트워크, `infra/searxng/settings.yml`(json 형식, limiter/image_proxy 끔), `SEARXNG_SECRET`·`SEARXNG_URL` `.env.example` (`SEARXNG_SECRET`이 비면 시작할 때 생성, `searxng-cache` 볼륨, 설치 문서. 실제 컨테이너 기동은 아직 확인 안 함)
 - [ ] T12.29 에이전트 설정 UI: 백엔드 선택(off/searxng/exa), Exa 키 입력·연결 테스트, 무료 크레딧 안내. SPEC 7.10.1 도구 목록에 `web_search` 추가
 
 ### 대시보드 위젯 (7.21)

@@ -1,0 +1,21 @@
+# SearXNG 설정 (ADR 061, T12.28). compose `websearch` 프로필의 searxng 컨테이너가 읽기 전용으로 마운트한다.
+# 기본 설정(엔진 목록 등)은 그대로 쓰고 아래 값만 덮어쓴다. secret_key는 SEARXNG_SECRET 환경변수로 넣는다.
+use_default_settings: true
+
+general:
+  instance_name: "Desk Station"
+  enable_metrics: false
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  # gateway의 web_search 도구는 JSON을 쓴다. html은 디버깅용으로 남긴다 (포트를 공개하지 않는다)
+  formats:
+    - html
+    - json
+
+server:
+  # gateway만 search 네트워크로 닿는다. limiter(Valkey 필요)와 공개 인스턴스 기능은 끈다
+  limiter: false
+  public_instance: false
+  image_proxy: false

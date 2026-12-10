@@ -48,6 +48,9 @@ services:
       DOCRUNNER_URL: http://docrunner:8080
       DOCRUNNER_TOKEN_FILE: /run/desk-docs/token
       DOCRUNNER_SCRATCH_DIR: /scratch
+      # 에이전트 웹 검색 (ADR 061). `COMPOSE_PROFILES=websearch`일 때만 searxng가 뜬다.
+      # 백엔드는 에이전트 설정에서 고른다 (off/searxng/exa)
+      SEARXNG_URL: http://searxng:8080
       # 7단계: 터미널 (ADR 038). 토큰은 gateway가 만들어 terminal-token 볼륨에 쓴다 (같은 UID 1000, 0600).
       # :8091은 terminal이 stdio MCP 실행 정보를 묻는 내부 콜백이다 (terminal 네트워크에서만 닿는다)
       TERMINAL_URL: http://terminal:7681
@@ -116,6 +119,8 @@ services:
       - phone
       # 14단계: gateway + backup만
       - backup
+      # 웹 검색: gateway + searxng만 (ADR 061)
+      - search
     # docrunner(uid 10001)와 scratch/토큰 볼륨을 그룹 권한으로 나눠 쓴다 (ADR 037)
     group_add:
       - "10001"
@@ -438,6 +443,29 @@ services:
       retries: 30
       start_period: 30s
 
+  # 에이전트 웹 검색 (T12.28, ADR 061). 프로필 websearch. 직접 운영 메타검색이라 검색어가 원본 엔진(Google 등)으로 나간다.
+  # gateway만 search 네트워크로 닿고 포트는 공개하지 않는다. 외부 통신은 search-egress로만 한다.
+  # secret_key는 SEARXNG_SECRET이 비어 있으면 시작할 때마다 새로 만든다 (쿠키/이미지 프록시용이라 바뀌어도 된다)
+  searxng:
+    profiles: ["websearch"]
+    image: searxng/searxng:2026.12.6-410179429
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        export SEARXNG_SECRET="$${SEARXNG_SECRET:-$$(head -c 32 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')}";
+        exec /usr/local/searxng/entrypoint.sh
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - searxng-cache:/var/cache/searxng
+    networks:
+      - search
+      - search-egress
+
   # ── 에이전트 장기 메모리 (T6.47, ADR 032, 036). 프로필 memory (RAM 약 2.2GB) ──
   # 일회성: 인터넷이 되는 public 네트워크에서 다국어 임베딩/리랭커 모델을 볼륨에 받는다 (약 250MB, 처음 한 번)
   hindsight-models:
@@ -627,6 +655,11 @@ networks:
     internal: true
   # 14단계: backup의 외부 저장소 통신 (S3/SFTP/REST)
   backup-egress: {}
+  # 웹 검색: gateway + searxng만 (ADR 061)
+  search:
+    internal: true
+  # 웹 검색: searxng의 외부 통신 (원본 검색 엔진). gateway는 붙지 않는다
+  search-egress: {}
 
 volumes:
   pg-data:
@@ -641,6 +674,8 @@ volumes:
   meili-data:
   # Meilisearch 마스터 키 파일 (gateway가 쓴다)
   search-key:
+  # 웹 검색: SearXNG 캐시 (favicon 등, 지워도 된다. 백업 대상 아님)
+  searxng-cache:
   # 6단계: Hindsight 메모리 DB (원본 데이터, 백업 대상), 로컬 모델 캐시 (다시 받을 수 있음), 토큰 파일
   hindsight-pg:
   hindsight-models:
