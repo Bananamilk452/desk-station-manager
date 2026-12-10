@@ -63,6 +63,7 @@ gateway 포트는 기본으로 호스트 루프백(`HTTP_BIND=127.0.0.1`)에만 
   메모리의 LLM 호출은 gateway 내부 프록시를 거쳐 "메모리" 용도 모델로 실행되고 비용에 잡힌다.
 - 웹 검색(ADR 061): 기본은 꺼져 있다. 설정 → 앱 설정 → 에이전트의 "웹 검색"에서 고른다.
   - `searxng`: 직접 운영 메타검색. `.env`의 `COMPOSE_PROFILES`에 `websearch`를 넣고 띄운다. 포트를 공개하지 않고 gateway만 닿는다. 검색어는 원본 엔진(Google 등)으로 나간다.
+    Wikipedia/Wikidata/OpenStreetMap 엔진은 운영자 연락처가 필요하다. `.env`에 `SEARXNG_CONTACT_URL=mailto:<주소>`를 넣으면 켜진다.
   - `exa`: Exa API. "Exa API 키"를 넣는다(암호화 저장). Starter 플랜은 매월 $10 무료 크레딧이 있다. 프로필은 필요 없다.
 
 ## 터미널, 모니터 (7단계)

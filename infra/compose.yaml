@@ -457,6 +457,8 @@ services:
         exec /usr/local/searxng/entrypoint.sh
     environment:
       SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      # Wikipedia/Wikidata/OpenStreetMap 엔진은 운영자 연락처가 있어야 켜진다 (Wikimedia API 정책)
+      SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL:-}
     security_opt:
       - no-new-privileges:true
     volumes:

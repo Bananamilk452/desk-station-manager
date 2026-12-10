@@ -1,6 +1,11 @@
 # SearXNG 설정 (ADR 061, T12.28). compose `websearch` 프로필의 searxng 컨테이너가 읽기 전용으로 마운트한다.
 # 기본 설정(엔진 목록 등)은 그대로 쓰고 아래 값만 덮어쓴다. secret_key는 SEARXNG_SECRET 환경변수로 넣는다.
-use_default_settings: true
+use_default_settings:
+  engines:
+    # Tor 전용 엔진 (Tor 프록시 없이는 로드에 실패한다)
+    remove:
+      - ahmia
+      - torch
 
 general:
   instance_name: "Desk Station"
