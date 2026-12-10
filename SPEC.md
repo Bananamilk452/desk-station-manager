@@ -412,6 +412,7 @@ data: {"source":"mail","tookMs":143}
 - **노트/파일**: `read_note`, `list_files`, `read_file`(read) / `create_note`, `update_note`(write, diff 미리보기, etag 충돌 시 실패) / `create_document`(write, 덮어쓰기는 destructive).
   Office/PDF 문서 도구는 7.10.4.
 - **일정**: `list_events`(read) / `create_event`, `update_event`(write) / `delete_event`(destructive).
+- **웹**: `web_fetch`(read, untrusted, 공개 주소만) / `web_search`(read, untrusted, ADR 061). `web_search` 백엔드는 에이전트 설정에서 고른다(끔/직접 운영 SearXNG/Exa API 키). 결과는 제목·주소·요약뿐이고 본문은 `web_fetch`로 읽는다.
 - 에이전트 쓰기 도구는 보호 경로(`/.agent/` 등)에 쓰지 못한다. files 경로 검증 함수에서 한 번에 막는다.
 
 #### 7.10.2 스킬 (ADR 030)

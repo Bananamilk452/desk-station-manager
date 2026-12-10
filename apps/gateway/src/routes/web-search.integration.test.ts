@@ -119,6 +119,8 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("agent web_search", () => {
       )
     ).body.items.find((t) => t.name === "web_search");
   const saveSettings = (values: Json) => client.json("PUT", "/api/settings/agent", { values });
+  const test = () =>
+    client.json<{ ok: boolean; message: string }>("POST", "/api/agent/web-search/test");
 
   it("백엔드 설정에 따라 도구를 등록하고, Exa 키는 응답과 감사 로그에 없다", async () => {
     expect(await tools()).toBeUndefined();
@@ -137,6 +139,21 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("agent web_search", () => {
     const audit = await h.core.db.query.auditLog.findMany({
       where: eq(schema.auditLog.action, "settings.update"),
     });
+    expect(JSON.stringify(audit)).not.toContain(KEY);
+  });
+
+  it("연결 테스트는 저장된 백엔드로 검색 한 번을 하고, 키를 응답/감사 로그에 남기지 않는다 (T12.29)", async () => {
+    expect((await test()).body).toEqual({ ok: false, message: "웹 검색이 꺼져 있습니다" });
+    await saveSettings({ webSearchBackend: "exa" });
+    expect((await test()).body).toEqual({ ok: false, message: "Exa API 키가 없습니다" });
+    await saveSettings({ webSearchBackend: "exa", exaApiKey: KEY });
+    const ok = await test();
+    expect(ok.body).toEqual({ ok: true, message: "연결됨: 결과 1개" });
+    expect(calls).toEqual([{ url: "https://api.exa.ai/search", key: KEY }]);
+    const audit = await h.core.db.query.auditLog.findMany({
+      where: eq(schema.auditLog.action, "agent.web_search.test"),
+    });
+    expect(audit).toHaveLength(3);
     expect(JSON.stringify(audit)).not.toContain(KEY);
   });
 

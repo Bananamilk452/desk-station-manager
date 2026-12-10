@@ -279,6 +279,8 @@ export interface Core {
   search: SearchService;
   llm: LlmService;
   agent: AgentService;
+  /** 웹 검색 연결 테스트 (ADR 061). 현재 설정의 백엔드로 검색 한 번 */
+  webSearchTest: () => Promise<{ ok: boolean; message: string }>;
   mcp: McpManager;
   memory: MemoryService;
   skills: () => Promise<SkillCatalog>;
@@ -734,6 +736,26 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     }
     return null;
   };
+  const webSearchTest = async (): Promise<{ ok: boolean; message: string }> => {
+    const { webSearchBackend: id } = await agentSettings();
+    if (id === "off") return { ok: false, message: "웹 검색이 꺼져 있습니다" };
+    const backend = await webSearchBackend(id);
+    if (backend === null)
+      return {
+        ok: false,
+        message: id === "exa" ? "Exa API 키가 없습니다" : "SEARXNG_URL이 설정되지 않았습니다",
+      };
+    try {
+      const r = await backend.search(
+        { query: "Desk Station", count: 1 },
+        AbortSignal.timeout(15_000),
+      );
+      return { ok: true, message: `연결됨: 결과 ${r.results.length}개` };
+    } catch (err) {
+      // 백엔드 오류 메시지는 키/응답 본문을 담지 않는다 (web-search.ts)
+      return { ok: false, message: err instanceof Error ? err.message : "검색 실패" };
+    }
+  };
   const toolProvider = async (ctx: RunContext): Promise<AgentToolEntry[]> => {
     const entries: AgentToolEntry[] = modules.agentTools().map(fromModuleTool);
     entries.push(searchTool(search, aiPolicy));
@@ -1115,6 +1137,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     search,
     llm,
     agent,
+    webSearchTest,
     mcp,
     memory,
     skills,

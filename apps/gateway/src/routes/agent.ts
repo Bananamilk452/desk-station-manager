@@ -134,6 +134,12 @@ export function agentRoutes(core: Core) {
         },
       )
       .get("/tools", async (c) => c.json({ items: await core.agent.toolCatalog() }))
+      // 웹 검색 연결 테스트 (ADR 061). 설정에 저장된 백엔드로 검색 한 번 (Exa는 크레딧을 조금 쓴다)
+      .post("/web-search/test", async (c) => {
+        const r = await core.webSearchTest();
+        await audit(c, "agent.web_search.test", null, { ok: r.ok });
+        return c.json(r);
+      })
       // 스킬 (T6.38)
       .get("/skills", async (c) => c.json(await skillsResponse()))
       .get(

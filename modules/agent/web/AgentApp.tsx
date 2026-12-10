@@ -21,6 +21,7 @@ import { McpPanel } from "./McpPanel.tsx";
 import { MemoryPanel } from "./MemoryPanel.tsx";
 import { SkillsPanel } from "./SkillsPanel.tsx";
 import { agentStreamEventSchema, type AgentRunSummary } from "./types.ts";
+import { WebSearchPanel } from "./WebSearchPanel.tsx";
 
 // 에이전트 앱 (T6.27): 대화 목록 + 대화 화면, 스킬/MCP/메모리/도구 탭. 스포트라이트 `?`는 `q` 파라미터로 새 대화를 연다 (T6.28).
 
@@ -362,6 +363,7 @@ function AgentInner({ params, windowId }: AppProps) {
         />
       </TabsContent>
       <TabsContent value="tools" className="min-h-0 flex-1 overflow-y-auto">
+        <WebSearchPanel />
         <ToolsPanel />
       </TabsContent>
     </Tabs>

@@ -20,7 +20,12 @@ export const agentStatusSchema = z.object({
   docs: z.boolean(),
 });
 
-const settingsResponse = z.object({ values: z.record(z.string(), z.unknown()) }).loose();
+const settingsResponse = z
+  .object({
+    values: z.record(z.string(), z.unknown()),
+    secrets: z.record(z.string(), z.boolean()).default({}),
+  })
+  .loose();
 
 export type McpServerForm =
   | {
@@ -143,6 +148,13 @@ export const agentApi = {
   forgetAll: () => apiRequest(`${BASE}/memory`, { method: "DELETE", schema: ok }),
   settings: async () =>
     (await apiRequest("/api/settings/agent", { schema: settingsResponse })).values,
+  /** 값 + 시크릿 저장 여부 (값은 오지 않는다) */
+  settingsWithSecrets: () => apiRequest("/api/settings/agent", { schema: settingsResponse }),
+  webSearchTest: () =>
+    apiRequest(`${BASE}/web-search/test`, {
+      method: "POST",
+      schema: z.object({ ok: z.boolean(), message: z.string() }),
+    }),
   saveSettings: (values: Record<string, unknown>) =>
     apiRequest("/api/settings/agent", {
       method: "PUT",
