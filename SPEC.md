@@ -220,7 +220,7 @@ v7: `tasks`, `task_projects`, `task_links`, `ai_action_cache`, `ai_policies`(AI 
   - (a) gateway 자체 TLS (`TLS_CERT`, `TLS_KEY`)
   - (b) compose의 선택 프로필 `caddy`(자동 인증서. 내부망 전용이면 DNS-01 방식 `[확인 필요]`)
   - (c) 사용자가 이미 가진 리버스 프록시
-- HTTP로 접속하면 UI 상단에 기능 제한 배너를 표시한다 (패스키, 푸시, 계정 연동 비활성).
+- 보안 컨텍스트가 아닌 HTTP로 접속하면 앱을 띄우지 않고 리버스 프록시로 HTTPS를 구성하라는 안내 화면만 표시한다 (`crypto.randomUUID` 등 웹 API가 없어 기동할 수 없다). localhost는 HTTP여도 보안 컨텍스트라 그대로 동작한다.
 - 보안 헤더(CSP, HSTS 등), Origin 검증, 로그인 rate limit을 적용한다.
 - 접속 허용 대역(IP allowlist, 기본은 사설망) 설정을 제공한다.
 - SMB(445)는 인터넷에 포워딩하지 말 것을 설치 문서와 마법사에 경고한다. SMB 계정은 웹 로그인과 별도의 SMB 전용 자격증명이며 설정에서 관리한다.

@@ -27,7 +27,6 @@ import { backStack } from "../back.ts";
 import { useDashboardStore } from "../dashboard/store.ts";
 import { LazySpotlight } from "../Desktop.tsx";
 import { hostApi, openApp } from "../host.ts";
-import { HttpBanner } from "../HttpBanner.tsx";
 import { parseAppLink } from "../links.ts";
 import {
   NotificationPanel,
@@ -318,7 +317,6 @@ export default function MobileShell({
               <UnreadBadge count={unread} />
             </Button>
           </div>
-          <HttpBanner />
           <OfflineBanner />
         </header>
 

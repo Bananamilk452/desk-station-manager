@@ -4,6 +4,7 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@ta
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { InsecureContextPage } from "./insecure/InsecureContextPage.tsx";
 import { initPwa } from "./lib/pwa.ts";
 import { applyTheme, readStoredTheme, watchSystemTheme } from "./lib/theme.ts";
 import { createAppRouter } from "./router.tsx";
@@ -35,8 +36,12 @@ if (rootEl === null) throw new Error("#root not found");
 
 createRoot(rootEl).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    {window.isSecureContext ? (
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    ) : (
+      <InsecureContextPage />
+    )}
   </StrictMode>,
 );
