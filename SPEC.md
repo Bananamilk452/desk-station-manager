@@ -410,6 +410,7 @@ data: {"source":"mail","tookMs":143}
 - **메일**: `read_mail`, `get_mail`(read) / `draft_mail`(write: 새 메일·답장·전달 초안, 첨부는 files 경로만) / `send_mail`(external: **`draftId`만 입력**, 승인 + 패스키 재인증, 승인 시점 초안 해시 고정).
   에이전트가 본문을 바로 보내는 도구는 두지 않는다.
 - **노트/파일**: `read_note`, `list_files`, `read_file`(read) / `create_note`, `update_note`(write, diff 미리보기, etag 충돌 시 실패) / `create_document`(write, 덮어쓰기는 destructive).
+  텍스트 파일 `write_file`, `edit_file`(write, diff 미리보기, etag 충돌 시 실패), `create_folder`, `move_file`(write, 덮어쓰지 않음), `delete_file`(destructive, 휴지통으로만) (ADR 062).
   Office/PDF 문서 도구는 7.10.4.
 - **일정**: `list_events`(read) / `create_event`, `update_event`(write) / `delete_event`(destructive).
 - 에이전트 쓰기 도구는 보호 경로(`/.agent/` 등)에 쓰지 못한다. files 경로 검증 함수에서 한 번에 막는다.
