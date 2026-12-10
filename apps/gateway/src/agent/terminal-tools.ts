@@ -66,7 +66,9 @@ export function terminalTools(deps: {
     {
       name: "terminal_run",
       description:
-        "사용자의 터미널 컨테이너(git/node/python 등이 있는 작업 환경)에서 셸 명령 한 줄을 실행하고 종료 코드와 출력을 돌려준다. 호출마다 사용자 승인과 본인 확인이 필요하다",
+        "사용자의 터미널 컨테이너(git/node/python 등이 있는 작업 환경)에서 셸 명령 한 줄을 실행하고 종료 코드와 출력을 돌려준다. 호출마다 사용자 승인과 본인 확인이 필요하다. " +
+        "root/sudo/apt는 없다. 프로그램을 설치할 때는 pixi를 먼저 쓴다(`pixi global install <패키지>`, conda-forge, ~/.pixi/bin에 남는다). " +
+        "pixi가 없으면 `curl -fsSL https://pixi.sh/install.sh | bash`로 설치한다. conda-forge에 없는 Node CLI만 `npm -g`를 쓴다",
       risk: "destructive",
       baseRisk: "destructive",
       untrusted: true,
