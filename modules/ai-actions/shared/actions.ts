@@ -40,6 +40,10 @@ export const LENGTHS = ["short", "medium", "long"] as const;
 
 const labelSchema = z.string().trim().min(1).max(40);
 
+/** 구조화 액션의 출력 토큰 상한 (추론 모델은 추론 토큰도 여기에 포함된다) */
+export const MAX_OUTPUT_TOKENS_LIMIT = 32_768;
+const maxOutputTokensSchema = z.number().int().min(1).max(MAX_OUTPUT_TOKENS_LIMIT).optional();
+
 export const optionSchemas = {
   summarize: z.object({ length: z.enum(["short", "medium", "long"]).default("short") }),
   translate: z.object({ target: languageSchema.default("en") }),
@@ -51,8 +55,9 @@ export const optionSchemas = {
     labels: z.array(labelSchema).min(2).max(20).optional(),
     /** 분류 기준 (예: "답장이나 조치가 필요하면 중요") */
     criteria: z.string().trim().max(1000).optional(),
+    maxOutputTokens: maxOutputTokensSchema,
   }),
-  extract: z.object({}),
+  extract: z.object({ maxOutputTokens: maxOutputTokensSchema }),
   proofread: z.object({}),
 } satisfies Record<AiActionId, z.ZodObject>;
 

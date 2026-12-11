@@ -43,6 +43,7 @@ const usage = {
 };
 let generated: string[] = [];
 let generateCalls = 0;
+let truncateNext = false;
 type Step = { text: string } | { tool: string; input: Record<string, unknown> };
 let script: Step[] = [];
 let toolCalls = 0;
@@ -73,9 +74,14 @@ const mock = new MockLanguageModelV4({
   },
   doGenerate: () => {
     generateCalls++;
+    // 추론 모델이 출력 상한을 추론에 다 써서 본문 없이 잘린 응답 (#19)
+    const truncated = truncateNext;
+    truncateNext = false;
     return Promise.resolve({
-      content: [{ type: "text", text: generated.shift() ?? "- 오늘 요약" }],
-      finishReason: { unified: "stop", raw: "stop" },
+      content: truncated ? [] : [{ type: "text", text: generated.shift() ?? "- 오늘 요약" }],
+      finishReason: truncated
+        ? { unified: "length", raw: "length" }
+        : { unified: "stop", raw: "stop" },
       usage,
       warnings: [],
     });
@@ -266,6 +272,7 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
     executed.length = 0;
     generated = [];
     generateCalls = 0;
+    truncateNext = false;
     script = [];
     agentTools.length = 0;
     makeLabel = "A";
@@ -809,6 +816,24 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
       title: "중요: 견적서 회신 부탁드립니다",
       body: "견적 회신을 요청했다",
     });
+
+    // #19: 형식 오류는 한 번 더 부른다
+    const completed = async () =>
+      (await runs(rule.id)).filter((x) => x.status === "completed").length;
+    generated = ["중요해 보입니다", '{"label":"일반","reason":"안내문"}'];
+    const before = generateCalls;
+    ping("공지 안내");
+    await waitFor(async () => ((await completed()) === 3 ? true : null));
+    expect(generateCalls - before).toBe(2);
+
+    // #19: 출력 상한에서 잘리면 "JSON 없음"이 아니라 잘림으로 보고하고, 같은 상한으로 다시 부르지 않는다
+    truncateNext = true;
+    const beforeCut = generateCalls;
+    ping("긴 메일");
+    const cut = await lastRun(rule.id, "failed");
+    expect(cut.error).toContain("출력 상한(1000 토큰)");
+    expect(cut.error).not.toContain("JSON 객체가 없습니다");
+    expect(generateCalls - beforeCut).toBe(1);
   });
 
   it("🔒 에이전트 자동화 도구: 승인 후에만 규칙/알림 설정을 바꾸고, 오염된 대화는 경고와 함께 묻고, 자동화 단계에서는 쓸 수 없다 (ADR 057, 058)", async () => {

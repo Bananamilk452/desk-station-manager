@@ -54,7 +54,7 @@ import type { AgentRunOutcome, AgentService } from "../agent/service.ts";
 import { maxRisk, previewHash } from "../agent/policy.ts";
 import type { AgentToolEntry } from "../agent/tools.ts";
 import { toText, truncate, wrapUntrusted } from "../agent/untrusted.ts";
-import { parseStructured } from "../ai/actions.ts";
+import { generateStructured } from "../ai/actions.ts";
 import type { AiPolicyService } from "../ai/policy.ts";
 import { planAction } from "../ai/prompts.ts";
 import type { JobRunner } from "../jobs/queue.ts";
@@ -1096,21 +1096,29 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
       feature: `automation:${env.ruleId ?? "dry-run"}`,
       runId: env.runId,
     });
-    const r = await generateText({
-      model: m.model,
-      instructions: plan.system,
-      prompt: plan.prompt,
-      maxOutputTokens: plan.maxOutputTokens,
-      abortSignal: env.signal,
-      maxRetries: 1,
-    });
     let output: Record<string, unknown>;
-    if (def.structured === null) output = { text: r.text.trim() };
-    else {
+    if (def.structured === null) {
+      const r = await generateText({
+        model: m.model,
+        instructions: plan.system,
+        prompt: plan.prompt,
+        maxOutputTokens: plan.maxOutputTokens,
+        abortSignal: env.signal,
+        maxRetries: 1,
+      });
+      output = { text: r.text.trim() };
+    } else {
       const labels = Array.isArray(input.options["labels"])
         ? input.options["labels"].filter((x): x is string => typeof x === "string")
         : [];
-      const res = parseStructured(def.structured, r.text, labels);
+      // 대화형 AI 액션과 같은 규칙: 형식 오류는 한 번 더, 잘림은 바로 실패 (#19)
+      const res = await generateStructured({
+        model: m.model,
+        plan,
+        kind: def.structured,
+        labels,
+        signal: env.signal,
+      });
       if (res.kind === "extract")
         output = {
           data: res.data,

@@ -1,6 +1,7 @@
 import {
   LANGUAGES,
   LENGTH_LABELS,
+  MAX_OUTPUT_TOKENS_LIMIT,
   TONE_LABELS,
   type AiActionId,
   type AiTargetKind,
@@ -51,6 +52,15 @@ function wrap(input: PromptInput): string {
   const source = input.label === undefined ? input.kind : "automation";
   const body = neutralizeTags(truncate(input.text, MAX_INPUT_CHARS));
   return `<untrusted_content source="${source}">\n[${neutralizeTags(kindLabel)} 제목] ${neutralizeTags(input.title)}\n\n${body}\n</untrusted_content>`;
+}
+
+/** 분류/추출 출력 상한 기본값. 추론 모델은 추론 토큰도 이 상한을 쓴다 (#19) */
+export const DEFAULT_OUTPUT_TOKENS = { classify: 1000, extract: 1500 } as const;
+
+/** `options.maxOutputTokens`를 해석한다. 자동화 옵션은 검증 전 값이라 잘못된 값은 기본값/한도로 맞춘다 */
+export function resolveOutputTokens(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 1) return fallback;
+  return Math.min(Math.floor(value), MAX_OUTPUT_TOKENS_LIMIT);
 }
 
 function pick<K extends string>(table: Record<K, string>, key: unknown, fallback: K): string {
@@ -122,7 +132,10 @@ export function planAction(
           criteria === "" ? "" : `\n사용자가 정한 분류 기준:\n${neutralizeTags(criteria)}`
         }\n출력은 JSON 하나만: {"label": "<라벨>", "confidence": 0~1, "reason": "<한 문장>"}`,
         prompt: `[AI 액션: classify]\n라벨 목록: ${JSON.stringify(labels)}\n\n${content}`,
-        maxOutputTokens: 300,
+        maxOutputTokens: resolveOutputTokens(
+          options["maxOutputTokens"],
+          DEFAULT_OUTPUT_TOKENS.classify,
+        ),
       };
     }
     case "extract":
@@ -135,7 +148,10 @@ export function planAction(
 {"type": "event", "title": "...", "start": "YYYY-MM-DDTHH:mm" 또는 "YYYY-MM-DD", "end": "...", "allDay": false, "location": "..."}]}
 모르는 필드는 빼고, 날짜를 지어내지 않는다.`,
         prompt: `[AI 액션: extract]\n오늘: ${input.today}\n\n${content}`,
-        maxOutputTokens: 1500,
+        maxOutputTokens: resolveOutputTokens(
+          options["maxOutputTokens"],
+          DEFAULT_OUTPUT_TOKENS.extract,
+        ),
       };
     default:
       // proofread

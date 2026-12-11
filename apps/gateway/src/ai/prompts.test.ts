@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cacheKey } from "./actions.ts";
-import { extractJson, planAction } from "./prompts.ts";
+import { extractJson, planAction, resolveOutputTokens } from "./prompts.ts";
 
 // T10.15~T10.17: 프롬프트(인젝션 방어), 구조화 결과 꺼내기, 캐시 키
 
@@ -12,6 +12,9 @@ const input = {
   tz: "Asia/Seoul",
   labels: ["업무", "개인"],
 };
+
+const tokens = (id: "classify" | "extract", maxOutputTokens?: unknown) =>
+  planAction(id, maxOutputTokens === undefined ? {} : { maxOutputTokens }, input).maxOutputTokens;
 
 describe("planAction", () => {
   it("🔒 입력을 <untrusted_content>로 감싸고 닫는 태그 흉내를 깨뜨린다", () => {
@@ -39,6 +42,23 @@ describe("planAction", () => {
     expect(plan.system).toContain("사용자가 정한 분류 기준:\n답장이 필요하면 중요");
     expect(plan.system).not.toContain("</untrusted_content>");
     expect(plan.promptVersion).toBe("2");
+  });
+
+  it("분류/추출 출력 상한은 옵션으로 바꾸고, 잘못된 값은 기본값/한도로 맞춘다 (#19)", () => {
+    expect(tokens("classify")).toBe(1000);
+    expect(tokens("extract")).toBe(1500);
+    expect(tokens("classify", 2000)).toBe(2000);
+    expect(tokens("extract", 800.7)).toBe(800);
+    for (const bad of [0, -5, "2000", Number.NaN, null]) expect(tokens("classify", bad)).toBe(1000);
+    expect(tokens("classify", 1_000_000)).toBe(32_768);
+  });
+});
+
+describe("resolveOutputTokens", () => {
+  it("1 이상의 유한한 수만 받는다", () => {
+    expect(resolveOutputTokens(undefined, 10)).toBe(10);
+    expect(resolveOutputTokens(Number.POSITIVE_INFINITY, 10)).toBe(10);
+    expect(resolveOutputTokens(1, 10)).toBe(1);
   });
 });
 

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, like, lt, or, schema, sql, sum, type Database } from "@desk/db";
-import { generateText, streamText } from "@desk/llm";
+import { generateText, streamText, type LanguageModel } from "@desk/llm";
 import {
   manifest as aiActionsManifest,
   type AiActionSettings,
@@ -120,6 +120,56 @@ export function parseStructured(
     return { kind: "classify", data: { ...r, label: hit } };
   }
   return { kind: "extract", data: extractResultSchema.parse(raw) };
+}
+
+/** 모델 응답이 출력 상한에서 잘렸다 (#19). 같은 상한으로 다시 불러도 같으므로 재시도하지 않는다 */
+export class TruncatedOutputError extends Error {
+  override name = "TruncatedOutputError";
+  readonly limit: number;
+  constructor(limit: number) {
+    super(`모델 응답이 출력 상한(${limit} 토큰)에서 잘렸습니다. maxOutputTokens를 늘려 주세요`);
+    this.limit = limit;
+  }
+}
+
+/** 형식을 고쳐 달라고 다시 불러도 구조화 결과를 꺼내지 못했다 */
+export class StructuredOutputError extends Error {
+  override name = "StructuredOutputError";
+}
+
+/**
+ * 구조화 결과 생성 (T10.16). 형식 오류면 이유를 붙여 한 번 더 부른다.
+ * 응답이 출력 상한에서 잘렸으면 형식 오류가 아니라 `TruncatedOutputError`로 바로 실패한다.
+ * LLM 호출 오류는 그대로 올린다.
+ */
+export async function generateStructured(opts: {
+  model: LanguageModel;
+  plan: ActionPlan;
+  kind: "classify" | "extract";
+  labels: string[];
+  signal: AbortSignal;
+}): Promise<RunResult> {
+  const { plan } = opts;
+  let prompt = plan.prompt;
+  let last: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await generateText({
+      model: opts.model,
+      instructions: plan.system,
+      prompt,
+      maxOutputTokens: plan.maxOutputTokens,
+      abortSignal: opts.signal,
+      maxRetries: 1,
+    });
+    try {
+      return parseStructured(opts.kind, r.text, opts.labels);
+    } catch (err) {
+      if (r.finishReason === "length") throw new TruncatedOutputError(plan.maxOutputTokens);
+      last = err;
+      prompt = `${plan.prompt}\n\n[이전 응답이 형식에 맞지 않았다: ${errorText(err).slice(0, 200)}. 설명 없이 JSON 하나만 출력하라.]`;
+    }
+  }
+  throw new StructuredOutputError(`AI 결과 형식이 올바르지 않습니다 (${errorText(last)})`);
 }
 
 function todayIn(tz: string, now = new Date()): string {
@@ -279,43 +329,27 @@ export function createAiActionService(deps: {
         if (signal.aborted) return;
         result = { kind: "text", text: text.trim() };
       } else {
-        // 구조화 결과: zod 검증, 실패하면 이유를 붙여 한 번 더 (T10.16)
-        let prompt = p.plan.prompt;
-        let last: unknown = null;
-        let parsed: RunResult | null = null;
-        for (let attempt = 0; attempt < 2 && parsed === null; attempt++) {
-          let text: string;
-          try {
-            const r = await generateText({
-              model: m.model,
-              instructions: p.plan.system,
-              prompt,
-              maxOutputTokens: p.plan.maxOutputTokens,
-              abortSignal: signal,
-              maxRetries: 1,
-            });
-            text = r.text;
-          } catch (err) {
-            throw new AppError(ErrorCode.Unavailable, errorText(err));
+        try {
+          result = await generateStructured({
+            model: m.model,
+            plan: p.plan,
+            kind: structured,
+            labels,
+            signal,
+          });
+        } catch (err) {
+          if (err instanceof StructuredOutputError) {
+            logger.warn(
+              { err: err.message, action: p.actionId },
+              "ai action structured parse failed",
+            );
+            throw new AppError(
+              ErrorCode.Unavailable,
+              "AI 결과 형식이 올바르지 않습니다. 다시 생성해 보세요",
+            );
           }
-          try {
-            parsed = parseStructured(structured, text, labels);
-          } catch (err) {
-            last = err;
-            prompt = `${p.plan.prompt}\n\n[이전 응답이 형식에 맞지 않았다: ${errorText(err).slice(0, 200)}. 설명 없이 JSON 하나만 출력하라.]`;
-          }
+          throw new AppError(ErrorCode.Unavailable, errorText(err));
         }
-        if (parsed === null) {
-          logger.warn(
-            { err: errorText(last), action: p.actionId },
-            "ai action structured parse failed",
-          );
-          throw new AppError(
-            ErrorCode.Unavailable,
-            "AI 결과 형식이 올바르지 않습니다. 다시 생성해 보세요",
-          );
-        }
-        result = parsed;
       }
       await sink.result(result);
       const s = await deps.settings();
