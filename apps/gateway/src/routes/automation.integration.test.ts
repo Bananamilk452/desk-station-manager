@@ -682,7 +682,7 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
     const c = await lastRun(chained.id, "completed");
     expect(c.depth).toBe(1);
 
-    // 동시 실행: 승인 대기 중인 실행이 있으면 새 트리거는 건너뛴다
+    // 동시 실행: 승인 대기 중인 실행이 있으면 새 트리거는 버리지 않고 기다렸다가 이어서 돈다 (#19)
     const slow = await create(
       pingRule({
         name: "느림",
@@ -691,10 +691,20 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("automation (12단계)", { time
       }),
     );
     ping("slow-1");
-    await lastRun(slow.id, "waiting_approval");
+    const first = await lastRun(slow.id, "waiting_approval");
     ping("slow-2");
-    const skipped = await lastRun(slow.id, "skipped");
-    expect(skipped.error).toContain("이전 실행");
+    const waiting = await lastRun(slow.id, "queued");
+    expect(waiting.triggerSummary).toBe("slow-2");
+    await new Promise((r) => setTimeout(r, 150));
+    expect((await run(waiting.id)).status).toBe("queued");
+    await client.json("POST", `/api/automation/runs/${first.id}/decide`, { approved: false });
+    const second = await waitFor(async () => {
+      const r = await run(waiting.id);
+      return r.status === "waiting_approval" ? r : null;
+    });
+    expect(second.triggerSummary).toBe("slow-2");
+    await client.json("POST", `/api/automation/runs/${second.id}/decide`, { approved: false });
+    expect((await runs(slow.id)).filter((x) => x.status === "skipped")).toHaveLength(0);
 
     // 연속 실패 3회 → 자동으로 끄고 알린다
     const failing = await create(

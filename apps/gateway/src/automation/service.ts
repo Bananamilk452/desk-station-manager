@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
   and,
+  asc,
   desc,
   eq,
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   ne,
   schema,
@@ -104,6 +106,10 @@ export const AUTOMATION_TICK_JOB = "automation.tick";
 export const AUTOMATION_EXPIRE_JOB = "automation.expire";
 const WEBHOOK_SECRET_KEY = (id: string) => `automation.webhook:${id}`;
 const ACTIVE: RunStatus[] = ["queued", "running", "waiting_approval", "waiting_agent"];
+/** 실제로 단계를 진행 중인 상태 (대기열의 queued 제외) */
+const BUSY: RunStatus[] = ["running", "waiting_approval", "waiting_agent"];
+/** 규칙마다 앞 실행을 기다리는 실행 수 상한 */
+const MAX_BACKLOG = 20;
 const MAX_OUTPUT_CHARS = 100_000;
 
 type RuleRow = typeof schema.automationRules.$inferSelect;
@@ -771,7 +777,7 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
       return { runId: null, skipped: "조건이 맞지 않습니다" };
 
     const result = await db.transaction(async (tx) => {
-      // 규칙마다 동시 실행 1개: 규칙 행을 잠그고 확인한다
+      // 규칙마다 동시 실행 1개: 규칙 행을 잠그고 확인한다. 진행 중이면 대기열에 넣는다 (#19)
       await tx
         .select({ id: schema.automationRules.id })
         .from(schema.automationRules)
@@ -794,11 +800,12 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
             gte(schema.automationRuns.createdAt, new Date(now().getTime() - 3_600_000)),
           ),
         );
+      const pending = active?.n ?? 0;
       const reason =
-        (active?.n ?? 0) > 0
-          ? "이전 실행이 아직 끝나지 않았습니다"
-          : (hour?.n ?? 0) >= def.limits.maxRunsPerHour
-            ? `시간당 실행 한도(${def.limits.maxRunsPerHour}회)를 넘었습니다`
+        (hour?.n ?? 0) >= def.limits.maxRunsPerHour
+          ? `시간당 실행 한도(${def.limits.maxRunsPerHour}회)를 넘었습니다`
+          : pending > MAX_BACKLOG
+            ? `대기 중인 실행이 너무 많습니다 (${MAX_BACKLOG}개)`
             : null;
       const base = {
         ruleId: rule.id,
@@ -835,17 +842,19 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
         .insert(schema.automationRuns)
         .values({ ...base, status: "queued" })
         .returning({ id: schema.automationRuns.id });
-      return { runId: row?.id ?? null };
+      return { runId: row?.id ?? null, waiting: pending > 0 };
     });
     if (result.runId !== null) {
       publish({ id: result.runId, status: "queued", ruleId: rule.id });
-      await deps.jobs.enqueue(
-        AUTOMATION_RUN_JOB,
-        { runId: result.runId },
-        { singletonKey: `automation.run:${result.runId}` },
-      );
+      // 앞 실행이 있으면 큐에 넣지 않는다. 앞 실행이 끝날 때 startNext가 꺼낸다
+      if (!result.waiting)
+        await deps.jobs.enqueue(
+          AUTOMATION_RUN_JOB,
+          { runId: result.runId },
+          { singletonKey: `automation.run:${result.runId}` },
+        );
     }
-    return result;
+    return "skipped" in result ? { runId: null, skipped: result.skipped } : { runId: result.runId };
   };
 
   // ── 단계 실행 ──
@@ -1229,6 +1238,39 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
 
   // ── 실행 마무리 ──
 
+  /** 진행 중인 실행이 없으면 대기열에서 가장 오래된 실행을 꺼낸다. 꺼진 규칙의 대기열은 건너뛴다 */
+  const startNext = async (ruleId: string) => {
+    const r = schema.automationRuns;
+    const [busy] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(r)
+      .where(and(eq(r.ruleId, ruleId), inArray(r.status, BUSY)));
+    if ((busy?.n ?? 0) > 0) return;
+    const rule = await db.query.automationRules.findFirst({
+      where: eq(schema.automationRules.id, ruleId),
+    });
+    if (rule?.enabled !== true) {
+      const dropped = await db
+        .update(r)
+        .set({ status: "skipped", error: "규칙이 꺼져 실행하지 않았습니다", finishedAt: now() })
+        .where(and(eq(r.ruleId, ruleId), eq(r.status, "queued"), isNull(r.startedAt)))
+        .returning({ id: r.id });
+      for (const d of dropped) publish({ id: d.id, status: "skipped", ruleId });
+    }
+    const [next] = await db
+      .select({ id: r.id })
+      .from(r)
+      .where(and(eq(r.ruleId, ruleId), eq(r.status, "queued")))
+      .orderBy(asc(r.createdAt))
+      .limit(1);
+    if (next === undefined) return;
+    await deps.jobs.enqueue(
+      AUTOMATION_RUN_JOB,
+      { runId: next.id },
+      { singletonKey: `automation.run:${next.id}:next` },
+    );
+  };
+
   const finishRun = async (runId: string, status: RunStatus, error: string | null) => {
     const run = await runRow(runId);
     const steps = parseSteps(run.steps);
@@ -1297,6 +1339,9 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
         .set({ lastRunAt: now(), ...(status === "completed" ? { consecutiveFailures: 0 } : {}) })
         .where(eq(schema.automationRules.id, rule.id));
     }
+    await startNext(rule.id).catch((err: unknown) =>
+      logger.warn({ ruleId: rule.id, err: errorText(err) }, "automation backlog start failed"),
+    );
   };
 
   // ── 실행 ──
@@ -1304,10 +1349,30 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
   const execute = async (runId: string) => {
     let run = await runRow(runId);
     if (run.status !== "queued") return;
-    await db
-      .update(schema.automationRuns)
-      .set({ status: "running", startedAt: run.startedAt ?? now() })
-      .where(and(eq(schema.automationRuns.id, runId), eq(schema.automationRuns.status, "queued")));
+    const { ruleId: owner, startedAt } = run;
+    const started = await db.transaction(async (tx) => {
+      const r = schema.automationRuns;
+      if (owner !== null) {
+        // 같은 규칙의 다른 실행이 진행 중이면 기다린다 (그 실행이 끝날 때 startNext가 다시 부른다)
+        await tx
+          .select({ id: schema.automationRules.id })
+          .from(schema.automationRules)
+          .where(eq(schema.automationRules.id, owner))
+          .for("update");
+        const [busy] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(r)
+          .where(and(eq(r.ruleId, owner), ne(r.id, runId), inArray(r.status, BUSY)));
+        if ((busy?.n ?? 0) > 0) return false;
+      }
+      const rows = await tx
+        .update(r)
+        .set({ status: "running", startedAt: startedAt ?? now() })
+        .where(and(eq(r.id, runId), eq(r.status, "queued")))
+        .returning({ id: r.id });
+      return rows.length > 0;
+    });
+    if (!started) return;
     run = await runRow(runId);
     if (run.status !== "running") return;
     publish({ id: runId, status: "running", ruleId: run.ruleId });
@@ -2040,6 +2105,17 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
 
     deleteRule: async (id, m) => {
       const row = await ruleRow(id);
+      // 대기열의 실행은 규칙이 지워지면 꺼낼 수 없으므로 건너뛴 것으로 남긴다
+      await db
+        .update(schema.automationRuns)
+        .set({ status: "skipped", error: "규칙이 삭제되어 실행하지 않았습니다", finishedAt: now() })
+        .where(
+          and(
+            eq(schema.automationRuns.ruleId, id),
+            eq(schema.automationRuns.status, "queued"),
+            isNull(schema.automationRuns.startedAt),
+          ),
+        );
       await db.delete(schema.automationRules).where(eq(schema.automationRules.id, id));
       await deps.secrets.delete(WEBHOOK_SECRET_KEY(id));
       await deps.jobs.unschedule(AUTOMATION_TICK_JOB, id).catch(() => undefined);
@@ -2250,6 +2326,25 @@ export function createAutomationService(deps: AutomationServiceDeps): Automation
           ),
         );
       for (const r of rows) await expireRun(r);
+      // 대기열이 멈춘 규칙(재시작 등으로 startNext를 놓친 경우)을 다시 꺼낸다
+      const stuck = await db
+        .selectDistinct({ ruleId: schema.automationRuns.ruleId })
+        .from(schema.automationRuns)
+        .where(
+          and(
+            eq(schema.automationRuns.status, "queued"),
+            isNotNull(schema.automationRuns.ruleId),
+            lt(schema.automationRuns.createdAt, new Date(now().getTime() - 60_000)),
+          ),
+        );
+      for (const s of stuck)
+        if (s.ruleId !== null)
+          await startNext(s.ruleId).catch((err: unknown) =>
+            logger.warn(
+              { ruleId: s.ruleId, err: errorText(err) },
+              "automation backlog sweep failed",
+            ),
+          );
       return rows.length;
     },
 
