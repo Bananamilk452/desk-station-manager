@@ -1,0 +1,1 @@
+ALTER TABLE "agent_runs" ADD COLUMN "auto_approve_until" timestamp with time zone;

@@ -17,6 +17,7 @@ import {
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { agentApi, errorMessage } from "./api.ts";
 import { ApprovalCard, openLink, RISK_LABEL } from "./ApprovalCard.tsx";
+import { AutoApproveButton } from "./AutoApproveButton.tsx";
 import type { AgentEvent, AgentRunDetail } from "./types.ts";
 
 // 대화 화면 (T6.17, T6.27): 기록(사용자/답변/도구 호출/결과/승인 카드), 스트리밍 텍스트, 중지/재개, 입력창
@@ -44,6 +45,11 @@ function ToolCall({ e }: { e: Extract<AgentEvent, { type: "tool-call" }> }) {
         <Badge variant="outline" className="h-4 px-1 text-[10px]">
           {RISK_LABEL[e.risk] ?? e.risk}
         </Badge>
+        {e.autoApproved === true && (
+          <Badge variant="outline" className="h-4 px-1 text-[10px]" title="10분 자동 승인으로 실행">
+            자동 승인
+          </Badge>
+        )}
       </button>
       {open && (
         <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted/50 p-2 whitespace-pre-wrap">
@@ -163,6 +169,7 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
           {r.steps}스텝 · {(r.inputTokens + r.outputTokens).toLocaleString()} 토큰
           {r.cost === null ? "" : ` · $${r.cost.toFixed(4)}`}
         </span>
+        {!r.fromAutomation && <AutoApproveButton runId={runId} until={r.autoApproveUntil} />}
         {busy || r.status === "waiting_approval" ? (
           <Button
             size="sm"
@@ -231,7 +238,21 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
                       : e.approved
                         ? "승인함"
                         : "거부함"}{" "}
-                    ({e.via === "notification" ? "알림" : "앱"})
+                    (
+                    {e.via === "notification"
+                      ? "알림"
+                      : e.via === "auto_window"
+                        ? "자동 승인"
+                        : "앱"}
+                    )
+                  </div>
+                );
+              case "auto-approve":
+                return (
+                  <div key={key} className="text-xs text-muted-foreground">
+                    {e.until === null
+                      ? "자동 승인을 껐습니다"
+                      : `${new Date(e.until).toLocaleTimeString()}까지 자동 승인합니다`}
                   </div>
                 );
               case "memory":

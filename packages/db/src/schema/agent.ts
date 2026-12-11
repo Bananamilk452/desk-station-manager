@@ -41,6 +41,8 @@ export const agentRuns = pgTable(
     toolScope: jsonb("tool_scope").$type<string[]>(),
     /** 승인 없이 실행할 write 도구 (자동화 허용 목록) */
     autoAllow: jsonb("auto_allow").$type<string[]>().notNull().default([]),
+    /** 이 시각까지 모든 승인 요청을 자동 승인한다 (사용자가 켠 10분 자동 승인, ADR 063) */
+    autoApproveUntil: timestamp("auto_approve_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -75,7 +77,7 @@ export const agentApprovals = pgTable(
     requiresReauth: boolean("requires_reauth").notNull().default(false),
     /** `pending` | `approved` | `rejected` | `expired` | `executed` | `failed` */
     status: text("status").notNull().default("pending"),
-    /** `app` | `notification` */
+    /** `app` | `notification` | `auto_window` */
     decidedVia: text("decided_via"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     notificationId: uuid("notification_id"),

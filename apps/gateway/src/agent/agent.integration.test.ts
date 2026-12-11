@@ -303,6 +303,112 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("agent loop", () => {
     expect(r.approvals[0]).toMatchObject({ toolName: "send_thing", requiresReauth: true });
   });
 
+  it("🔒 10분 자동 승인: 켤 때 본인 확인, 대기 중 요청과 이후 write/external 호출을 묻지 않고 실행, 끄면 다시 묻는다 (ADR 063)", async () => {
+    script = [
+      { tool: "send_thing", input: { to: "a@example.com" } },
+      { tool: "make_thing", input: { title: "주간" } },
+      { tool: "send_thing", input: { to: "b@example.com" } },
+      { text: "끝냈습니다" },
+    ];
+    const id = await start("보내고 만들어");
+    let r = await run(id);
+    expect(r.status).toBe("waiting_approval");
+    expect(r.autoApproveUntil).toBeNull();
+    expect(r.fromAutomation).toBe(false);
+
+    await h.core.db.update(schema.sessions).set({ reauthAt: null });
+    const noReauth = await client.json("POST", `/api/agent/runs/${id}/auto-approve`, {
+      enabled: true,
+    });
+    expect(noReauth.status).toBe(403);
+    expect(noReauth.body).toMatchObject({ error: { code: "REAUTH_REQUIRED" } });
+    expect(executed).toEqual([]);
+
+    await h.core.db.update(schema.sessions).set({ reauthAt: new Date() });
+    const on = await client.json<{ until: string }>("POST", `/api/agent/runs/${id}/auto-approve`, {
+      enabled: true,
+    });
+    expect(on.status).toBe(200);
+    const left = new Date(on.body.until).getTime() - Date.now();
+    expect(left).toBeGreaterThan(9 * 60_000);
+    expect(left).toBeLessThanOrEqual(10 * 60_000);
+
+    r = await run(id);
+    expect(r.status).toBe("completed");
+    expect(executed).toEqual([
+      'send:{"to":"a@example.com"}',
+      'make:{"title":"주간"}',
+      'send:{"to":"b@example.com"}',
+    ]);
+    // 대기 중이던 하나만 승인 카드가 있고, 그 뒤 호출은 카드 없이 실행됐다
+    expect(r.approvals).toHaveLength(1);
+    expect(r.approvals[0]?.status).toBe("executed");
+    expect(r.events.some((e) => e.type === "decision" && e.via === "auto_window")).toBe(true);
+    expect(
+      r.events.flatMap((e) => (e.type === "tool-call" && e.autoApproved === true ? [e.name] : [])),
+    ).toEqual(["make_thing", "send_thing"]);
+    const audits = await h.core.db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, "agent.tool"));
+    expect(audits.filter((a) => a.meta?.["autoApproveWindow"] === true)).toHaveLength(2);
+    expect(
+      await h.core.db.query.auditLog.findFirst({
+        where: eq(schema.auditLog.action, "agent.auto_approve"),
+      }),
+    ).toBeDefined();
+
+    // 끄면 다음 호출은 다시 승인을 받는다 (끌 때는 본인 확인이 필요 없다)
+    await h.core.db.update(schema.sessions).set({ reauthAt: null });
+    const off = await client.json("POST", `/api/agent/runs/${id}/auto-approve`, {
+      enabled: false,
+    });
+    expect(off.body).toEqual({ until: null });
+    script = [{ tool: "make_thing", input: { title: "또" } }, { text: "ok" }];
+    await client.json("POST", `/api/agent/runs/${id}/messages`, { text: "하나 더" });
+    r = await run(id);
+    expect(r.status).toBe("waiting_approval");
+    expect(r.autoApproveUntil).toBeNull();
+    expect(executed).toHaveLength(3);
+  });
+
+  it("🔒 10분 자동 승인: 시간이 지나면 다시 묻고, 다른 대화에는 적용되지 않는다 (ADR 063)", async () => {
+    script = [{ text: "준비" }];
+    const id = await start("안녕");
+    await client.json("POST", `/api/agent/runs/${id}/auto-approve`, { enabled: true });
+    expect((await run(id)).autoApproveUntil).not.toBeNull();
+
+    script = [{ tool: "make_thing", input: { title: "다른 대화" } }, { text: "ok" }];
+    const other = await start("만들어");
+    expect((await run(other)).status).toBe("waiting_approval");
+
+    await h.core.db
+      .update(schema.agentRuns)
+      .set({ autoApproveUntil: new Date(Date.now() - 1000) })
+      .where(eq(schema.agentRuns.id, id));
+    expect((await run(id)).autoApproveUntil).toBeNull();
+    script = [{ tool: "make_thing", input: { title: "만료 후" } }, { text: "ok" }];
+    await client.json("POST", `/api/agent/runs/${id}/messages`, { text: "만들어" });
+    expect((await run(id)).status).toBe("waiting_approval");
+    expect(executed).toEqual([]);
+
+    // 자동화가 시작한 대화에는 켤 수 없다
+    script = [{ text: "자동화" }];
+    const auto = await h.core.agent.startAutomation({
+      text: "요약",
+      title: "자동화",
+      origin: { kind: "automation", ruleId: null, runId: crypto.randomUUID(), depth: 0 },
+      toolScope: [],
+      autoAllow: [],
+      tainted: false,
+    });
+    expect((await run(auto.runId)).fromAutomation).toBe(true);
+    const denied = await client.json("POST", `/api/agent/runs/${auto.runId}/auto-approve`, {
+      enabled: true,
+    });
+    expect(denied.status).toBe(403);
+  });
+
   it("최대 스텝 수에서 멈춘다", async () => {
     await h.core.settings.save("agent", { maxSteps: 2 }, {});
     script = Array.from({ length: 10 }, () => ({ tool: "peek_mail", input: { id: "x" } }));

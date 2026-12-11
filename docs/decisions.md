@@ -94,3 +94,4 @@ SPEC 12절의 사용자 확인 사항과 그 밖의 사용자 결정을 기록�
 | 2026-12-10 | 터미널 `/tmp` tmpfs는 `exec`(nosuid/nodev 유지): Bun 단일 바이너리(OpenCode)가 내장 .so를 /tmp에서 불러온다.                                | ADR 060      |
 | 2026-12-10 | 에이전트 웹 검색 `web_search`: SearXNG(기본, 직접 운영) 또는 Exa(API 키 필수). 사용자가 고르고 자동 대체 없음.                              | ADR 061      |
 | 2026-12-10 | 에이전트 파일 도구 추가: 텍스트 `write_file`/`edit_file`(etag, diff), `create_folder`, `move_file`(덮어쓰기 없음), `delete_file`(휴지통만). | ADR 062      |
+| 2026-12-11 | 에이전트 10분 자동 승인: 대화 하나, 모든 위험도(대기 중 요청 포함). 켤 때 확인 창 + 본인 확인, 자동화 run과 사용자 입력 도구는 제외.        | ADR 063      |

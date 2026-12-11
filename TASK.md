@@ -387,6 +387,7 @@
 - [x] T6.26 `agent.completed` 알림
 - [x] T6.27 에이전트 UI: 대화, 실행 기록, 도구 호출 표시, 승인 카드
 - [x] T6.28 스포트라이트 `?` 연결, 기존 LLM 기능(요약, 일정 파싱) `getModel` 경유
+- [x] T6.65 🔒 10분 자동 승인 (ADR 063): 채팅 화면 버튼, 켤 때 확인 창 + 본인 확인, 그 대화의 모든 승인 요청(대기 중 포함)을 자동 승인, 자동화 run과 사용자 입력이 필요한 도구 제외, 감사 로그
 
 ### agent 쓰기 도구, 문서 생성 (ADR 029, 033)
 - [x] T6.29 모듈 SDK v6: `AgentToolDef.preview`/`untrusted`, `ServerModule.agentSkills` (ADR 029, 매니페스트 변경)

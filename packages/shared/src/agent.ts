@@ -37,6 +37,8 @@ export const agentEventSchema = z.discriminatedUnion("type", [
     name: z.string(),
     input: z.unknown(),
     risk: z.string(),
+    /** 10분 자동 승인으로 승인 카드 없이 실행했다 (ADR 063) */
+    autoApproved: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("tool-result"),
@@ -63,6 +65,8 @@ export const agentEventSchema = z.discriminatedUnion("type", [
     /** "이 대화에서 자동 승인" (ADR 058) */
     remember: z.boolean().optional(),
   }),
+  /** 10분 자동 승인을 켜거나(until) 껐다(null) (ADR 063) */
+  z.object({ type: z.literal("auto-approve"), at: z.string(), until: z.string().nullable() }),
   z.object({ type: z.literal("memory"), at: z.string(), count: z.number(), tainted: z.boolean() }),
   z.object({ type: z.literal("error"), at: z.string(), message: z.string() }),
   z.object({
@@ -114,6 +118,10 @@ export const agentRunDetailSchema = agentRunSummarySchema.extend({
   approvals: z.array(agentApprovalSchema),
   skills: z.array(z.object({ name: z.string(), description: z.string() })),
   cost: z.number().nullable(),
+  /** 자동화가 시작한 run (10분 자동 승인을 쓸 수 없다) */
+  fromAutomation: z.boolean(),
+  /** 10분 자동 승인이 끝나는 시각. 꺼져 있거나 지났으면 null (ADR 063) */
+  autoApproveUntil: z.string().nullable(),
 });
 export type AgentRunDetail = z.infer<typeof agentRunDetailSchema>;
 

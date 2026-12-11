@@ -7,6 +7,7 @@ import type { AgentToolRisk } from "@desk/module-sdk";
 // - destructive / external: 승인 + 재인증 (앱에서만)
 // - 외부 콘텐츠를 읽은 run(tainted)에서는 사용자가 위험도를 낮춘 MCP 도구(원래 external)도 승인을 받는다 (ADR 058).
 //   read로 낮춘 도구는 승인 카드에서 "이 대화에서 자동 승인"을 고를 수 있다 (runAllowed).
+// - 사용자가 본인 확인 후 켠 10분 자동 승인 창 안에서는 위 승인을 모두 건너뛴다 (windowApproves, ADR 063).
 
 export type ApprovalGate = "auto" | "approve" | "approve_reauth";
 
@@ -54,6 +55,23 @@ export function canAutoApprove(a: {
   requiresReauth: boolean;
 }): boolean {
   return a.toolName.startsWith(MCP_TOOL_PREFIX) && a.risk === "read" && !a.requiresReauth;
+}
+
+/** 사용자가 켜는 자동 승인 창의 길이 (ADR 063) */
+export const AUTO_APPROVE_WINDOW_MS = 10 * 60_000;
+
+/**
+ * 10분 자동 승인 창이 이 호출의 승인을 대신하는가 (ADR 063).
+ * 사용자가 시작한 run에서 창이 열려 있을 때만. 자동화 run은 규칙 허용 목록만 따르고,
+ * 승인 카드에서 사용자가 값을 입력해야 하는 도구(예: PDF 비밀번호)는 계속 묻는다.
+ */
+export function windowApproves(i: {
+  until: Date | null;
+  now: Date;
+  userRun: boolean;
+  hasUserFields: boolean;
+}): boolean {
+  return i.userRun && !i.hasUserFields && i.until !== null && i.now < i.until;
 }
 
 /** 승인 카드 내용 해시. 키 순서에 상관없이 같은 값이면 같은 해시 */

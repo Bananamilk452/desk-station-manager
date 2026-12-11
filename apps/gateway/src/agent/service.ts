@@ -29,7 +29,15 @@ import type { Logger } from "../logger.ts";
 import type { NotificationBus } from "../notifications/bus.ts";
 import type { NotificationService } from "../notifications/service.ts";
 import { automationContext, type AutomationOrigin } from "../automation/context.ts";
-import { canAutoApprove, gateFor, maxRisk, previewHash, type ApprovalGate } from "./policy.ts";
+import {
+  AUTO_APPROVE_WINDOW_MS,
+  canAutoApprove,
+  gateFor,
+  maxRisk,
+  previewHash,
+  windowApproves,
+  type ApprovalGate,
+} from "./policy.ts";
 import { buildInstructions, buildTurnContext, TURN_CONTEXT_TAG } from "./prompt.ts";
 import type { AgentToolEntry } from "./tools.ts";
 import { toText, truncate, wrapUntrusted } from "./untrusted.ts";
@@ -278,6 +286,14 @@ export interface AgentService {
       remember?: boolean;
     },
   ) => Promise<void>;
+  /**
+   * 이 대화의 모든 승인 요청을 10분 동안 자동 승인한다 (ADR 063). 켤 때는 본인 확인이 필요하고,
+   * 대기 중인 승인 요청도 함께 승인한다. 자동화가 시작한 run에는 쓸 수 없다
+   */
+  setAutoApprove: (
+    runId: string,
+    d: { enabled: boolean; reauthed: boolean },
+  ) => Promise<{ until: string | null }>;
   /** 작업 큐 핸들러 */
   execute: (runId: string) => Promise<void>;
   /** 기동 시 중단된 run 정리 */
@@ -538,7 +554,14 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
   const buildToolSet = (
     run: RunRow,
     entries: AgentToolEntry[],
-    state: { tainted: boolean; runAllowed: Set<string>; mcpCalls: number; maxMcp: number },
+    state: {
+      tainted: boolean;
+      runAllowed: Set<string>;
+      /** 10분 자동 승인 창이 승인을 대신한 호출 (toolApproval에서 정한다) */
+      windowCalls: Set<string>;
+      mcpCalls: number;
+      maxMcp: number;
+    },
   ) => {
     const set: ToolSet = {};
     const allowed = autoAllowOf(run);
@@ -566,13 +589,17 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
             autoAllowed: allowed.has(e.name),
             runAllowed: state.runAllowed.has(e.name),
           });
-          if (gate !== "auto") {
+          if (gate !== "auto")
             approvalRow = await db.query.agentApprovals.findFirst({
               where: and(
                 eq(schema.agentApprovals.runId, run.id),
                 eq(schema.agentApprovals.toolCallId, opts.toolCallId),
               ),
             });
+          // 승인 요청이 있는 호출(이어서 실행되는 승인된 호출 포함)은 언제나 승인 행으로 확인한다
+          const viaWindow =
+            gate !== "auto" && approvalRow === undefined && state.windowCalls.has(opts.toolCallId);
+          if (gate !== "auto" && !viaWindow) {
             let refusal: string | null = null;
             if (approvalRow?.status !== "approved") refusal = "승인되지 않은 도구 호출입니다";
             else if (gate === "approve_reauth" && !approvalRow.requiresReauth)
@@ -618,7 +645,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
               userInput = userInputs.get(approvalRow.id);
               userInputs.delete(approvalRow.id);
             }
-          } else if (state.runAllowed.has(e.name)) {
+          } else if (gate === "auto" && state.runAllowed.has(e.name)) {
             // "자동 승인"을 고른 바로 그 호출: 승인 카드가 "실행됨"으로 바뀌게 승인 행을 찾아 둔다
             approvalRow = await db.query.agentApprovals.findFirst({
               where: and(
@@ -634,7 +661,15 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
               throw new Error("이 대화의 MCP 도구 호출 한도를 넘었습니다");
           }
           await pushEvents(run.id, [
-            { type: "tool-call", at: now(), id: opts.toolCallId, name: e.name, input, risk },
+            {
+              type: "tool-call",
+              at: now(),
+              id: opts.toolCallId,
+              name: e.name,
+              input,
+              risk,
+              ...(viaWindow ? { autoApproved: true } : {}),
+            },
           ]);
           try {
             const call = () =>
@@ -661,7 +696,11 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
                 toolCallId: opts.toolCallId,
                 source: e.source,
                 ...(run.origin === null ? {} : { origin: run.origin }),
-                ...(gate === "auto" && risk !== "read" ? { autoAllowed: true } : {}),
+                ...(viaWindow
+                  ? { autoApproveWindow: true }
+                  : gate === "auto" && risk !== "read"
+                    ? { autoAllowed: true }
+                    : {}),
               },
             });
             await pushEvents(run.id, [
@@ -778,6 +817,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
     const state = {
       tainted: run.tainted,
       runAllowed: runAllowedOf(run.events),
+      windowCalls: new Set<string>(),
       mcpCalls: 0,
       maxMcp: s.maxMcpCallsPerRun,
       tokens: run.inputTokens + run.outputTokens,
@@ -868,15 +908,27 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
           const e = byName.get(toolCall.toolName);
           if (e === undefined) return "denied";
           const risk = maxRisk(e.risk, (await e.riskFor?.(toolCall.input)) ?? "read");
-          return gateFor({
+          const gate = gateFor({
             risk,
             baseRisk: e.baseRisk,
             tainted: state.tainted,
             autoAllowed: allowed.has(e.name),
             runAllowed: state.runAllowed.has(e.name),
-          }) === "auto"
-            ? "not-applicable"
-            : "user-approval";
+          });
+          if (gate === "auto") return "not-applicable";
+          // 사용자가 중간에 끌 수 있으니 호출마다 DB에서 다시 읽는다
+          if (
+            windowApproves({
+              until: await autoApproveUntilOf(runId),
+              now: new Date(),
+              userRun: run.origin === null,
+              hasUserFields: (e.userFields?.length ?? 0) > 0,
+            })
+          ) {
+            state.windowCalls.add(toolCall.toolCallId);
+            return "not-applicable";
+          }
+          return "user-approval";
         },
         stopWhen: isStepCount(remaining),
         abortSignal: ac.signal,
@@ -948,6 +1000,16 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
           if (r !== null) auto.push(r);
         }
         if (auto.length > 0) await appendApprovalResponses(runId, auto);
+        // 승인 요청을 만드는 사이에 10분 자동 승인을 켰을 수 있다
+        if (
+          windowApproves({
+            until: await autoApproveUntilOf(runId),
+            now: new Date(),
+            userRun: run.origin === null,
+            hasUserFields: false,
+          })
+        )
+          await approvePendingByWindow(runId);
         if (await allDecided(runId)) {
           await flushDecisions(runId);
           await setStatus(runId, "queued");
@@ -987,6 +1049,47 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         and(eq(schema.agentApprovals.runId, runId), eq(schema.agentApprovals.status, "pending")),
       );
     return pending.length === 0;
+  };
+
+  const autoApproveUntilOf = async (runId: string): Promise<Date | null> => {
+    const [r] = await db
+      .select({ until: schema.agentRuns.autoApproveUntil })
+      .from(schema.agentRuns)
+      .where(eq(schema.agentRuns.id, runId));
+    return r?.until ?? null;
+  };
+
+  /**
+   * 10분 자동 승인 창으로 대기 중인 승인 요청을 승인한다 (ADR 063).
+   * 사용자 입력이 필요한 도구와 입력 항목을 모르는 도구(재시작 직후)는 그대로 둔다
+   */
+  const approvePendingByWindow = async (runId: string) => {
+    const rows = await db
+      .select()
+      .from(schema.agentApprovals)
+      .where(
+        and(eq(schema.agentApprovals.runId, runId), eq(schema.agentApprovals.status, "pending")),
+      );
+    for (const a of rows) {
+      const fields = toolFieldsCache.get(a.toolName);
+      if (!toolFieldsCache.has(a.toolName) || (fields?.length ?? 0) > 0) continue;
+      const res = await db
+        .update(schema.agentApprovals)
+        .set({ status: "approved", decidedVia: "auto_window", decidedAt: new Date() })
+        .where(and(eq(schema.agentApprovals.id, a.id), eq(schema.agentApprovals.status, "pending")))
+        .returning({ id: schema.agentApprovals.id });
+      if (res.length === 0) continue;
+      await deps.audit.record({
+        action: "agent.approval.decide",
+        target: `${a.toolName}:${a.id}`,
+        meta: { runId, approved: true, via: "auto_window", risk: a.risk },
+      });
+      await pushEvents(runId, [
+        { type: "decision", at: now(), approvalId: a.id, approved: true, via: "auto_window" },
+      ]);
+      if (a.notificationId !== null)
+        await deps.notifications.markRead(a.notificationId).catch(() => false);
+    }
   };
 
   /** 아직 messages에 넣지 않은 결정들을 tool-approval-response로 붙인다 */
@@ -1220,6 +1323,11 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         approvals: approvals.map((a) => toApproval(a, toolFieldsCache.get(a.toolName))),
         skills: z.array(z.object({ name: z.string(), description: z.string() })).parse(r.skills),
         cost: cost?.c === null || cost?.c === undefined ? null : Number(cost.c),
+        fromAutomation: r.origin !== null,
+        autoApproveUntil:
+          r.autoApproveUntil !== null && r.autoApproveUntil > new Date()
+            ? r.autoApproveUntil.toISOString()
+            : null,
       };
     },
 
@@ -1326,6 +1434,40 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         await setStatus(a.runId, "queued");
         await enqueue(a.runId);
       }
+    },
+
+    setAutoApprove: async (runId, d) => {
+      const run = await runRow(runId);
+      if (run.origin !== null)
+        throw new AppError(
+          ErrorCode.Forbidden,
+          "자동화가 시작한 대화에는 자동 승인을 켤 수 없습니다",
+        );
+      if (d.enabled && !d.reauthed)
+        throw new AppError(ErrorCode.ReauthRequired, "자동 승인을 켜려면 본인 확인이 필요합니다");
+      const until = d.enabled ? new Date(Date.now() + AUTO_APPROVE_WINDOW_MS) : null;
+      await db
+        .update(schema.agentRuns)
+        .set({ autoApproveUntil: until, updatedAt: sql`now()` })
+        .where(eq(schema.agentRuns.id, runId));
+      await deps.audit.record({
+        action: "agent.auto_approve",
+        target: runId,
+        meta: { enabled: d.enabled, ...(until === null ? {} : { until: until.toISOString() }) },
+      });
+      await pushEvents(runId, [
+        { type: "auto-approve", at: now(), until: until?.toISOString() ?? null },
+      ]);
+      if (until !== null) {
+        await approvePendingByWindow(runId);
+        const fresh = await runRow(runId);
+        if (statusOf(fresh.status) === "waiting_approval" && (await allDecided(runId))) {
+          await flushDecisions(runId);
+          await setStatus(runId, "queued");
+          await enqueue(runId);
+        }
+      }
+      return { until: until?.toISOString() ?? null };
     },
 
     execute,

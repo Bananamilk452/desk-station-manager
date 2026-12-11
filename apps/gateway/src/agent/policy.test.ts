@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { canAutoApprove, gateFor, maxRisk, previewHash } from "./policy.ts";
+import {
+  AUTO_APPROVE_WINDOW_MS,
+  canAutoApprove,
+  gateFor,
+  maxRisk,
+  previewHash,
+  windowApproves,
+} from "./policy.ts";
 import { neutralizeTags, wrapUntrusted } from "./untrusted.ts";
 
 // T6.20, T6.22 🔒
@@ -46,6 +53,22 @@ describe("gateFor", () => {
     expect(canAutoApprove({ ...a, risk: "write" })).toBe(false);
     expect(canAutoApprove({ ...a, requiresReauth: true })).toBe(false);
     expect(canAutoApprove({ ...a, toolName: "create_automation_rule" })).toBe(false);
+  });
+
+  it("windowApproves: 사용자 run에서 창이 열려 있을 때만, 사용자 입력이 필요한 도구는 제외 (ADR 063)", () => {
+    const now = new Date("2026-12-11T10:00:00Z");
+    const base = {
+      until: new Date(now.getTime() + AUTO_APPROVE_WINDOW_MS),
+      now,
+      userRun: true,
+      hasUserFields: false,
+    };
+    expect(windowApproves(base)).toBe(true);
+    expect(windowApproves({ ...base, until: null })).toBe(false);
+    expect(windowApproves({ ...base, until: now })).toBe(false);
+    expect(windowApproves({ ...base, until: new Date(now.getTime() - 1) })).toBe(false);
+    expect(windowApproves({ ...base, userRun: false })).toBe(false);
+    expect(windowApproves({ ...base, hasUserFields: true })).toBe(false);
   });
 
   it("maxRisk는 riskFor가 위험도를 낮추지 못하게 한다", () => {

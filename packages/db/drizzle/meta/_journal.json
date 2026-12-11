@@ -85,6 +85,13 @@
       "when": 1796667193445,
       "tag": "0011_phase14_backup",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796952027532,
+      "tag": "0012_agent_auto_approve_window",
+      "breakpoints": true
     }
   ]
 }

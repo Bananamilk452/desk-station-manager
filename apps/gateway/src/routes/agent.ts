@@ -103,6 +103,21 @@ export function agentRoutes(core: Core) {
         await core.agent.resume(c.req.valid("param").id);
         return c.json({ ok: true });
       })
+      // 10분 자동 승인 (ADR 063). 켤 때는 본인 확인
+      .post(
+        "/runs/:id/auto-approve",
+        validate("param", idParam),
+        validate("json", z.object({ enabled: z.boolean() })),
+        async (c) => {
+          const session = requireSession(c);
+          return c.json(
+            await core.agent.setAutoApprove(c.req.valid("param").id, {
+              enabled: c.req.valid("json").enabled,
+              reauthed: core.sessions.isReauthValid(session),
+            }),
+          );
+        },
+      )
       .delete("/runs/:id", validate("param", idParam), async (c) => {
         await core.agent.remove(c.req.valid("param").id);
         return c.json({ ok: true });

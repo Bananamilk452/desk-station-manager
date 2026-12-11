@@ -60,6 +60,12 @@ export const agentApi = {
     apiRequest(`${BASE}/runs/${id}/messages`, { method: "POST", body: { text }, schema: ok }),
   stop: (id: string) => apiRequest(`${BASE}/runs/${id}/stop`, { method: "POST", schema: ok }),
   resume: (id: string) => apiRequest(`${BASE}/runs/${id}/resume`, { method: "POST", schema: ok }),
+  setAutoApprove: (id: string, enabled: boolean) =>
+    apiRequest(`${BASE}/runs/${id}/auto-approve`, {
+      method: "POST",
+      body: { enabled },
+      schema: z.object({ until: z.string().nullable() }),
+    }),
   remove: (id: string) => apiRequest(`${BASE}/runs/${id}`, { method: "DELETE", schema: ok }),
   approvals: () =>
     apiRequest(`${BASE}/approvals`, { schema: z.object({ items: z.array(agentApprovalSchema) }) }),
