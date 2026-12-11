@@ -189,7 +189,10 @@ export function formatSize(n: number): string {
  * HTML 메일은 흰 바탕을 전제로 쓰이므로 다크 테마에서도 흰 바탕으로 보여 준다.
  */
 export function srcdocOf(html: string): string {
-  const csp = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src data:";
+  // Firefox는 about:srcdoc 안의 meta CSP에서 'self'를 부모 출처로 보지 않아 같은 출처의 이미지 프록시까지 막는다.
+  // 출처를 명시해 두면 두 브라우저 모두 프록시 이미지만 허용한다.
+  const origin = window.location.origin;
+  const csp = `default-src 'none'; img-src 'self' ${origin} data:; style-src 'unsafe-inline'; font-src data:`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><style>
 html,body{margin:0;padding:0}body{padding:16px 20px;font-family:Pretendard,system-ui,sans-serif;font-size:14px;line-height:1.6;color:#1f1a1d;background:#ffffff;word-wrap:break-word;overflow-wrap:anywhere}
 img{max-width:100%;height:auto}img[data-desk-blocked]{display:inline-block;min-width:16px;min-height:16px;background:repeating-linear-gradient(45deg,#ccc2,#ccc2 4px,transparent 4px,transparent 8px)}
