@@ -1,4 +1,4 @@
-import { apiRequest, HostContext } from "@desk/module-sdk/web";
+import { apiRequest, HostContext, type HostApi } from "@desk/module-sdk/web";
 import { MOBILE_HOME_ID } from "@desk/shared";
 import { Button } from "@desk/ui/components/button";
 import { PullToRefresh } from "@desk/ui/components/pull-to-refresh";
@@ -18,7 +18,16 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { createElement, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  createElement,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useShallow } from "zustand/react/shallow";
 import { modulesQuery } from "../../api/queries.ts";
 import { useThemeStore } from "../../lib/theme.ts";
@@ -68,6 +77,17 @@ function useShellStep(active: boolean, onBack: () => void) {
     if (!active) return undefined;
     return backStack.push(() => latest.current());
   }, [active]);
+}
+
+/** 앱에서 다른 앱을 열면 뒤로 가기로 원래 앱에 돌아온다 */
+interface AppReturn {
+  key: number;
+  from: string;
+}
+
+function ReturnStep({ onBack }: { onBack: () => void }) {
+  useShellStep(true, onBack);
+  return null;
 }
 
 type Overlay = "none" | "more" | "notifications";
@@ -180,19 +200,51 @@ export default function MobileShell({
       useWindowStore.getState().close(id);
   }, [windows, focusedId]);
 
+  // 앱이 연 다른 앱: 뒤로 가면 연 앱으로 돌아간다. 셸에서 직접 앱을 고르면(내비게이션, 홈, 더보기, 알림) 비운다
+  const [returns, setReturns] = useState<AppReturn[]>([]);
+  const returnSeq = useRef(0);
+  const homeRef = useRef(home);
+  useEffect(() => {
+    homeRef.current = home;
+  }, [home]);
+  const mobileHost = useMemo<HostApi>(
+    () => ({
+      ...hostApi,
+      openApp: (appId, params) => {
+        const from = homeRef.current ? null : useWindowStore.getState().focusedId;
+        openApp(appId, params);
+        const to = useWindowStore.getState().focusedId;
+        if (from === null || to === null || to === from) return;
+        const key = ++returnSeq.current;
+        setReturns((rs) => [...rs, { key, from }]);
+      },
+    }),
+    [],
+  );
+
   const goHome = useCallback(() => {
     setHome(true);
     setOverlay("none");
+    setReturns([]);
     useDashboardStore.getState().setEditing(false);
   }, []);
   useShellStep(!showHome, goHome);
   useShellStep(overlay !== "none", () => setOverlay("none"));
   useShellStep(spotlightOpen, () => useSpotlightStore.getState().hide());
 
+  const returnTo = (r: AppReturn) => {
+    setReturns((rs) => rs.filter((x) => x.key !== r.key));
+    const st = useWindowStore.getState();
+    // 원래 앱이 그새 닫혔으면(메모리 정리) 홈으로
+    if (st.windows.some((w) => w.id === r.from)) st.focus(r.from);
+    else goHome();
+  };
+
   const openLink = useCallback((link: string) => {
     const t = parseAppLink(link);
     if (t === null) return;
     setOverlay("none");
+    setReturns([]);
     openApp(t.appId, t.params);
     setHome(false);
   }, []);
@@ -218,6 +270,7 @@ export default function MobileShell({
 
   const selectApp = (id: string) => {
     setOverlay("none");
+    setReturns([]);
     if (id === MOBILE_HOME_ID) {
       goHome();
       return;
@@ -244,7 +297,11 @@ export default function MobileShell({
           : current.title;
 
   return (
-    <HostContext.Provider value={hostApi}>
+    <HostContext.Provider value={mobileHost}>
+      {/* 열린 앱 안의 단계보다 먼저 쌓이도록 앞에 둔다 */}
+      {returns.map((r) => (
+        <ReturnStep key={r.key} onBack={() => returnTo(r)} />
+      ))}
       <div
         className="flex h-visual flex-col overflow-hidden bg-gradient-to-br from-desktop-from via-desktop-via to-desktop-to text-foreground"
         data-testid="mobile-shell"
@@ -352,6 +409,7 @@ export default function MobileShell({
               onSelect={selectApp}
               onFocus={(id) => {
                 setOverlay("none");
+                setReturns([]);
                 useWindowStore.getState().focus(id);
                 setHome(false);
               }}
