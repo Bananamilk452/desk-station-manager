@@ -18,6 +18,7 @@ import {
   useHost,
   useNarrow,
   useRefreshHandler,
+  useShellKind,
   type AppProps,
   type DeskDragPayload,
 } from "@desk/module-sdk/web";
@@ -154,6 +155,8 @@ function FilesWindow({ windowId, params }: AppProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   // 좁은 화면 (T13.6): 사이드바는 따로 한 화면, 컬럼 보기 대신 목록, 폴더 이동은 뒤로 가기와 맞춘다
   const [measureRef, narrow] = useNarrow();
+  // 모바일 셸은 앱마다 창이 하나라 뷰어 창을 따로 띄우면 이 창이 뷰어로 바뀐다. 퀵룩으로 대신 연다
+  const mobile = useShellKind() === "mobile";
   const [showSidebar, setShowSidebar] = useState(false);
   const setRootRef = useCallback(
     (el: HTMLDivElement | null) => {
@@ -472,12 +475,10 @@ function FilesWindow({ windowId, params }: AppProps) {
         }
       },
       openWith: (entry, target) => {
-        if (target === "viewer") host.openApp("files", { view: entry.path });
-        else {
-          const app = host.appForFile(entry.path);
-          if (app !== null && app !== "files") host.openApp(app, { path: entry.path });
-          else host.openApp("files", { view: entry.path });
-        }
+        const app = target === "app" ? host.appForFile(entry.path) : null;
+        if (app !== null && app !== "files") host.openApp(app, { path: entry.path });
+        else if (mobile) setQuick(entry.path);
+        else host.openApp("files", { view: entry.path });
       },
       copyText: (text, label) => {
         void navigator.clipboard
@@ -489,7 +490,7 @@ function FilesWindow({ windowId, params }: AppProps) {
       },
     };
     return a;
-  }, [host, qc, dialogs, entries, favoritePaths, resolvePolicy, toastError, watchTask]);
+  }, [host, qc, dialogs, entries, favoritePaths, resolvePolicy, toastError, watchTask, mobile]);
 
   /** 열기 연결 (T2.21): 폴더 이동, .md → notes, 이미지/영상/PDF → 내장 뷰어, 텍스트 → 퀵룩, 나머지 → 다운로드 */
   const open = useCallback(
@@ -512,12 +513,13 @@ function FilesWindow({ windowId, params }: AppProps) {
         return;
       }
       const kind = previewKindOf(entry.name);
-      if (kind === "image" || kind === "video" || kind === "audio" || kind === "pdf")
-        host.openApp("files", { view: entry.path });
-      else if (kind === "text" || kind === "code" || kind === "markdown") setQuick(entry.path);
+      if (kind === "image" || kind === "video" || kind === "audio" || kind === "pdf") {
+        if (mobile) setQuick(entry.path);
+        else host.openApp("files", { view: entry.path });
+      } else if (kind === "text" || kind === "code" || kind === "markdown") setQuick(entry.path);
       else actions.download([entry.path]);
     },
-    [host, navigate, actions],
+    [host, navigate, actions, mobile],
   );
 
   const controller: FilesController = {
@@ -728,6 +730,11 @@ function FilesWindow({ windowId, params }: AppProps) {
   });
 
   const quickEntry = quick === null ? undefined : entries.find((x) => x.path === quick);
+  const closeQuick = () => {
+    setQuick(null);
+    rootRef.current?.focus();
+  };
+  useBackStep(narrow && quickEntry !== undefined, closeQuick);
 
   return (
     <FilesContext.Provider value={controller}>
@@ -846,15 +853,14 @@ function FilesWindow({ windowId, params }: AppProps) {
               <QuickLook
                 entry={quickEntry}
                 siblings={entries}
-                onClose={() => {
-                  setQuick(null);
-                  rootRef.current?.focus();
-                }}
+                onClose={closeQuick}
                 onNavigate={(p) => {
                   setQuick(p);
                   setSelection({ selected: new Set([p]), anchor: p });
                 }}
-                onOpen={() => actions.openWith(quickEntry, "app")}
+                {...(!mobile || (host.appForFile(quickEntry.path) ?? "files") !== "files"
+                  ? { onOpen: () => actions.openWith(quickEntry, "app") }
+                  : {})}
                 onDownload={() => actions.download([quickEntry.path])}
               />
             )}

@@ -25,7 +25,8 @@ export function QuickLook({
   siblings: FileEntry[];
   onClose: () => void;
   onNavigate: (path: string) => void;
-  onOpen: () => void;
+  /** 없으면 "열기" 버튼을 숨긴다 */
+  onOpen?: () => void;
   onDownload: () => void;
 }) {
   const files = siblings.filter((s) => s.type === "file");
@@ -83,9 +84,11 @@ export function QuickLook({
             {formatBytes(entry.size)}
           </span>
         </p>
-        <Button variant="ghost" size="sm" onClick={onOpen}>
-          <ExternalLinkIcon /> 열기
-        </Button>
+        {onOpen !== undefined && (
+          <Button variant="ghost" size="sm" onClick={onOpen}>
+            <ExternalLinkIcon /> 열기
+          </Button>
+        )}
         <Button variant="ghost" size="icon-sm" aria-label="다운로드" onClick={onDownload}>
           <DownloadIcon />
         </Button>
