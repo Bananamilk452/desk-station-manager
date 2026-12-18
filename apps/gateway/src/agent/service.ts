@@ -869,7 +869,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       }
 
       const { model } = await deps.llm.getModel("agent", { runId });
-      const instructions = buildInstructions({ skills });
+      const instructions = buildInstructions({ skills, tools: entries.map((e) => e.name) });
       if (lastIsUser) {
         // 시각/메모리는 이 턴의 사용자 메시지에 붙여 저장한다. 시스템 프롬프트와 이전 기록이 그대로라
         // 다음 스텝/턴에서 provider 프롬프트 캐시가 맞는다
