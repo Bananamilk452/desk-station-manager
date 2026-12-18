@@ -186,6 +186,7 @@ export { searchDocs } from "./search.ts";
 export { llmModels, llmProviders, llmUsage, modelPrices, type PriceSnapshot } from "./llm.ts";
 export {
   agentApprovals,
+  agentFeedback,
   agentRuns,
   mcpServers,
   type McpToolPolicy,

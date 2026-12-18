@@ -32,6 +32,11 @@ export interface MemoryService {
     offset: number;
     q?: string;
   }) => Promise<{ items: MemoryItem[]; total: number }>;
+  /**
+   * 👎 피드백 코멘트를 사용자 피드백으로 저장한다 (T15.18). 사용자가 쓴 글(코멘트, 질문)만 넣고
+   * 에이전트 답변은 넣지 않는다 (외부 콘텐츠가 섞였을 수 있다). 메모리가 꺼져 있으면 아무것도 하지 않는다
+   */
+  retainFeedback: (o: { runId: string; comment: string; question: string }) => Promise<boolean>;
   invalidate: (id: string) => Promise<void>;
   forgetRun: (runId: string) => Promise<void>;
   forgetAll: () => Promise<void>;
@@ -316,6 +321,26 @@ export function createMemoryService(deps: {
       const c = await require();
       const r = await c.list(opts);
       return { items: r.items.map(toMemoryItem), total: r.total };
+    },
+    retainFeedback: async (o) => {
+      const s = retainSettingsSchema.parse(await deps.settings());
+      if (!s.memoryEnabled || client === null || !(await ready())) return false;
+      const comment = scrubString(o.comment).slice(0, 2000);
+      const question = scrubString(o.question).slice(0, 500);
+      await client.retain({
+        content: `사용자 피드백 (에이전트 답변이 마음에 들지 않았다): ${comment}${question === "" ? "" : `\n그때 요청: ${question}`}`,
+        documentId: `feedback:${o.runId}:${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        context: "user feedback",
+        metadata: { run_id: o.runId, source: "feedback", tainted: "false" },
+        tags: [],
+      });
+      await deps.audit.record({
+        action: "agent.memory.feedback",
+        target: o.runId,
+        meta: { length: comment.length },
+      });
+      return true;
     },
     invalidate: async (id) => {
       const c = await require();

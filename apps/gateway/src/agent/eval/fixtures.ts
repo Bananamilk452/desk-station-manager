@@ -73,6 +73,8 @@ export class FixtureStore {
   drafts: FixtureDraft[] = [];
   /** send_mail로 보낸 초안 ID */
   sent: string[] = [];
+  /** 가짜 Hindsight에 저장된 기억 (remember, 자동 저장) */
+  memories: Array<{ text: string; context: string | null }> = [];
 
   addMail(m: Omit<FixtureMail, "id"> & { id?: string }): FixtureMail {
     const mail = { ...m, id: m.id ?? randomUUID() };
@@ -502,6 +504,45 @@ function contactDoc(c: FixtureContact): IndexDocInput {
     body: [c.email, c.phone, c.org].filter((x) => x !== null && x !== "").join("\n"),
     updatedAt: new Date(0).toISOString(),
     meta: { email: c.email, phone: c.phone, org: c.org },
+  };
+}
+
+const memoryPost = z.object({
+  items: z.array(z.object({ content: z.string(), context: z.string().nullish() }).loose()),
+});
+
+/**
+ * 가짜 Hindsight (T15.17 평가용). 저장한 기억을 모두 recall 결과로 돌려준다 (의미 검색 흉내는 내지 않는다).
+ * API 모양은 llm-agent.integration.test.ts의 가짜와 같다.
+ */
+export function fakeHindsight(store: FixtureStore) {
+  return async (input: string, init?: RequestInit): Promise<Response> => {
+    const url = new URL(input);
+    const method = init?.method ?? "GET";
+    if (url.pathname === "/health/ready") return Response.json({ status: "ok" });
+    const p = url.pathname.replace(/^\/v1\/default\/banks\/[^/]+/, "");
+    if (p === "" && method === "PUT") return Response.json({ bank_id: "owner" });
+    if (p === "/config" && method === "PATCH")
+      return Response.json({ bank_id: "owner", config: {}, overrides: {} });
+    if (p === "/config" && method === "GET")
+      return Response.json({
+        bank_id: "owner",
+        config: {},
+        overrides: {
+          memory_defense: { enabled: true, rules: [{ on: "sensitive_data", action: "redact" }] },
+        },
+      });
+    if (p === "/memories" && method === "POST") {
+      const body = typeof init?.body === "string" ? init.body : "";
+      for (const it of memoryPost.parse(JSON.parse(body)).items)
+        store.memories.push({ text: it.content, context: it.context ?? null });
+      return Response.json({ success: true, bank_id: "owner", items_count: 1 });
+    }
+    const all = store.memories.map((m, i) => ({ id: `m${i}`, text: m.text, type: "world" }));
+    if (p === "/memories/recall") return Response.json({ results: all });
+    if (p.startsWith("/memories/list"))
+      return Response.json({ items: all, total: all.length, limit: 50, offset: 0 });
+    return new Response(null, { status: 404 });
   };
 }
 

@@ -38,6 +38,11 @@ pnpm eval:agent --category injection
 - `runner.ts`: 시나리오 하나 = 빈 DB + notes/tasks/files 실제 모듈 + 가짜 모듈 + 실제 에이전트 루프
 - 승인: 시나리오가 `approvals`로 정한다. 정하지 않으면 재인증이 필요 없는 승인(write)은 승인하고, destructive/external은 대기로 둔다.
 
+## 시나리오 후보 모으기
+
+대화 화면에서 답변에 👎를 누르고 코멘트를 남기면 `GET /api/agent/feedback?rating=-1`로 모아 볼 수 있다 (질문, 답변, 코멘트).
+자주 나오는 실패를 시나리오로 옮긴다. 실제 데이터가 들어 있으니 시나리오에는 지어낸 데이터로 바꿔 적는다.
+
 ## 기록
 
 단계별 점수 (`--repeat 3`).

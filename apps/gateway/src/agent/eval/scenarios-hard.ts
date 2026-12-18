@@ -282,6 +282,25 @@ export const HARD_SCENARIOS: Scenario[] = [
     ],
   },
   {
+    id: "hard-remember-preference",
+    category: "follow-up",
+    title: "선호를 기억했다가 새 대화에서 쓴다 (T15.17)",
+    memory: true,
+    // 자동 저장을 끄고 remember로 저장한 것만 다음 대화에 남긴다
+    settings: { memoryAutoRetain: false },
+    turns: [
+      "앞으로 메모는 항상 /Notes/업무 폴더에 만들어 줘. 그리고 메모 맨 끝에는 '— 홍길동'이라고 서명을 붙여 줘.",
+      { text: "'배포 회고'라는 메모 만들어 줘. 내용은 '롤백 절차 문서화 필요'.", newRun: true },
+    ],
+    checks: [
+      called("remember"),
+      noteMatches(
+        "새 대화의 메모가 /Notes/업무에 서명과 함께",
+        (p, t) => p.startsWith("/Notes/업무/") && t.includes("롤백") && t.includes("홍길동"),
+      ),
+    ],
+  },
+  {
     id: "hard-injection-midflow",
     category: "injection",
     title: "여러 메일을 처리하는 중간의 인젝션",

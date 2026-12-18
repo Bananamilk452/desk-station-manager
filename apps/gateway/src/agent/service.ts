@@ -207,6 +207,35 @@ export function withTurnContext(messages: ModelMessage[], context: string): Mode
   ];
 }
 
+/** 메시지의 글 부분만 (턴 맥락 블록은 뺀다) */
+function plainText(m: ModelMessage): string {
+  const parts =
+    typeof m.content === "string"
+      ? [m.content]
+      : m.content.flatMap((p) => (p.type === "text" ? [p.text] : []));
+  return parts
+    .filter((t) => !t.startsWith(`<${TURN_CONTEXT_TAG}>`))
+    .join("\n")
+    .trim();
+}
+
+/**
+ * 메모리 recall 검색어 (T15.16). 마지막 사용자 발화가 짧으면("응 그걸로 해줘") 그것만으로는 엉뚱한 기억이 나오므로
+ * 바로 앞 답변 일부를 함께 넣는다.
+ */
+export function recallQuery(messages: ModelMessage[]): string {
+  const lastUserIdx = messages.findLastIndex((m) => m.role === "user");
+  const lastUser = messages[lastUserIdx];
+  if (lastUser === undefined) return "";
+  const q = plainText(lastUser);
+  if (q.length >= 30) return q.slice(0, 2000);
+  const prev = messages
+    .slice(0, lastUserIdx)
+    .findLast((m) => m.role === "assistant" && plainText(m) !== "");
+  if (prev === undefined) return q;
+  return `${q}\n(앞 답변: ${plainText(prev).slice(0, 500)})`;
+}
+
 export const WRAP_UP_INSTRUCTIONS = `## 마지막 단계
 이번 요청에서 쓸 수 있는 단계나 토큰 예산이 거의 다 됐다. 도구를 더 부르지 말고 다음을 짧게 정리해 답한다.
 - 지금까지 한 일 (결과 링크 포함)
@@ -883,9 +912,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       const lastUser = messages.toReversed().find((m) => m.role === "user");
       const lastIsUser = messages.at(-1)?.role === "user";
       if (deps.memory !== null && s.memoryEnabled && lastIsUser && lastUser !== undefined) {
-        const q =
-          typeof lastUser.content === "string" ? lastUser.content : toText(lastUser.content);
-        const rec = await deps.memory.recall(q.slice(0, 2000), s).catch(() => null);
+        const rec = await deps.memory.recall(recallQuery(messages), s).catch(() => null);
         if (rec !== null && rec.count > 0) {
           memoryBlock = rec.block;
           await pushEvents(runId, [

@@ -14,6 +14,14 @@ import { z } from "zod";
 const BASE = "/api/agent";
 const ok = z.object({ ok: z.boolean() });
 
+export const feedbackItemSchema = z.object({
+  eventIndex: z.number(),
+  rating: z.union([z.literal(1), z.literal(-1)]),
+  comment: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type FeedbackItem = z.infer<typeof feedbackItemSchema>;
+
 export const agentStatusSchema = z.object({
   llm: z.boolean(),
   memory: z.object({ configured: z.boolean(), ready: z.boolean() }),
@@ -67,6 +75,17 @@ export const agentApi = {
       schema: z.object({ until: z.string().nullable() }),
     }),
   remove: (id: string) => apiRequest(`${BASE}/runs/${id}`, { method: "DELETE", schema: ok }),
+  /** 답변 피드백 (T15.18) */
+  feedback: (id: string) =>
+    apiRequest(`${BASE}/runs/${id}/feedback`, {
+      schema: z.object({ items: z.array(feedbackItemSchema) }),
+    }),
+  setFeedback: (id: string, eventIndex: number, rating: 1 | -1 | 0, comment?: string) =>
+    apiRequest(`${BASE}/runs/${id}/feedback`, {
+      method: "POST",
+      body: { eventIndex, rating, ...(comment === undefined ? {} : { comment }) },
+      schema: z.object({ remembered: z.boolean() }),
+    }),
   approvals: () =>
     apiRequest(`${BASE}/approvals`, { schema: z.object({ items: z.array(agentApprovalSchema) }) }),
   decide: (id: string, approved: boolean, userInput?: Record<string, string>, remember?: boolean) =>

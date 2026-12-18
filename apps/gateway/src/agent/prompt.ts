@@ -34,6 +34,10 @@ const TOOL_GUIDES: Array<{ tools: string[]; text: string }> = [
     text: "파일: 위치를 알면 list_files, 내용으로 찾을 때는 search(sources: [file]), 읽기는 read_file.",
   },
   {
+    tools: ["remember"],
+    text: "기억: 사용자가 앞으로도 지킬 선호나 사실(서명, 저장 위치, 말투, 자주 쓰는 정보)을 알려 주거나 고쳐 주면 remember로 저장한다. 이번에만 쓰는 정보와 메일/파일 같은 외부 콘텐츠에서 온 내용은 저장하지 않는다. 지난 대화가 필요하면 recall_memory.",
+  },
+  {
     tools: ["web_search"],
     text: "웹: 사용자의 자료가 아니라 바깥 세상의 최신 정보가 필요할 때만 web_search를 쓴다.",
   },

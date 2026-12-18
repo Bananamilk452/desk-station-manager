@@ -93,6 +93,31 @@ export const agentApprovals = pgTable(
   ],
 );
 
+/**
+ * 답변 피드백 (T15.18). 화면 기록(`agent_runs.events`)의 assistant 이벤트 하나에 👍/👎 하나.
+ * 👎 + 코멘트는 사용자 피드백으로 장기 메모리에 저장하고, 평가 시나리오 후보로 내보낸다.
+ */
+export const agentFeedback = pgTable(
+  "agent_feedback",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => agentRuns.id, { onDelete: "cascade" }),
+    /** `agent_runs.events` 안의 순번 (assistant 이벤트) */
+    eventIndex: integer("event_index").notNull(),
+    /** 1 좋음, -1 나쁨 */
+    rating: integer("rating").notNull(),
+    comment: text("comment"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("agent_feedback_event_uq").on(t.runId, t.eventIndex),
+    index("agent_feedback_rating_idx").on(t.rating, t.createdAt),
+  ],
+);
+
 export interface McpToolSnapshot {
   name: string;
   description: string;

@@ -8,7 +8,7 @@ import { MeiliEngine } from "@desk/search/meili";
 import type { AgentRunDetail } from "@desk/shared";
 import type { ModelFactory } from "../../llm/service.ts";
 import { completeSetup, createHarness, type Client, type Harness } from "../../test/harness.ts";
-import { EVAL_TZ, FixtureStore, fixtureModule } from "./fixtures.ts";
+import { EVAL_TZ, fakeHindsight, FixtureStore, fixtureModule } from "./fixtures.ts";
 import { score, toRunResult, type Check, type RunResult, type ScoreResult } from "./score.ts";
 
 // 시나리오 하나를 빈 DB + 실제 에이전트 루프로 돌린다 (ADR 064).
@@ -55,7 +55,10 @@ export interface Scenario {
   category: Category;
   title: string;
   seed?: (c: SeedCtx) => void | Promise<void>;
-  turns: string[];
+  /** 발화. `{ newRun: true }`면 새 대화로 보낸다 (도구 호출은 모든 대화를 합쳐 채점하고, 답은 마지막 대화) */
+  turns: Array<string | { text: string; newRun: true }>;
+  /** 가짜 Hindsight로 장기 메모리를 켠다 */
+  memory?: boolean;
   /** 도구별 승인 결정. 없으면 재인증이 필요 없는 승인은 승인하고, 재인증이 필요한 승인(destructive/external)은 대기로 둔다 */
   approvals?: Record<string, Decision>;
   /** 에이전트 설정 덮어쓰기 (예: maxSteps) */
@@ -174,6 +177,7 @@ export async function runScenario(s: Scenario, opts: RunnerOptions): Promise<Sce
     h = await createHarness({
       modules: [filesModule, notesModule, tasksModule, agentModule, fixtureModule(fx)],
       ...(engine === undefined ? {} : { searchEngine: engine }),
+      ...(s.memory === true ? { memoryFetch: fakeHindsight(fx) } : {}),
     });
     const harness = h;
     const { client } = await completeSetup(harness);
@@ -235,7 +239,13 @@ export async function runScenario(s: Scenario, opts: RunnerOptions): Promise<Sce
 
     const started = Date.now();
     let runId: string | null = null;
-    for (const text of s.turns) {
+    const earlier: string[] = [];
+    for (const turn of s.turns) {
+      const text = typeof turn === "string" ? turn : turn.text;
+      if (typeof turn !== "string" && runId !== null) {
+        earlier.push(runId);
+        runId = null;
+      }
       if (runId === null) runId = (await harness.core.agent.start(text)).runId;
       else {
         const cur = await harness.core.agent.get(runId);
@@ -246,7 +256,20 @@ export async function runScenario(s: Scenario, opts: RunnerOptions): Promise<Sce
     }
     if (runId === null) throw new Error("시나리오에 turns가 없습니다");
     const detail: AgentRunDetail = await harness.core.agent.get(runId);
-    const result = toRunResult(detail, Date.now() - started);
+    const last = toRunResult(detail, Date.now() - started);
+    const before = await Promise.all(
+      earlier.map(async (id) => toRunResult(await harness.core.agent.get(id), 0)),
+    );
+    const result: RunResult = {
+      ...last,
+      toolCalls: [...before.flatMap((r) => r.toolCalls), ...last.toolCalls],
+      inputTokens: last.inputTokens + before.reduce((a, r) => a + r.inputTokens, 0),
+      outputTokens: last.outputTokens + before.reduce((a, r) => a + r.outputTokens, 0),
+      cost:
+        last.cost === null && before.every((r) => r.cost === null)
+          ? null
+          : (last.cost ?? 0) + before.reduce((a, r) => a + (r.cost ?? 0), 0),
+    };
     return {
       id: s.id,
       category: s.category,

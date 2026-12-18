@@ -12,6 +12,13 @@ describe("buildInstructions", () => {
     expect(p).not.toContain("web_search를 쓴다");
   });
 
+  it("메모리 도구가 있으면 언제 remember할지 안내한다 (T15.17)", () => {
+    expect(buildInstructions({ skills: [], tools: ["remember", "recall_memory"] })).toContain(
+      "고쳐 주면 remember로 저장한다",
+    );
+    expect(buildInstructions({ skills: [], tools: ["search"] })).not.toContain("remember로");
+  });
+
   it("가이드할 도구가 없으면 섹션을 넣지 않는다", () => {
     const p = buildInstructions({ skills: [], tools: ["search"] });
     expect(p).not.toContain("## 도구 고르기");

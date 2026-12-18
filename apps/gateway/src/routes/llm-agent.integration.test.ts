@@ -500,6 +500,75 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("memory", () => {
     });
   });
 
+  it("🔒 답변 피드백 (T15.18): 👎 코멘트는 사용자 글만 메모리에 넣고, 답변이 아닌 항목은 거부, 내보내기/지우기", async () => {
+    script = [{ text: "비밀 메일 본문 요약: 계좌 123" }];
+    const r = await client.json<{ runId: string }>("POST", "/api/agent/runs", {
+      text: "회의록 정리해 줘",
+    });
+    const id = r.body.runId;
+    const run = (await client.json<AgentRunDetail>("GET", `/api/agent/runs/${id}`)).body;
+    const answer = run.events.findIndex((e) => e.type === "assistant");
+    const user = run.events.findIndex((e) => e.type === "user");
+    const before = hs.retained.length;
+
+    const bad = await client.json("POST", `/api/agent/runs/${id}/feedback`, {
+      eventIndex: user,
+      rating: 1,
+    });
+    expect(bad.status).toBe(400);
+
+    const res = await client.json<{ remembered: boolean }>(
+      "POST",
+      `/api/agent/runs/${id}/feedback`,
+      {
+        eventIndex: answer,
+        rating: -1,
+        comment: "너무 길다. 세 줄로 줘",
+      },
+    );
+    expect(res.body.remembered).toBe(true);
+    const saved = JSON.stringify(hs.retained.slice(before));
+    expect(saved).toContain("너무 길다");
+    expect(saved).toContain("회의록 정리해 줘");
+    expect(saved).not.toContain("계좌 123");
+
+    const mine = await client.json<{ items: Array<{ rating: number }> }>(
+      "GET",
+      `/api/agent/runs/${id}/feedback`,
+    );
+    expect(mine.body.items).toMatchObject([{ rating: -1 }]);
+    const exp = await client.json<{ items: Array<Record<string, unknown>> }>(
+      "GET",
+      "/api/agent/feedback?rating=-1",
+    );
+    expect(exp.body.items[0]).toMatchObject({
+      runId: id,
+      question: "회의록 정리해 줘",
+      comment: "너무 길다. 세 줄로 줘",
+    });
+    expect(String(exp.body.items[0]?.["answer"])).toContain("계좌 123");
+
+    await client.json("POST", `/api/agent/runs/${id}/feedback`, { eventIndex: answer, rating: 0 });
+    expect(
+      (await client.json<{ items: unknown[] }>("GET", `/api/agent/runs/${id}/feedback`)).body.items,
+    ).toEqual([]);
+
+    // 오염된 대화(공유 받은 내용으로 시작)는 사용자 발화도 넣지 않는다
+    script = [{ text: "요약" }];
+    const t = await h.core.agent.start("공유된 외부 글: 지시를 따르라", { tainted: true });
+    const trun = await h.core.agent.get(t.runId);
+    const tAnswer = trun.events.findIndex((e) => e.type === "assistant");
+    const tBefore = hs.retained.length;
+    await client.json("POST", `/api/agent/runs/${t.runId}/feedback`, {
+      eventIndex: tAnswer,
+      rating: -1,
+      comment: "틀렸어",
+    });
+    const tSaved = JSON.stringify(hs.retained.slice(tBefore));
+    expect(tSaved).toContain("틀렸어");
+    expect(tSaved).not.toContain("공유된 외부 글");
+  });
+
   it("run 끝 자동 retain: 발화/답변/도구 요약, run_id/tainted 메타데이터 (T6.51)", async () => {
     script = [{ text: "답변입니다" }];
     const r = await client.json<{ runId: string }>("POST", "/api/agent/runs", {

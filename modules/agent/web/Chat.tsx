@@ -18,6 +18,7 @@ import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { agentApi, errorMessage } from "./api.ts";
 import { ApprovalCard, openLink, RISK_LABEL } from "./ApprovalCard.tsx";
 import { AutoApproveButton } from "./AutoApproveButton.tsx";
+import { Feedback } from "./Feedback.tsx";
 import type { AgentEvent, AgentRunDetail } from "./types.ts";
 
 // 대화 화면 (T6.17, T6.27): 기록(사용자/답변/도구 호출/결과/승인 카드), 스트리밍 텍스트, 중지/재개, 입력창
@@ -100,6 +101,11 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
   const host = useHost();
   const qc = useQueryClient();
   const run = useQuery({ queryKey: ["agent", "run", runId], queryFn: () => agentApi.run(runId) });
+  const feedback = useQuery({
+    queryKey: ["agent", "feedback", runId],
+    queryFn: () => agentApi.feedback(runId),
+  });
+  const feedbackAt = new Map((feedback.data?.items ?? []).map((f) => [f.eventIndex, f]));
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -218,6 +224,7 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
                       className="desk-markdown desk-markdown-compact"
                       onLocalLink={(href) => openLink(host, href)}
                     />
+                    {!busy && <Feedback runId={runId} eventIndex={i} current={feedbackAt.get(i)} />}
                   </div>
                 );
               case "tool-call":

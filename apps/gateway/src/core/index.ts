@@ -69,6 +69,7 @@ import {
   type SearchBackend,
 } from "../agent/web-search.ts";
 import { webTools } from "../agent/web-tools.ts";
+import { createFeedbackService, type FeedbackService } from "../agent/feedback.ts";
 import { createMemoryService, type MemoryService } from "../agent/memory.ts";
 import {
   AGENT_MODULE_ID,
@@ -279,6 +280,8 @@ export interface Core {
   search: SearchService;
   llm: LlmService;
   agent: AgentService;
+  /** 답변 피드백 (T15.18) */
+  agentFeedback: FeedbackService;
   /** 웹 검색 연결 테스트 (ADR 061). 현재 설정의 백엔드로 검색 한 번 */
   webSearchTest: () => Promise<{ ok: boolean; message: string }>;
   mcp: McpManager;
@@ -1137,6 +1140,7 @@ export async function createCore(opts: CreateCoreOptions): Promise<Core> {
     search,
     llm,
     agent,
+    agentFeedback: createFeedbackService({ db, audit, memory }),
     webSearchTest,
     mcp,
     memory,

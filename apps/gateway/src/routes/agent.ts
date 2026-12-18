@@ -2,6 +2,7 @@ import { AGENT_TOOL_RISKS } from "@desk/module-sdk";
 import { AppError, ErrorCode, type AgentSkillsResponse } from "@desk/shared";
 import { Hono } from "hono";
 import { z } from "zod";
+import { feedbackInputSchema } from "../agent/feedback.ts";
 import { mcpServerInputSchema } from "../agent/mcp.ts";
 import { importSkill } from "../agent/skill-import.ts";
 import type { Skill } from "../agent/skills.ts";
@@ -116,6 +117,37 @@ export function agentRoutes(core: Core) {
               reauthed: core.sessions.isReauthValid(session),
             }),
           );
+        },
+      )
+      // 답변 피드백 (T15.18)
+      .get("/runs/:id/feedback", validate("param", idParam), async (c) =>
+        c.json({ items: await core.agentFeedback.forRun(c.req.valid("param").id) }),
+      )
+      .post(
+        "/runs/:id/feedback",
+        validate("param", idParam),
+        validate("json", feedbackInputSchema),
+        async (c) =>
+          c.json(await core.agentFeedback.set(c.req.valid("param").id, c.req.valid("json"))),
+      )
+      // 평가 시나리오 후보로 내보내기 (docs/agent-eval.md)
+      .get(
+        "/feedback",
+        validate(
+          "query",
+          z.object({
+            rating: z.enum(["1", "-1"]).optional(),
+            limit: z.coerce.number().int().min(1).max(500).default(100),
+          }),
+        ),
+        async (c) => {
+          const q = c.req.valid("query");
+          return c.json({
+            items: await core.agentFeedback.list({
+              limit: q.limit,
+              ...(q.rating === undefined ? {} : { rating: q.rating === "1" ? 1 : -1 }),
+            }),
+          });
         },
       )
       .delete("/runs/:id", validate("param", idParam), async (c) => {

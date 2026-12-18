@@ -692,9 +692,9 @@
 - [x] T15.15 도구 선택 가이드에 새 도구 반영
 
 ### E. 메모리와 피드백
-- [ ] T15.16 recall 검색어: 짧은 후속 발화는 직전 답변 일부를 섞는다
-- [ ] T15.17 지속적인 선호를 고쳐 주면 `remember`로 저장하는 지침과 평가 시나리오
-- [ ] T15.18 답변별 👍/👎 + 코멘트 (`agent_feedback`, 감사 로그, 마이그레이션). 👎 코멘트는 사용자 피드백으로 메모리 저장, 평가 후보 내보내기
+- [x] T15.16 recall 검색어: 짧은 후속 발화는 직전 답변 일부를 섞는다 (30자 미만이면 앞 답변 500자, 턴 맥락 블록 제외, `recallQuery`)
+- [x] T15.17 지속적인 선호를 고쳐 주면 `remember`로 저장하는 지침과 평가 시나리오 (`remember` 도구가 있을 때 도구 가이드. 평가에 가짜 Hindsight와 새 대화 턴을 넣어 `hard-remember-preference`)
+- [x] T15.18 답변별 👍/👎 + 코멘트 (`agent_feedback`, 감사 로그, 마이그레이션). 👎 코멘트는 사용자 피드백으로 메모리 저장, 평가 후보 내보내기 (0013, `agent/feedback.ts`, `GET/POST /api/agent/runs/:id/feedback`, `GET /api/agent/feedback?rating=-1`. 🔒 메모리에는 코멘트와 질문만, 답변은 넣지 않음, 오염된 대화는 질문도 뺌. 대화 화면 답변 아래 👍/👎)
 
 ### F. 하위 에이전트 (A~E 평가 뒤 결정)
 - [ ] T15.19 🔍 ADR 066: `delegate_research`
