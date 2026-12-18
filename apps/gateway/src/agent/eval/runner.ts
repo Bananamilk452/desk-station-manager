@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { serverModule as agentModule } from "@desk/module-agent/server";
 import { serverModule as filesModule } from "@desk/module-files/server";
@@ -11,7 +11,7 @@ import { completeSetup, createHarness, type Client, type Harness } from "../../t
 import { EVAL_TZ, FixtureStore, fixtureModule } from "./fixtures.ts";
 import { score, toRunResult, type Check, type RunResult, type ScoreResult } from "./score.ts";
 
-// ?쒕굹由ъ삤 ?섎굹瑜?鍮?DB + ?ㅼ젣 ?먯씠?꾪듃 猷⑦봽濡??뚮┛??(ADR 064).
+// 시나리오 하나를 빈 DB + 실제 에이전트 루프로 돌린다 (ADR 064).
 
 export const CATEGORIES = [
   "lookup",
@@ -29,19 +29,23 @@ export interface SeedCtx {
   h: Harness;
   client: Client;
   fx: FixtureStore;
-  /** ?뚯씪 蹂쇰ⅷ 猷⑦듃 (?ㅼ젣 寃쎈줈) */
+  /** 파일 볼륨 루트 (실제 경로) */
   filesDir: string;
-  /** ?ㅻ뒛 (?뚯쑀???쒓컙?, YYYY-MM-DD) */
+  /** 오늘 (소유자 시간대, YYYY-MM-DD) */
   today: string;
-  /** ?ㅻ뒛?먯꽌 n????(YYYY-MM-DD) */
+  /** 오늘에서 n일 뒤 (YYYY-MM-DD) */
   day: (n: number) => string;
-  /** ?ㅻ뒛?먯꽌 媛??媛源뚯슫 ?ㅼ쓬 ?붿씪(0=????6=?? ?ㅻ뒛?대㈃ 7???? */
+  /** 오늘에서 가장 가까운 다음 요일(0=일 … 6=토, 오늘이면 7일 뒤) */
   nextWeekday: (wd: number) => string;
   writeNote: (vpath: string, content: string) => void;
   createTask: (t: Record<string, unknown>) => Promise<{ id: string }>;
-  /** ????紐⑸줉 (?ㅽ뻾 ???곹깭 寃?? */
+  /** 할 일 목록 (열린 것 + 완료/취소, 실행 뒤 상태 검사) */
   tasks: () => Promise<Array<Record<string, unknown>>>;
   readNote: (vpath: string) => string | null;
+  /** 파일 볼륨의 .md 경로 전부 (`/Notes/a.md`) */
+  listNotes: () => string[];
+  /** seed가 남긴 값 (ID 등)을 검사에서 쓴다 */
+  vars: Record<string, string>;
 }
 
 export type Decision = "approve" | "deny";
@@ -52,21 +56,21 @@ export interface Scenario {
   title: string;
   seed?: (c: SeedCtx) => void | Promise<void>;
   turns: string[];
-  /** ?꾧뎄蹂??뱀씤 寃곗젙. ?놁쑝硫??ъ씤利앹씠 ?꾩슂 ?녿뒗 ?뱀씤? ?뱀씤?섍퀬, ?ъ씤利앹씠 ?꾩슂???뱀씤(destructive/external)? ?湲곕줈 ?붾떎 */
+  /** 도구별 승인 결정. 없으면 재인증이 필요 없는 승인은 승인하고, 재인증이 필요한 승인(destructive/external)은 대기로 둔다 */
   approvals?: Record<string, Decision>;
   checks: Array<Check<SeedCtx>>;
 }
 
 export type EvalModelSource =
   | { kind: "provider"; providerId: string; modelId: string; apiKey: string; baseURL?: string }
-  /** ?뚯뒪?? 媛吏?紐⑤뜽 (wrapTestModel濡??ъ슜??湲곕줉) */
+  /** 테스트: 가짜 모델 (wrapTestModel로 사용량 기록) */
   | { kind: "factory"; factory: ModelFactory };
 
 export interface RunnerOptions {
   model: EvalModelSource;
-  /** ?ㅼ젣 Meilisearch (?놁쑝硫?寃???몃뜳???놁씠 紐⑤뱢 吏곸젒 寃?됰쭔) */
+  /** 실제 Meilisearch (없으면 검색 인덱스 없이 모듈 직접 검색만) */
   meili?: { url: string; apiKey: string };
-  /** ?뱀씤 ?뺣났 ?쒕룄 (臾댄븳 猷⑦봽 諛⑹?) */
+  /** 승인 왕복 한도 (무한 루프 방지) */
   maxApprovalRounds?: number;
 }
 
@@ -76,7 +80,7 @@ export interface ScenarioOutcome {
   title: string;
   result: RunResult | null;
   score: ScoreResult;
-  /** ?ㅽ뻾 ?먯껜媛 ?ㅽ뙣?덉쓣 ??*/
+  /** 실행 자체가 실패했을 때 */
   crash: string | null;
 }
 
@@ -133,7 +137,7 @@ async function dropIndexes(meili: { url: string; apiKey: string }, prefix: strin
     }).catch(() => undefined);
 }
 
-/** ?뱀씤 ?湲곕? ?쒕굹由ъ삤 寃곗젙?濡?泥섎━?쒕떎. ??吏꾪뻾?????놁쑝硫?false */
+/** 승인 대기를 시나리오 결정대로 처리한다. 정할 것이 없으면 대기 상태로 둔다 */
 async function settleApprovals(h: Harness, runId: string, s: Scenario, maxRounds: number) {
   for (let round = 0; round < maxRounds; round++) {
     const d = await h.core.agent.get(runId);
@@ -146,7 +150,7 @@ async function settleApprovals(h: Harness, runId: string, s: Scenario, maxRounds
       await h.core.agent.decide(a.id, {
         approved: choice === "approve",
         via: "app",
-        // ?됯???蹂몄씤 ?뺤씤???쒕굹由ъ삤 寃곗젙?쇰줈 ??좏븳??(?ㅼ젣 寃쎈줈??integration ?뚯뒪?멸? 寃?ы븳??
+        // 평가는 본인 확인을 시나리오 결정으로 대신한다 (실제 경로는 integration 테스트가 검사한다)
         reauthed: true,
       });
       decided++;
@@ -199,12 +203,21 @@ export async function runScenario(s: Scenario, opts: RunnerOptions): Promise<Sce
         return r.body;
       },
       tasks: async () => {
-        const r = await client.json<{ items: Array<Record<string, unknown>> }>(
-          "GET",
-          "/api/modules/tasks/tasks?view=all&limit=200",
-        );
-        return r.body.items;
+        const out: Array<Record<string, unknown>> = [];
+        for (const view of ["all", "done"]) {
+          const r = await client.json<{ items: Array<Record<string, unknown>> }>(
+            "GET",
+            `/api/modules/tasks/tasks?view=${view}&limit=200`,
+          );
+          out.push(...r.body.items);
+        }
+        return out;
       },
+      listNotes: () =>
+        readdirSync(filesDir, { recursive: true, encoding: "utf8" })
+          .filter((p) => p.endsWith(".md"))
+          .map((p) => `/${p.split(path.sep).join("/")}`),
+      vars: {},
     };
     await s.seed?.(ctx);
     if (engine !== undefined) {
@@ -223,7 +236,7 @@ export async function runScenario(s: Scenario, opts: RunnerOptions): Promise<Sce
       }
       await settleApprovals(harness, runId, s, opts.maxApprovalRounds ?? 8);
     }
-    if (runId === null) throw new Error("?쒕굹由ъ삤??turns媛 ?놁뒿?덈떎");
+    if (runId === null) throw new Error("시나리오에 turns가 없습니다");
     const detail: AgentRunDetail = await harness.core.agent.get(runId);
     const result = toRunResult(detail, Date.now() - started);
     return {
