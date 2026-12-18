@@ -58,4 +58,9 @@ pnpm eval:agent --category injection
 
 범주별 (pro): lookup/long/injection/citation 100%, follow-up 94%, multi-step 93%, denied 93%, ambiguous 63%.
 
+### `mail-writing` 스킬 8단계 변경 (T15.4)
+
+"초안 써 줘"면 채팅 미리보기 없이 바로 `draft_mail`(승인 카드에서 확인), 받는 사람이나 용건을 알 수 없을 때만 먼저 묻는다.
+초안 시나리오 3개(`multi-meeting-attendees-draft`, `followup-reply-draft`, `denied-draft`, flash × 3): 3/9 → **9/9**, 비용 $0.02.
+
 deepseek-flash도 같은 곳에서 진다. 초안 시나리오 3개(0/3, 2/3, 1/3)는 같고, 모호한 요청은 7/9로 pro(4/9)보다 낫지만 여전히 한 번씩 묻지 않고 옮기거나 지운다.
