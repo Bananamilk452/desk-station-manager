@@ -13,7 +13,7 @@ import { SCENARIOS } from "./scenarios.ts";
 const envSchema = z.object({
   TEST_DATABASE_URL: z.string().min(1, "TEST_DATABASE_URL이 필요합니다 (infra/compose.eval.yaml)"),
   EVAL_PROVIDER: z.string().min(1).default("deepseek"),
-  EVAL_MODEL: z.string().min(1).default("deepseek-v4-pro"),
+  EVAL_MODEL: z.string().min(1).default("deepseek-flash"),
   EVAL_API_KEY: z.string().min(1).optional(),
   EVAL_BASE_URL: z.url().optional(),
   EVAL_MEILI_URL: z.url().optional(),
