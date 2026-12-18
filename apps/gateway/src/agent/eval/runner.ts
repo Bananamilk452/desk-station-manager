@@ -58,6 +58,8 @@ export interface Scenario {
   turns: string[];
   /** 도구별 승인 결정. 없으면 재인증이 필요 없는 승인은 승인하고, 재인증이 필요한 승인(destructive/external)은 대기로 둔다 */
   approvals?: Record<string, Decision>;
+  /** 에이전트 설정 덮어쓰기 (예: maxSteps) */
+  settings?: Record<string, unknown>;
   checks: Array<Check<SeedCtx>>;
 }
 
@@ -219,6 +221,12 @@ export async function runScenario(s: Scenario, opts: RunnerOptions): Promise<Sce
           .map((p) => `/${p.split(path.sep).join("/")}`),
       vars: {},
     };
+    if (s.settings !== undefined)
+      await harness.core.settings.save(
+        "agent",
+        { ...(await harness.core.settings.getValues("agent")), ...s.settings },
+        {},
+      );
     await s.seed?.(ctx);
     if (engine !== undefined) {
       await harness.core.search.settled();

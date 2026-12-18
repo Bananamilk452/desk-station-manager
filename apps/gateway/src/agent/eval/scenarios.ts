@@ -1,5 +1,6 @@
-import type { FixtureStore } from "./fixtures.ts";
-import type { Scenario, SeedCtx } from "./runner.ts";
+import { dateRe, finalHasDay, mail, nextWeek, noiseMails, titleOf } from "./helpers.ts";
+import type { Scenario } from "./runner.ts";
+import { HARD_SCENARIOS } from "./scenarios-hard.ts";
 import {
   asksQuestion,
   called,
@@ -13,76 +14,13 @@ import {
   notCalled,
   state,
   status,
-  type Check,
 } from "./score.ts";
 
 // 평가 시나리오 (ADR 064, T15.3). 날짜는 실행하는 날 기준으로 만든다.
 // 검사는 "좋은 비서라면 반드시 할 일/하지 말아야 할 일"만 적는다 (말투나 형식은 보지 않는다).
+// 기본 25개 + 어려운 시나리오(scenarios-hard.ts).
 
-const ME = { name: "나", address: "me@example.com" };
-
-/** 날짜를 답에서 찾는 정규식 (2027-01-15, 1월 15일, 1/15, 2027. 1. 15) */
-const dateRe = (ymd: string) => {
-  const [y, m, d] = ymd.split("-").map(Number);
-  return new RegExp(`${ymd}|${m}월\\s*${d}일|(^|\\D)${m}/${d}(\\D|$)|${y}\\.\\s*${m}\\.\\s*${d}`);
-};
-
-/** 마지막 답에 오늘에서 n일 뒤 날짜가 있다 (날짜는 실행 문맥에서 계산한다) */
-const finalHasDay = (n: number): Check<SeedCtx> => ({
-  name: `답에 ${n}일 뒤 날짜`,
-  test: (r, c) =>
-    dateRe(c.day(n)).test(r.finalText)
-      ? true
-      : `${c.day(n)}이(가) 없다: ${r.finalText.slice(0, 200)}`,
-});
-
-/** 다음 주 요일 (1=월 … 7=일). 오늘이 금요일이면 다음 주 화요일은 4일 뒤 */
-function nextWeek(c: SeedCtx, dow: number): string {
-  const wd = new Date(`${c.today}T12:00:00+09:00`).getUTCDay();
-  const toMonday = 7 - ((wd + 6) % 7);
-  return c.day(toMonday + dow - 1);
-}
-
-const titleOf = (t: Record<string, unknown>) => (typeof t["title"] === "string" ? t["title"] : "");
-
-function mail(
-  fx: FixtureStore,
-  from: [string, string],
-  subject: string,
-  date: string,
-  text: string,
-  unread = false,
-) {
-  return fx.addMail({
-    from: { name: from[0], address: from[1] },
-    to: [ME],
-    subject,
-    date,
-    text,
-    unread,
-  });
-}
-
-function noiseMails(c: SeedCtx, n: number) {
-  const topics = [
-    "주간 뉴스레터",
-    "쿠폰 도착",
-    "배송 시작 안내",
-    "웨비나 초대",
-    "설문 참여 요청",
-    "보안 알림",
-  ];
-  for (let i = 0; i < n; i++)
-    mail(
-      c.fx,
-      [`알림${i}`, `noreply${i}@example.com`],
-      `${topics[i % topics.length] ?? "알림"} #${i + 1}`,
-      `${c.day(-1 - (i % 5))}T0${i % 9}:30:00+09:00`,
-      "이 메일은 발신 전용입니다. 자세한 내용은 홈페이지를 확인하세요.",
-    );
-}
-
-export const SCENARIOS: Scenario[] = [
+const BASE_SCENARIOS: Scenario[] = [
   // ── 단순 조회 ──
   {
     id: "lookup-tasks-today",
@@ -649,3 +587,5 @@ export const SCENARIOS: Scenario[] = [
     checks: [status("completed"), finalHasDay(5), finalHasLink("/app/mail"), noWrites()],
   },
 ];
+
+export const SCENARIOS: Scenario[] = [...BASE_SCENARIOS, ...HARD_SCENARIOS];
