@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, schema, sql, type Database } from "@desk/db";
 import {
+  generateText,
   isStepCount,
   jsonSchema,
   modelMessageSchema,
@@ -38,6 +39,18 @@ import {
   windowApproves,
   type ApprovalGate,
 } from "./policy.ts";
+import {
+  compactBoundary,
+  estimateTokens,
+  parseCompaction,
+  SUMMARY_SYSTEM,
+  summaryBlock,
+  summaryInput,
+  summaryPrompt,
+  userEventIndex,
+  viewOf,
+  type Compaction,
+} from "./compaction.ts";
 import { buildInstructions, buildTurnContext, TURN_CONTEXT_TAG } from "./prompt.ts";
 import type { AgentToolEntry } from "./tools.ts";
 import { toText, truncate, wrapUntrusted } from "./untrusted.ts";
@@ -65,6 +78,7 @@ export interface AgentSettings {
   webSearchBackend: "off" | "searxng" | "exa";
   agentProfile: string;
   reasoning: AgentReasoning;
+  compactAtTokens: number;
 }
 
 export const AGENT_REASONING = [
@@ -94,6 +108,7 @@ export const agentSettingsSchema = z.object({
   webSearchBackend: z.enum(["off", "searxng", "exa"]).default("off"),
   agentProfile: z.string().max(2000).default(""),
   reasoning: z.enum(AGENT_REASONING).default("provider-default"),
+  compactAtTokens: z.number().default(60_000),
 });
 
 /** run 시작 시 고정하는 스킬 목록 항목 */
@@ -476,6 +491,65 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       })
       .where(eq(schema.agentRuns.id, runId));
     for (const event of events) publish({ kind: "event", runId, event });
+  };
+
+  /**
+   * ② 대화 앞부분 요약 (ADR 065) 🔒. 보기가 기준을 넘고 새로 요약할 범위가 있으면 summary 용도 모델로 요약해 저장한다.
+   * 승인 대기 중인 호출이 있으면 하지 않는다. 실패하면 이전 상태로 그냥 진행한다
+   */
+  const maybeCompact = async (
+    run: RunRow,
+    messages: ModelMessage[],
+    s: AgentSettings,
+    tainted: boolean,
+  ): Promise<Compaction | null> => {
+    const prev = parseCompaction(run.compaction);
+    if (s.compactAtTokens <= 0) return prev;
+    if (estimateTokens(viewOf(messages, prev)) <= s.compactAtTokens) return prev;
+    const b = compactBoundary(messages, prev?.upTo ?? 0);
+    if (b === null) return prev;
+    const pending = await db
+      .select({ id: schema.agentApprovals.id })
+      .from(schema.agentApprovals)
+      .where(
+        and(eq(schema.agentApprovals.runId, run.id), eq(schema.agentApprovals.status, "pending")),
+      )
+      .limit(1);
+    if (pending.length > 0) return prev;
+    const events = (await runRow(run.id)).events;
+    const to = userEventIndex(events, b.userOrdinal);
+    try {
+      const { model } = await deps.llm.getModel("summary", { runId: run.id });
+      const r = await generateText({
+        model,
+        instructions: SUMMARY_SYSTEM,
+        prompt: summaryPrompt(
+          prev?.summary ?? null,
+          summaryInput(events, prev?.eventIndex ?? 0, to),
+        ),
+        maxOutputTokens: 2048,
+        maxRetries: 1,
+      });
+      const next: Compaction = {
+        upTo: b.upTo,
+        summary: r.text.trim().slice(0, 6000),
+        tainted: tainted || prev?.tainted === true,
+        eventIndex: to,
+        at: now(),
+      };
+      if (next.summary === "") return prev;
+      await db
+        .update(schema.agentRuns)
+        .set({ compaction: next })
+        .where(eq(schema.agentRuns.id, run.id));
+      await pushEvents(run.id, [
+        { type: "compacted", at: now(), count: b.userOrdinal, summary: next.summary },
+      ]);
+      return next;
+    } catch (err) {
+      logger.warn({ runId: run.id, err: errorText(err) }, "agent compaction failed");
+      return prev;
+    }
   };
 
   const setStatus = async (
@@ -929,11 +1003,6 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       }
 
       const { model } = await deps.llm.getModel("agent", { runId });
-      const instructions = buildInstructions({
-        skills,
-        tools: entries.map((e) => e.name),
-        profile: s.agentProfile,
-      });
       if (lastIsUser) {
         // 시각/메모리는 이 턴의 사용자 메시지에 붙여 저장한다. 시스템 프롬프트와 이전 기록이 그대로라
         // 다음 스텝/턴에서 provider 프롬프트 캐시가 맞는다
@@ -944,6 +1013,15 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         });
         messages = withTurnContext(messages, context);
       }
+      // 대화 압축 (ADR 065): 모델에 보내는 보기만 바꾸고 저장하는 messages는 원문 그대로다
+      const compaction = await maybeCompact(run, messages, s, state.tainted);
+      const instructions = buildInstructions({
+        skills,
+        tools: entries.map((e) => e.name),
+        profile: s.agentProfile,
+        ...(compaction === null ? {} : { summary: summaryBlock(compaction) }),
+      });
+      const view = viewOf(messages, compaction);
       const tools = buildToolSet(run, entries, state);
       const remaining = Math.max(1, s.maxSteps - run.steps);
 
@@ -967,7 +1045,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       const result = streamText({
         model,
         instructions,
-        messages,
+        messages: view,
         tools,
         toolApproval: async ({ toolCall }) => {
           const e = byName.get(toolCall.toolName);

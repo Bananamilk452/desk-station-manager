@@ -70,6 +70,11 @@ export const manifest = defineModule({
           description:
             "추론(생각) 모델이 답하기 전에 얼마나 생각할지. 높을수록 느리고 비용이 늘어난다. provider-default는 모델 기본값",
         }),
+      compactAtTokens: z.number().int().min(0).max(1_000_000).default(60_000).meta({
+        title: "대화 요약 기준 (토큰)",
+        description:
+          "대화가 이 크기(추정)를 넘으면 앞부분을 요약해 보낸다. 원문 기록은 그대로 남는다. 0이면 요약하지 않는다",
+      }),
       skillsOff: z.array(z.string().max(64)).max(500).default([]),
       skillsOn: z.array(z.string().max(64)).max(500).default([]),
       memoryEnabled: z.boolean().default(true).meta({ title: "장기 메모리" }),

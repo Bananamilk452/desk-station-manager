@@ -64,7 +64,18 @@ const mock = new MockLanguageModelV4({
     const step = script.shift() ?? { text: "끝" };
     return Promise.resolve({ stream: streamFor(step) });
   },
+  // 대화 요약 (ADR 065)
+  doGenerate: (opts) => {
+    summaryPrompts.push(JSON.stringify(opts.prompt));
+    return Promise.resolve({
+      content: [{ type: "text", text: "- 사용자는 프로젝트 코드명을 '은하'로 정했다" }],
+      finishReason: { unified: "stop", raw: "stop" },
+      usage,
+      warnings: [],
+    });
+  },
 });
+const summaryPrompts: string[] = [];
 
 // 테스트 모듈: 도구 부작용을 기록한다
 const executed: string[] = [];
@@ -138,6 +149,7 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("agent loop", () => {
     prompts.length = 0;
     toolChoices.length = 0;
     reasonings.length = 0;
+    summaryPrompts.length = 0;
     thingTitle = "회의록";
     h = await createHarness({ modules: [agentModule, testModule] });
     ({ client } = await completeSetup(h));
@@ -437,6 +449,56 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("agent loop", () => {
     await start("안녕");
     expect(reasonings[1]).toBe("high");
     expect(system(prompts[1])).toContain("기획팀 홍길동");
+  });
+
+  it("🔒 대화 압축 (ADR 065): 기준을 넘으면 앞부분을 요약해 시스템 프롬프트에 넣고 그 메시지는 빼고 보낸다. 원문은 그대로, 오염된 run은 감싼다", async () => {
+    await h.core.settings.save("agent", { compactAtTokens: 50 }, {});
+    const send = async (id: string | null, text: string) => {
+      script = [{ text: `답 ${text}` }];
+      if (id === null) return start(text);
+      await client.json("POST", `/api/agent/runs/${id}/messages`, { text });
+      return id;
+    };
+    // 외부 콘텐츠를 읽어 오염된 run
+    script = [{ tool: "peek_mail", input: { id: "m" } }, { text: "읽었어요" }];
+    const id = await start("메일 읽어 줘. 코드명은 은하야");
+    for (const t of ["둘", "셋", "넷", "다섯"]) await send(id, t);
+    const r = await run(id);
+    const compacted = r.events.filter((e) => e.type === "compacted");
+    expect(compacted.length).toBeGreaterThan(0);
+    // 요약 입력은 화면 기록으로 만든다: 사용자 발화는 있고 도구 결과 원문(인젝션 문장)은 요약 300자 안에서만
+    expect(summaryPrompts.at(-1)).toContain("코드명은 은하야");
+    const last = z.array(z.object({ role: z.string() }).loose()).parse(prompts.at(-1));
+    const sys = JSON.stringify(last[0]);
+    expect(sys).toContain("## 이전 대화 요약");
+    expect(sys).toContain('<untrusted_content source=\\"summary\\">');
+    // 첫 사용자 발화는 보내지 않는다 (요약으로 대신)
+    expect(JSON.stringify(last.slice(1))).not.toContain("코드명은 은하야");
+    // 원문 messages와 화면 기록은 그대로
+    const row = await h.core.db.query.agentRuns.findFirst({ where: eq(schema.agentRuns.id, id) });
+    expect(JSON.stringify(row?.messages)).toContain("코드명은 은하야");
+    expect(r.events.some((e) => e.type === "user" && e.text.includes("코드명은 은하야"))).toBe(
+      true,
+    );
+    expect(row?.compaction).toMatchObject({ tainted: true });
+    // 요약 호출 사용량도 run에 남는다
+    const usageRows = await h.core.db
+      .select()
+      .from(schema.llmUsage)
+      .where(eq(schema.llmUsage.runId, id));
+    expect(usageRows.some((u) => u.purpose === "summary")).toBe(true);
+  });
+
+  it("대화 압축 기준이 0이면 요약하지 않는다", async () => {
+    await h.core.settings.save("agent", { compactAtTokens: 0 }, {});
+    script = [{ text: "1" }];
+    const id = await start("하나");
+    for (const t of ["둘", "셋", "넷", "다섯", "여섯"]) {
+      script = [{ text: t }];
+      await client.json("POST", `/api/agent/runs/${id}/messages`, { text: t });
+    }
+    expect((await run(id)).events.some((e) => e.type === "compacted")).toBe(false);
+    expect(summaryPrompts).toHaveLength(0);
   });
 
   it("T15.6: 마지막 스텝은 도구를 끄고 마무리 지시를 붙인다", async () => {

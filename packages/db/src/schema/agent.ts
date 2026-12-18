@@ -43,6 +43,8 @@ export const agentRuns = pgTable(
     autoAllow: jsonb("auto_allow").$type<string[]>().notNull().default([]),
     /** 이 시각까지 모든 승인 요청을 자동 승인한다 (사용자가 켠 10분 자동 승인, ADR 063) */
     autoApproveUntil: timestamp("auto_approve_until", { withTimezone: true }),
+    /** 대화 압축 상태 (ADR 065): `{ upTo, summary, tainted, eventIndex, at }`. 없으면 압축 안 함 */
+    compaction: jsonb("compaction").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -68,6 +68,13 @@ export const agentEventSchema = z.discriminatedUnion("type", [
   /** 10분 자동 승인을 켜거나(until) 껐다(null) (ADR 063) */
   z.object({ type: z.literal("auto-approve"), at: z.string(), until: z.string().nullable() }),
   z.object({ type: z.literal("memory"), at: z.string(), count: z.number(), tainted: z.boolean() }),
+  /** 대화 앞부분을 요약했다 (ADR 065). count: 요약한 사용자 발화 수 */
+  z.object({
+    type: z.literal("compacted"),
+    at: z.string(),
+    count: z.number(),
+    summary: z.string(),
+  }),
   z.object({ type: z.literal("error"), at: z.string(), message: z.string() }),
   z.object({
     type: z.literal("status"),

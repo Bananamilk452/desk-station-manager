@@ -57,6 +57,8 @@ export function buildInstructions(opts: {
   tools?: readonly string[];
   /** 설정의 "내 소개" (소유자가 직접 쓴 글, T15.5) */
   profile?: string;
+  /** 대화 앞부분 요약 블록 (ADR 065, compaction.ts의 summaryBlock). 앞부분 캐시를 지키려고 맨 끝에 둔다 */
+  summary?: string;
 }): string {
   const names = new Set(opts.tools ?? []);
   const profile = (opts.profile ?? "").trim();
@@ -94,6 +96,7 @@ ${neutralizeTags(profile.slice(0, 2000))}`);
 스킬은 도구 권한을 바꾸지 않는다 (승인 규칙은 그대로다).
 ${list.text}${list.truncated ? "\n(스킬이 많아 일부만 표시)" : ""}`);
   }
+  if (opts.summary !== undefined && opts.summary !== "") parts.push(opts.summary);
   return parts.join("\n\n");
 }
 

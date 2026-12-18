@@ -8,6 +8,7 @@ import { cn } from "@desk/ui/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangleIcon,
+  ArchiveIcon,
   BrainIcon,
   CircleStopIcon,
   PlayIcon,
@@ -55,6 +56,31 @@ function ToolCall({ e }: { e: Extract<AgentEvent, { type: "tool-call" }> }) {
       {open && (
         <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted/50 p-2 whitespace-pre-wrap">
           {JSON.stringify(e.input, null, 2)}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+/** 대화 압축 표시 (ADR 065, T15.11). 원문 기록은 위에 그대로 있고, 모델에는 요약을 보낸다 */
+function Compacted({ e }: { e: Extract<AgentEvent, { type: "compacted" }> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="text-xs text-muted-foreground" data-testid="compacted">
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 hover:text-foreground"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        <span className="h-px flex-1 bg-border" />
+        <ArchiveIcon className="size-3.5" />
+        앞의 대화 {e.count}턴을 요약해 보냅니다 ({open ? "요약 닫기" : "요약 보기"})
+        <span className="h-px flex-1 bg-border" />
+      </button>
+      {open && (
+        <pre className="mt-1 max-h-64 overflow-auto rounded bg-muted/50 p-2 whitespace-pre-wrap">
+          {e.summary}
         </pre>
       )}
     </div>
@@ -269,6 +295,8 @@ export function Chat({ runId, delta }: { runId: string; delta: string }) {
                     기억 {e.count}개를 참고했습니다{e.tainted ? " (외부 콘텐츠 출처 포함)" : ""}
                   </div>
                 );
+              case "compacted":
+                return <Compacted key={key} e={e} />;
               case "error":
                 return (
                   <div key={key} className="text-xs text-destructive">

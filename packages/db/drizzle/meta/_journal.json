@@ -99,6 +99,13 @@
       "when": 1797602313452,
       "tag": "0013_agent_feedback",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797602635856,
+      "tag": "0014_agent_compaction",
+      "breakpoints": true
     }
   ]
 }
