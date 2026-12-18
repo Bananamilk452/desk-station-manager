@@ -30,6 +30,8 @@ export interface FixtureMail {
   date: string;
   text: string;
   unread?: boolean;
+  /** 기본 받은편지함 */
+  folder?: "inbox" | "sent" | "archive";
 }
 
 export interface FixtureEvent {
@@ -105,8 +107,20 @@ const includes = (hay: string, q: string) => hay.toLowerCase().includes(q.toLowe
 
 // ── mail (modules/mail/server/index.ts, agent-tools.ts) ──
 
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 const readMailInput = z.object({
-  query: z.string().max(200).default(""),
+  query: z
+    .string()
+    .max(200)
+    .default("")
+    .describe("제목/보낸 사람/받는 사람/미리보기에 이 글자가 있는 메일"),
+  from: z.string().max(200).optional().describe("보낸 사람 이름이나 주소 일부"),
+  since: ymd.optional().describe("이 날짜부터 (YYYY-MM-DD, 소유자 시간대)"),
+  until: ymd.optional().describe("이 날짜까지 (포함)"),
+  folder: z
+    .enum(["inbox", "sent", "archive", "all"])
+    .default("inbox")
+    .describe("inbox 받은편지함, sent 보낸편지함, archive 보관함, all 휴지통/스팸 제외 전부"),
   limit: z.number().int().min(1).max(20).default(10),
   unread: z.boolean().default(false).describe("안 읽은 메일만"),
 });
@@ -146,13 +160,20 @@ function mailTools(store: FixtureStore): AgentToolDef[] {
   };
   const readMail: AgentToolDef<typeof readMailInput> = {
     name: "read_mail",
-    description: "받은편지함에서 메일을 찾아 제목/보낸 사람/미리보기를 돌려준다",
+    description:
+      "메일을 찾아 제목/보낸 사람/날짜/미리보기를 돌려준다. 기본은 받은편지함이고 폴더, 보낸 사람, 기간, 안 읽음으로 좁힌다",
     risk: "read",
     untrusted: true,
     input: readMailInput,
     execute: (input) => {
+      const since = input.since === undefined ? null : wallMs(input.since, false);
+      const until = input.until === undefined ? null : wallMs(input.until, true);
       const items = store.mails
+        .filter((m) => input.folder === "all" || (m.folder ?? "inbox") === input.folder)
         .filter((m) => !input.unread || m.unread === true)
+        .filter((m) => input.from === undefined || includes(fmt(m.from), input.from.trim()))
+        .filter((m) => since === null || Date.parse(m.date) >= since)
+        .filter((m) => until === null || Date.parse(m.date) < until)
         .filter(
           (m) =>
             input.query === "" ||

@@ -90,4 +90,36 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("mail list cursor (T9.2)", () =
     expect(await collect(folders)).toEqual(order(all));
     expect(await collect(folders, true)).toEqual(order(all.filter((r) => !r.seen)));
   });
+
+  it("보낸 사람과 기간으로 좁힌다 (T15.14)", async () => {
+    const [first] = all;
+    if (first === undefined) throw new Error("no rows");
+    await tdb.db.execute(
+      sql`update mail_messages set "from" = ${JSON.stringify([{ name: "김민준", address: "minjun@example.com" }])}::jsonb where id = ${first.id}`,
+    );
+    const byName = await store.list({ folderIds: folders, limit: 50, cursor: null, from: "민준" });
+    expect(byName.items.map((r) => r.id)).toEqual([first.id]);
+    const byAddr = await store.list({
+      folderIds: folders,
+      limit: 50,
+      cursor: null,
+      from: "MINJUN@",
+    });
+    expect(byAddr.items).toHaveLength(1);
+    // like 특수 문자는 글자 그대로
+    expect(
+      (await store.list({ folderIds: folders, limit: 50, cursor: null, from: "%" })).items,
+    ).toEqual([]);
+    const base = Date.parse("2026-12-01T00:00:00.000Z");
+    const ranged = await store.list({
+      folderIds: folders,
+      limit: 50,
+      cursor: null,
+      since: new Date(base + 5 * 60_000),
+      until: new Date(base + 7 * 60_000),
+    });
+    expect(ranged.items.map((r) => r.date.getTime() - base).toSorted((a, b) => a - b)).toEqual([
+      300_000, 360_000,
+    ]);
+  });
 });

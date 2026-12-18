@@ -76,6 +76,9 @@ const chunkHitSchema = z
     title: z.string(),
     text: z.string(),
     n: z.number(),
+    // T15.13에서 추가. 그 전에 색인한 청크에는 없다
+    updatedAt: z.string().optional(),
+    meta: z.record(z.string(), z.unknown()).optional(),
     _rankingScore: z.number().optional(),
   })
   .transform(({ _rankingScore, ...rest }) => ({ ...rest, ranking: _rankingScore ?? 0 }));
@@ -273,7 +276,9 @@ export class MeiliEngine implements SearchEngine {
                 title,
                 text,
                 n,
+                updatedAt: d.updatedAt,
                 updatedAtTs: Date.parse(d.updatedAt) || 0,
+                meta: d.meta,
               }))
             : [],
       };
@@ -434,6 +439,8 @@ export class MeiliEngine implements SearchEngine {
         text: h.data.text,
         n: h.data.n,
         score: h.data.ranking,
+        ...(h.data.updatedAt === undefined ? {} : { updatedAt: h.data.updatedAt }),
+        ...(h.data.meta === undefined ? {} : { meta: h.data.meta }),
       });
     }
     return out;

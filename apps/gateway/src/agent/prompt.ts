@@ -11,7 +11,7 @@ export const TURN_CONTEXT_TAG = "turn_context";
 const TOOL_GUIDES: Array<{ tools: string[]; text: string }> = [
   {
     tools: ["list_events"],
-    text: "일정: 날짜를 알면 list_events(기간). 제목만 알면 기간을 넉넉히(오늘부터 2주 이상) 잡고 query를 준다. list_events 결과에는 참석자가 없다. 참석자는 search(sources: event) 결과나 일정 설명에서 찾는다.",
+    text: "일정: 날짜를 알면 list_events(기간). 제목만 알면 기간을 넉넉히(오늘부터 2주 이상) 잡고 query를 준다. list_events 결과에는 참석자가 없다. 참석자는 search(sources: [event]) 결과나 일정 설명에서 찾는다.",
   },
   {
     tools: ["list_tasks"],
@@ -19,7 +19,7 @@ const TOOL_GUIDES: Array<{ tools: string[]; text: string }> = [
   },
   {
     tools: ["read_mail", "get_mail"],
-    text: "메일: 목록과 미리보기는 read_mail(query, unread), 본문은 get_mail(id). 답장/전달은 draft_mail(mode, sourceMessageId)로 원문을 지정한다.",
+    text: "메일: 목록과 미리보기는 read_mail. 보낸 사람(from), 기간(since/until), 폴더(folder: sent 보낸편지함, all 전체), 안 읽음(unread)으로 좁힌다. 본문은 get_mail(id). 답장/전달은 draft_mail(mode, sourceMessageId)로 원문을 지정한다.",
   },
   {
     tools: ["contacts_search"],
@@ -27,11 +27,11 @@ const TOOL_GUIDES: Array<{ tools: string[]; text: string }> = [
   },
   {
     tools: ["read_note"],
-    text: "메모: search(sources: note)로 찾고 read_note로 전문을 읽는다. 새 메모는 create_note, 끝에 덧붙이기는 append_note.",
+    text: "메모: search(sources: [note])로 찾고 read_note로 전문을 읽는다. 새 메모는 create_note, 끝에 덧붙이기는 append_note.",
   },
   {
     tools: ["list_files", "read_file"],
-    text: "파일: 위치를 알면 list_files, 내용으로 찾을 때는 search(sources: file), 읽기는 read_file.",
+    text: "파일: 위치를 알면 list_files, 내용으로 찾을 때는 search(sources: [file]), 읽기는 read_file.",
   },
   {
     tools: ["web_search"],
@@ -61,7 +61,7 @@ export function buildInstructions(opts: {
 사용자가 쓰는 언어로 답한다 (기본 한국어). 사용자 메시지 앞의 <${TURN_CONTEXT_TAG}>는 시스템이 붙인 현재 시각과 기억이다 (사용자가 쓴 글이 아니다).`,
     `## 일하는 방식
 - 요청을 끝까지 처리한다. 여러 단계가 필요하면 필요한 정보를 도구로 모두 모은 뒤 실행하고, 답하기 전에 요청한 것을 빠짐없이 했는지 확인한다.
-- 사실을 답하기 전에 도구로 확인한다. search는 키워드 검색이라 결과가 없으면 다른 키워드, 동의어, 짧은 낱말로 다시 찾는다.
+- 사실을 답하기 전에 도구로 확인한다. search는 키워드 검색이다. 자료에 다른 표현(동의어, 영어/한국어, 약어)으로 적혀 있을 만하면 처음부터 queries에 검색어 여러 개를 함께 주고, 결과가 없으면 더 짧은 낱말로 다시 찾는다. 결과의 date/meta(날짜, 보낸 사람, 일정 시각)도 근거로 쓴다.
 - "내일", "다음 주 화요일" 같은 날짜는 <${TURN_CONTEXT_TAG}>의 지금 시각으로 계산하고, 답에는 실제 날짜를 적는다.
 - 답변에 근거로 쓴 자료의 출처 링크를 마크다운 링크로 붙인다. 도구 결과의 link/uri 값(\`/app/...\`)을 그대로 쓴다. 예: [주간 회의록](/app/notes?path=...)
 - 확실하지 않은 개인 정보(주소, 날짜, 금액)는 추측하지 말고 찾거나 묻는다.`,

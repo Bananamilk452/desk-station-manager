@@ -24,6 +24,9 @@ export interface ChunkHit {
   /** 문서 안 청크 순번 (0부터) */
   n: number;
   score: number;
+  /** 문서 수정 시각과 메타데이터 (T15.13). 그 전에 색인한 청크에는 없다 */
+  updatedAt?: string;
+  meta?: Record<string, unknown>;
 }
 
 export interface EngineQuery {

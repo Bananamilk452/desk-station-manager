@@ -11,6 +11,57 @@ import type { MailService } from "./service.ts";
 
 const MAX_BODY_TEXT = 100_000;
 
+/** 그 시간대에서 `YYYY-MM-DD` 0시의 시각 (T15.14). 형식이 틀리면 null */
+export function zonedDayStart(ymd: string, tz: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (m === null) return null;
+  const guess = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(guess)) return null;
+  // guess(UTC 0시)를 그 시간대 벽시계로 읽은 값과의 차이 = 시간대 오프셋
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(new Date(guess));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? "0");
+  const wall = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
+  return new Date(guess - (wall - guess));
+}
+
+/** 그 시간대에서 `YYYY-MM-DD` 다음 날 0시 (그날 끝, 미포함) */
+export function zonedDayEnd(ymd: string, tz: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (m === null) return null;
+  const next = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1));
+  return zonedDayStart(next.toISOString().slice(0, 10), tz);
+}
+
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+
+export const readMailInput = z.object({
+  query: z
+    .string()
+    .max(200)
+    .default("")
+    .describe("제목/보낸 사람/받는 사람/미리보기에 이 글자가 있는 메일"),
+  from: z.string().max(200).optional().describe("보낸 사람 이름이나 주소 일부"),
+  since: ymd.optional().describe("이 날짜부터 (YYYY-MM-DD, 소유자 시간대)"),
+  until: ymd.optional().describe("이 날짜까지 (포함)"),
+  folder: z
+    .enum(["inbox", "sent", "archive", "all"])
+    .default("inbox")
+    .describe("inbox 받은편지함, sent 보낸편지함, archive 보관함, all 휴지통/스팸 제외 전부"),
+  limit: z.number().int().min(1).max(20).default(10),
+  unread: z.boolean().default(false).describe("안 읽은 메일만"),
+});
+
+export const READ_MAIL_DESCRIPTION =
+  "메일을 찾아 제목/보낸 사람/날짜/미리보기를 돌려준다. 기본은 받은편지함이고 폴더, 보낸 사람, 기간, 안 읽음으로 좁힌다";
+
 const getMailInput = z.object({ id: z.uuid() });
 const sendMailInput = z.object({ draftId: z.uuid() });
 

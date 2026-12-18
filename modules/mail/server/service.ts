@@ -237,6 +237,11 @@ export class MailService {
     unread?: boolean | undefined;
     flagged?: boolean | undefined;
     q?: string | undefined;
+    /** 통합 보기의 폴더 종류 (T15.14). 기본 받은편지함, all은 휴지통/스팸/임시보관함 제외 전부 */
+    folderKind?: "inbox" | "sent" | "archive" | "all" | undefined;
+    from?: string | undefined;
+    since?: Date | undefined;
+    until?: Date | undefined;
   }): Promise<MessageList> {
     let folderIds: string[];
     if (q.folderId !== undefined) {
@@ -249,8 +254,13 @@ export class MailService {
       const ids = accounts
         .map((a) => a.id)
         .filter((id) => q.accountId === undefined || id === q.accountId);
+      const kind = q.folderKind ?? "inbox";
       folderIds = (await this.store.folders(ids))
-        .filter((f) => f.specialUse === "inbox")
+        .filter((f) =>
+          kind === "all"
+            ? !["trash", "junk", "drafts"].includes(f.specialUse ?? "")
+            : f.specialUse === kind,
+        )
         .map((f) => f.id);
     }
     const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor);
@@ -261,6 +271,9 @@ export class MailService {
       ...(q.unread === undefined ? {} : { unread: q.unread }),
       ...(q.flagged === undefined ? {} : { flagged: q.flagged }),
       ...(q.q === undefined ? {} : { q: q.q }),
+      ...(q.from === undefined ? {} : { from: q.from }),
+      ...(q.since === undefined ? {} : { since: q.since }),
+      ...(q.until === undefined ? {} : { until: q.until }),
     });
     return { items: res.items.map(toSummary), next: res.next };
   }

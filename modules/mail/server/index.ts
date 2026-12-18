@@ -1,7 +1,12 @@
 import { aiBlockedResult, defineServerModule, type ModuleContext } from "@desk/module-sdk/server";
-import { z } from "zod";
 import { manifest } from "../manifest.ts";
-import { mailAgentTools } from "./agent-tools.ts";
+import {
+  mailAgentTools,
+  READ_MAIL_DESCRIPTION,
+  readMailInput,
+  zonedDayEnd,
+  zonedDayStart,
+} from "./agent-tools.ts";
 import { mailAutomation } from "./automation.ts";
 import { errorText } from "./connect.ts";
 import { DraftService } from "./drafts.ts";
@@ -83,27 +88,25 @@ export const serverModule = defineServerModule({
     ...mailAgentTools(ctx, servicesOf(ctx)),
     {
       name: "read_mail",
-      description: "받은편지함에서 메일을 찾아 제목/보낸 사람/미리보기를 돌려준다",
+      description: READ_MAIL_DESCRIPTION,
       risk: "read",
       // 제목/보낸 사람/미리보기도 외부에서 온 글이다
       untrusted: true,
-      input: z.object({
-        query: z.string().max(200).default(""),
-        limit: z.number().int().min(1).max(20).default(10),
-        unread: z.boolean().default(false).describe("안 읽은 메일만"),
-      }),
+      input: readMailInput,
       execute: async (input: unknown) => {
-        const q = z
-          .object({
-            query: z.string().default(""),
-            limit: z.number().default(10),
-            unread: z.boolean().default(false),
-          })
-          .parse(input);
+        const q = readMailInput.parse(input);
+        const tz = await ctx.timezone();
+        const since = q.since === undefined ? null : zonedDayStart(q.since, tz);
+        const until = q.until === undefined ? null : zonedDayEnd(q.until, tz);
         const res = await servicesOf(ctx).svc.list({
           limit: q.limit,
+          folderKind: q.folder,
           ...(q.query === "" ? {} : { q: q.query }),
           ...(q.unread ? { unread: true } : {}),
+          ...(q.from === undefined ? {} : { from: q.from }),
+          ...(since === null ? {} : { since }),
+          // until은 그날 끝까지 (다음 날 0시 미만)
+          ...(until === null ? {} : { until }),
         });
         // 🔒 T10.18: AI 금지 폴더의 메일은 제목/미리보기 대신 표시만 남긴다
         return Promise.all(

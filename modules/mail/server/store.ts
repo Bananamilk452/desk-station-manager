@@ -28,6 +28,9 @@ export type NewMessage = typeof mailMessages.$inferInsert;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** ilike 부분 일치 패턴 (`\`, `%`, `_`는 글자 그대로) */
+const likePattern = (s: string) => `%${s.trim().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+
 export function isSpecialUse(v: string | null): v is SpecialUse {
   return v !== null && (SPECIAL_USES as readonly string[]).includes(v);
 }
@@ -280,6 +283,12 @@ export class MailStore {
     unread?: boolean;
     flagged?: boolean;
     q?: string;
+    /** 보낸 사람 이름/주소 일부 (T15.14) */
+    from?: string;
+    /** 이 시각 이후 (포함) */
+    since?: Date;
+    /** 이 시각 이전 (미포함) */
+    until?: Date;
   }): Promise<{ items: MessageRow[]; next: string | null }> {
     if (opts.folderIds.length === 0) return { items: [], next: null };
     const conds = [inArray(mailMessages.folderId, opts.folderIds)];
@@ -292,8 +301,14 @@ export class MailStore {
     }
     if (opts.unread === true) conds.push(eq(mailMessages.seen, false));
     if (opts.flagged === true) conds.push(eq(mailMessages.flagged, true));
+    if (opts.from !== undefined && opts.from.trim() !== "")
+      conds.push(sql`${mailMessages.from}::text ilike ${likePattern(opts.from)}`);
+    if (opts.since !== undefined)
+      conds.push(sql`${mailMessages.date} >= ${opts.since.toISOString()}::timestamptz`);
+    if (opts.until !== undefined)
+      conds.push(sql`${mailMessages.date} < ${opts.until.toISOString()}::timestamptz`);
     if (opts.q !== undefined && opts.q.trim() !== "") {
-      const like = `%${opts.q.trim().replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+      const like = likePattern(opts.q);
       const match = or(
         sql`${mailMessages.subject} ilike ${like}`,
         sql`${mailMessages.from}::text ilike ${like}`,
