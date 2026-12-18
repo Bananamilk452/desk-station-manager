@@ -63,7 +63,21 @@ export interface AgentSettings {
   memoryExcludeModules: string[];
   memoryRecallTokens: number;
   webSearchBackend: "off" | "searxng" | "exa";
+  agentProfile: string;
+  reasoning: AgentReasoning;
 }
+
+export const AGENT_REASONING = [
+  "provider-default",
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+export type AgentReasoning = (typeof AGENT_REASONING)[number];
 
 export const agentSettingsSchema = z.object({
   maxSteps: z.number().default(20),
@@ -78,6 +92,8 @@ export const agentSettingsSchema = z.object({
   memoryExcludeModules: z.array(z.string()).default([]),
   memoryRecallTokens: z.number().default(2000),
   webSearchBackend: z.enum(["off", "searxng", "exa"]).default("off"),
+  agentProfile: z.string().max(2000).default(""),
+  reasoning: z.enum(AGENT_REASONING).default("provider-default"),
 });
 
 /** run 시작 시 고정하는 스킬 목록 항목 */
@@ -189,6 +205,23 @@ export function withTurnContext(messages: ModelMessage[], context: string): Mode
     ...messages.slice(0, -1),
     { ...last, content: [{ type: "text", text: context }, ...parts] },
   ];
+}
+
+export const WRAP_UP_INSTRUCTIONS = `## 마지막 단계
+이번 요청에서 쓸 수 있는 단계나 토큰 예산이 거의 다 됐다. 도구를 더 부르지 말고 다음을 짧게 정리해 답한다.
+- 지금까지 한 일 (결과 링크 포함)
+- 아직 못 한 일
+- 이어서 하려면 사용자가 무엇을 하면 되는지 (예: "계속해 줘"라고 말하기)`;
+
+/** 이 스텝에서 도구를 끄고 마무리해야 하는가 (T15.6). 스텝이 하나뿐이면 도구를 쓸 수 있게 둔다 */
+export function wrapUpNeeded(o: {
+  stepNumber: number;
+  remaining: number;
+  tokens: number;
+  maxTokens: number;
+}): boolean {
+  if (o.remaining > 1 && o.stepNumber >= o.remaining - 1) return true;
+  return o.stepNumber > 0 && o.tokens >= o.maxTokens * 0.9;
 }
 
 function summarize(value: unknown, max = 300): string {
@@ -869,7 +902,11 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
       }
 
       const { model } = await deps.llm.getModel("agent", { runId });
-      const instructions = buildInstructions({ skills, tools: entries.map((e) => e.name) });
+      const instructions = buildInstructions({
+        skills,
+        tools: entries.map((e) => e.name),
+        profile: s.agentProfile,
+      });
       if (lastIsUser) {
         // 시각/메모리는 이 턴의 사용자 메시지에 붙여 저장한다. 시스템 프롬프트와 이전 기록이 그대로라
         // 다음 스텝/턴에서 provider 프롬프트 캐시가 맞는다
@@ -898,6 +935,7 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         flushTimer = null;
       };
       let streamError: string | null = null;
+      let wrappingUp = false;
 
       const result = streamText({
         model,
@@ -931,6 +969,23 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
           return "user-approval";
         },
         stopWhen: isStepCount(remaining),
+        // T15.6: 스텝 한도의 마지막 스텝이나 토큰 예산 90%에 닿으면 도구를 끄고 한 일/남은 일을 정리하게 한다.
+        // 도구 정의는 그대로 두어(toolChoice만 none) 프롬프트 캐시와 도구 호출 기록이 유지된다
+        prepareStep: ({ stepNumber }) => {
+          if (
+            !wrapUpNeeded({
+              stepNumber,
+              remaining,
+              tokens: state.tokens,
+              maxTokens: s.maxTokensPerRun,
+            })
+          )
+            return {};
+          wrappingUp = true;
+          return { toolChoice: "none", instructions: `${instructions}\n\n${WRAP_UP_INSTRUCTIONS}` };
+        },
+        // T15.7: provider-default면 넘기지 않는다 (모델 기본값)
+        ...(s.reasoning === "provider-default" ? {} : { reasoning: s.reasoning }),
         abortSignal: ac.signal,
         maxRetries: 1,
       });
@@ -961,7 +1016,10 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
               outputTokens: sql`${schema.agentRuns.outputTokens} + ${part.usage.outputTokens ?? 0}`,
             })
             .where(eq(schema.agentRuns.id, runId));
-          if (state.tokens > s.maxTokensPerRun) ac.abort(new Error("토큰 예산을 넘었습니다"));
+          // 마무리 스텝은 도구 없이 끝나 루프도 여기서 끝나므로 중단하지 않는다 (답을 살린다).
+          // toolChoice none인데 도구를 부르면 AI SDK가 ToolChoiceViolationError로 막는다
+          if (state.tokens > s.maxTokensPerRun && !wrappingUp)
+            ac.abort(new Error("토큰 예산을 넘었습니다"));
         } else if (part.type === "error") {
           streamError = errorText(part.error);
         }

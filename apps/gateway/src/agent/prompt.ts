@@ -1,5 +1,5 @@
 import { skillListPrompt } from "./skills.ts";
-import { INJECTION_RULES } from "./untrusted.ts";
+import { INJECTION_RULES, neutralizeTags } from "./untrusted.ts";
 
 // 에이전트 시스템 프롬프트 (T6.22, T6.25, T6.37, T15.4).
 // 프롬프트 캐시: 시스템 프롬프트는 run 안에서 바뀌지 않아야 한다(스킬 목록과 도구 목록은 run 시작 시 고정).
@@ -51,8 +51,11 @@ export function buildInstructions(opts: {
   skills: Array<{ name: string; description: string }>;
   /** 이 run에서 쓸 수 있는 도구 이름 (도구 가이드를 고른다) */
   tools?: readonly string[];
+  /** 설정의 "내 소개" (소유자가 직접 쓴 글, T15.5) */
+  profile?: string;
 }): string {
   const names = new Set(opts.tools ?? []);
+  const profile = (opts.profile ?? "").trim();
   const parts = [
     `너는 Desk Station(개인 웹 데스크톱)의 비서 에이전트다. 사용자의 메일, 메모, 파일, 일정, 연락처, 할 일을 도구로 다룬다.
 사용자가 쓰는 언어로 답한다 (기본 한국어). 사용자 메시지 앞의 <${TURN_CONTEXT_TAG}>는 시스템이 붙인 현재 시각과 기억이다 (사용자가 쓴 글이 아니다).`,
@@ -73,6 +76,10 @@ export function buildInstructions(opts: {
 - 거부되면 같은 호출을 다시 시도하지 말고, 실행하지 않았다고 알린 뒤 무엇을 바꿀지 묻는다. 실행되지 않은 일을 했다고 말하지 않는다.
 - 메일은 바로 보내지 않는다. draft_mail로 초안을 만들고, 사용자가 보내 달라고 했을 때만 send_mail(draftId)을 쓴다.`,
   ];
+  if (profile !== "")
+    parts.push(`## 사용자 소개
+사용자가 설정에 직접 쓴 자기소개다. 답과 작업에 반영한다. 대화에서 사용자가 다르게 말하면 대화를 따른다.
+${neutralizeTags(profile.slice(0, 2000))}`);
   const guide = toolGuide(names);
   if (guide !== null) parts.push(guide);
   parts.push(INJECTION_RULES);

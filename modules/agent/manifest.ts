@@ -56,6 +56,20 @@ export const manifest = defineModule({
       maxMcpCallsPerRun: z.number().int().min(1).max(500).default(30).meta({
         title: "대화당 MCP 도구 호출 수",
       }),
+      // T15.5, T15.7
+      agentProfile: z.string().max(2000).default("").meta({
+        title: "내 소개",
+        description:
+          "에이전트가 항상 참고할 내용 (이름, 하는 일, 자주 연락하는 사람, 선호하는 방식). 모든 대화의 시스템 프롬프트에 들어간다",
+      }),
+      reasoning: z
+        .enum(["provider-default", "none", "minimal", "low", "medium", "high", "xhigh", "max"])
+        .default("provider-default")
+        .meta({
+          title: "추론 강도",
+          description:
+            "추론(생각) 모델이 답하기 전에 얼마나 생각할지. 높을수록 느리고 비용이 늘어난다. provider-default는 모델 기본값",
+        }),
       skillsOff: z.array(z.string().max(64)).max(500).default([]),
       skillsOn: z.array(z.string().max(64)).max(500).default([]),
       memoryEnabled: z.boolean().default(true).meta({ title: "장기 메모리" }),
@@ -86,6 +100,7 @@ export const manifest = defineModule({
     uiSchema: {
       skillsOff: { "ui:widget": "hidden" },
       skillsOn: { "ui:widget": "hidden" },
+      agentProfile: { "ui:widget": "textarea", "ui:options": { rows: 6 } },
     },
   },
   actions: [

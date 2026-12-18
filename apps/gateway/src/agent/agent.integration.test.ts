@@ -25,9 +25,14 @@ const usage = {
   outputTokens: { total: 20, text: 20, reasoning: 0 },
 };
 
+/** 프롬프트의 첫 메시지(시스템) */
+const system = (p: unknown) => JSON.stringify(z.array(z.unknown()).parse(p)[0]);
+
 let script: Step[] = [];
 let calls = 0;
 const prompts: unknown[] = [];
+const toolChoices: unknown[] = [];
+const reasonings: unknown[] = [];
 
 function streamFor(step: Step): ReadableStream<LanguageModelV4StreamPart> {
   if ("text" in step)
@@ -54,6 +59,8 @@ function streamFor(step: Step): ReadableStream<LanguageModelV4StreamPart> {
 const mock = new MockLanguageModelV4({
   doStream: (opts) => {
     prompts.push(opts.prompt);
+    toolChoices.push(opts.toolChoice);
+    reasonings.push(opts.reasoning);
     const step = script.shift() ?? { text: "끝" };
     return Promise.resolve({ stream: streamFor(step) });
   },
@@ -129,6 +136,8 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("agent loop", () => {
     script = [];
     executed.length = 0;
     prompts.length = 0;
+    toolChoices.length = 0;
+    reasonings.length = 0;
     thingTitle = "회의록";
     h = await createHarness({ modules: [agentModule, testModule] });
     ({ client } = await completeSetup(h));
@@ -417,6 +426,63 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("agent loop", () => {
     expect(executed.length).toBeLessThanOrEqual(2);
     expect(r.steps).toBe(2);
     expect(["completed", "failed"]).toContain(r.status);
+  });
+
+  it("T15.5/T15.7: 내 소개는 시스템 프롬프트에, 추론 강도는 모델 호출에 들어간다", async () => {
+    script = [{ text: "네" }];
+    await start("안녕");
+    expect(reasonings[0]).toBeUndefined();
+    await h.core.settings.save("agent", { agentProfile: "기획팀 홍길동", reasoning: "high" }, {});
+    script = [{ text: "네" }];
+    await start("안녕");
+    expect(reasonings[1]).toBe("high");
+    expect(system(prompts[1])).toContain("기획팀 홍길동");
+  });
+
+  it("T15.6: 마지막 스텝은 도구를 끄고 마무리 지시를 붙인다", async () => {
+    await h.core.settings.save("agent", { maxSteps: 2 }, {});
+    script = [
+      { tool: "peek_mail", input: { id: "x" } },
+      { text: "한 일: 1통 읽음. 남은 일: 나머지" },
+    ];
+    const id = await start("메일 전부 읽어");
+    const r = await run(id);
+    expect(r.status).toBe("completed");
+    expect(r.events.some((e) => e.type === "assistant" && e.text.includes("남은 일"))).toBe(true);
+    // 첫 스텝은 기본(auto), 마지막 스텝은 none
+    expect(toolChoices[0]).toEqual({ type: "auto" });
+    expect(toolChoices[1]).toEqual({ type: "none" });
+    expect(system(prompts[0])).not.toContain("## 마지막 단계");
+    expect(system(prompts[1])).toContain("## 마지막 단계");
+  });
+
+  it("T15.6: 토큰 예산 90%를 넘으면 다음 스텝에서 마무리한다", async () => {
+    // 가짜 모델은 스텝당 120 토큰(입력 100 + 출력 20)을 쓴다
+    await h.core.settings.save("agent", { maxSteps: 10, maxTokensPerRun: 1000 }, {});
+    script = [
+      ...Array.from({ length: 8 }, () => ({ tool: "peek_mail", input: { id: "x" } })),
+      { text: "한 일과 남은 일" },
+    ];
+    const id = await start("반복");
+    const r = await run(id);
+    // 120 × 8 = 960 ≥ 900 → 9번째 스텝(인덱스 8)에서 none
+    const noneAt = toolChoices.findIndex(
+      (c) => JSON.stringify(c) === JSON.stringify({ type: "none" }),
+    );
+    expect(noneAt).toBe(8);
+    // 마무리 스텝 뒤에 예산을 넘어도 실패로 만들지 않는다
+    expect(r.status).toBe("completed");
+    expect(r.events.filter((e) => e.type === "tool-result")).toHaveLength(8);
+  });
+
+  it("T15.6: 마무리 스텝에서 모델이 도구를 부르면 실행하지 않고 실패로 끝난다", async () => {
+    await h.core.settings.save("agent", { maxSteps: 20, maxTokensPerRun: 1000 }, {});
+    script = Array.from({ length: 20 }, () => ({ tool: "peek_mail", input: { id: "x" } }));
+    const id = await start("반복");
+    const r = await run(id);
+    expect(r.status).toBe("failed");
+    // 마무리(9번째) 스텝의 도구 호출은 AI SDK가 막는다
+    expect(executed).toHaveLength(8);
   });
 
   it("멈춘 대화는 대기 중인 승인을 만료시키고, 이어서 말하면 다시 실행한다", async () => {
