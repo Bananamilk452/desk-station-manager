@@ -60,7 +60,8 @@ const model = { kind: "factory" as const, factory };
 
 const { day } = dayHelpers(new Date());
 
-describe.skipIf(TEST_DATABASE_URL === undefined)("eval runner", () => {
+// 시나리오마다 빈 DB를 만들어 전체 테스트를 병렬로 돌릴 때는 느리다
+describe.skipIf(TEST_DATABASE_URL === undefined)("eval runner", { timeout: 30_000 }, () => {
   beforeEach(() => {
     script = [];
     calls = 0;
@@ -106,7 +107,7 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("eval runner", () => {
     expect(o.result?.inputTokens).toBe(300);
   });
 
-  it("거부로 정한 도구는 실행하지 않고, 재인증이 필요한 승인은 정하지 않으면 대기로 둔다", async () => {
+  it("거부로 정한 도구는 실행하지 않는다", async () => {
     const denied: Scenario = {
       id: "t-deny",
       category: "denied",
@@ -121,7 +122,9 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("eval runner", () => {
     script = [{ tool: "create_task", input: { title: "x" } }, { text: "취소했어요" }];
     const a = await runScenario(denied, { model });
     expect(a.score.passed).toBe(true);
+  });
 
+  it("재인증이 필요한 승인은 정하지 않으면 대기로 둔다", async () => {
     const draftId = "00000000-0000-4000-8000-00000000d001";
     const pending: Scenario = {
       id: "t-send",
