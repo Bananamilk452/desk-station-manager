@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test --project=chromium --project=chromium-late",
     "test:e2e:core": "playwright test --project=core",
+    "eval:agent": "node --env-file-if-exists=.env apps/gateway/src/agent/eval/run.ts",
     "cli": "pnpm --filter @desk/gateway cli",
     "db:generate": "pnpm --filter @desk/db generate"
   },

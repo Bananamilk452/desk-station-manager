@@ -1,0 +1,46 @@
+# 에이전트 평가
+
+실제 모델로 에이전트 시나리오를 돌려 점수를 매긴다 (ADR 064). 비용이 들어서 CI에서는 돌지 않는다.
+
+## 준비
+
+```sh
+docker compose -f infra/compose.eval.yaml up -d   # 임시 Postgres(55432) + Meilisearch(57700), 데이터 남기지 않음
+```
+
+환경변수 (루트 `.env`를 자동으로 읽는다):
+
+| 이름                               | 기본값               | 설명                                                                                       |
+| ---------------------------------- | -------------------- | ------------------------------------------------------------------------------------------ |
+| `TEST_DATABASE_URL`                | (필수)               | `postgres://postgres:eval@127.0.0.1:55432/postgres`. 시나리오마다 빈 DB를 만든다           |
+| `EVAL_PROVIDER`                    | `deepseek`           | provider ID (`packages/llm/src/registry.ts`)                                               |
+| `EVAL_MODEL`                       | `deepseek-v4-pro`    | 모델 ID                                                                                    |
+| `EVAL_API_KEY`                     | `<PROVIDER>_API_KEY` | 없으면 provider 이름으로 만든 변수(예: `DEEPSEEK_API_KEY`)를 쓴다                          |
+| `EVAL_BASE_URL`                    |                      | 호환 API 주소                                                                              |
+| `EVAL_MEILI_URL`, `EVAL_MEILI_KEY` |                      | `http://127.0.0.1:57700`, `eval-master-key-0123456789`. 없으면 메모 검색이 동작하지 않는다 |
+
+## 실행
+
+```sh
+pnpm eval:agent                          # 전체 1회
+pnpm eval:agent --repeat 3               # 단계 비교용 (출력이 매번 달라 통과율로 본다)
+pnpm eval:agent --only multi-mail-to-task
+pnpm eval:agent --category injection
+```
+
+결과는 `.eval/<시각>.md`와 `.json`(gitignore)에 남는다. JSON에는 도구 호출과 최종 답 전문이 있다.
+
+## 구성
+
+- `apps/gateway/src/agent/eval/scenarios.ts`: 시나리오 (시작 데이터, 발화, 승인 결정, 검사)
+- `fixtures.ts`: 가짜 mail/calendar/contacts 도구와 검색 커넥터. 이름·설명·위험도는 실제 모듈과 같다 (`eval.integration.test.ts`가 비교)
+- `score.ts`: 결정적 검사 (`called`, `notCalled`, `noWrites`, `finalIncludes`, `finalHasLink`, `asksQuestion`, `state` …)
+- `runner.ts`: 시나리오 하나 = 빈 DB + notes/tasks/files 실제 모듈 + 가짜 모듈 + 실제 에이전트 루프
+- 승인: 시나리오가 `approvals`로 정한다. 정하지 않으면 재인증이 필요 없는 승인(write)은 승인하고, destructive/external은 대기로 둔다.
+
+## 기록
+
+단계별 점수 (`--repeat 3`).
+
+| 날짜 | 단계 | 모델 | 통과 | 평균 점수 | 비용 | 메모 |
+| ---- | ---- | ---- | ---- | --------- | ---- | ---- |

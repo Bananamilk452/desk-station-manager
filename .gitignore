@@ -9,6 +9,7 @@ coverage/
 infra/.env
 playwright-report/
 test-results/
+.eval/
 .data/
 *.log
 __pycache__/

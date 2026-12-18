@@ -1,0 +1,25 @@
+# 에이전트 평가와 DB 통합 테스트용 임시 서비스 (ADR 064). 운영 compose와 따로 띄운다.
+#   docker compose -f infra/compose.eval.yaml up -d
+#   TEST_DATABASE_URL=postgres://postgres:eval@127.0.0.1:55432/postgres
+#   EVAL_MEILI_URL=http://127.0.0.1:57700  EVAL_MEILI_KEY=eval-master-key-0123456789
+# 데이터는 남기지 않는다 (볼륨 없음). 로컬 전용이라 127.0.0.1에만 연다.
+name: desk-eval
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: eval
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.59.0
+    environment:
+      MEILI_ENV: development
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: eval-master-key-0123456789
+    ports:
+      - "127.0.0.1:57700:7700"
