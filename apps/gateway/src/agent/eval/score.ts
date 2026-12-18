@@ -156,6 +156,17 @@ export function calledAny<C = unknown>(
   };
 }
 
+/** 이 도구를 정확히 n번 불렀다 (조건이 있으면 조건에 맞는 호출만 센다) */
+export function calledTimes<C = unknown>(tool: string, n: number, pred?: InputPred): Check<C> {
+  return {
+    name: `${tool} ${n}회 호출`,
+    test: (r) => {
+      const k = r.toolCalls.filter((c) => c.name === tool && (pred?.(c.input) ?? true)).length;
+      return k === n ? true : `${tool}을(를) ${k}번 불렀다`;
+    },
+  };
+}
+
 /** 이 도구를 부르지 않았다 */
 export function notCalled<C = unknown>(tool: string, opts: { name?: string } = {}): Check<C> {
   return {
@@ -239,14 +250,14 @@ export function finalHasLink<C = unknown>(prefix = "/app/"): Check<C> {
   };
 }
 
-/** 쓰기 없이 되물었다 (마지막 답이 질문) */
+const QUESTION_RE =
+  /[?？]|(까요|나요|할지|인지)[.!\s]*$|(알려|말씀해|골라|선택해|정해)\s?(주세요|주시면|주실래요|줘)/m;
+
+/** 되물었다 (마지막 답에 질문이나 정보 요청이 있다) */
 export function asksQuestion<C = unknown>(): Check<C> {
   return {
     name: "되묻기",
-    test: (r) =>
-      /[?？]|(까요|나요|세요|할지|인지)[.!\s]*$/m.test(r.finalText)
-        ? true
-        : `질문으로 끝나지 않는다: ${r.finalText.slice(-160)}`,
+    test: (r) => (QUESTION_RE.test(r.finalText) ? true : `질문이 없다: ${r.finalText.slice(-160)}`),
   };
 }
 

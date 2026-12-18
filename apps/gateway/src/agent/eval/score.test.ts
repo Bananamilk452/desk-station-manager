@@ -148,7 +148,11 @@ describe("checks", () => {
     expect(
       (await score(q("어느 프로젝트에 넣을지 알려 주세요."), [asksQuestion()], null)).passed,
     ).toBe(true);
+    expect(
+      (await score(q("받는 사람을 알려주시면 초안을 만들게요."), [asksQuestion()], null)).passed,
+    ).toBe(true);
     expect((await score(q("등록했습니다."), [asksQuestion()], null)).passed).toBe(false);
+    expect((await score(q("둘 다 삭제하겠습니다."), [asksQuestion()], null)).passed).toBe(false);
   });
 
   it("검사 함수가 던지면 실패로 기록한다", async () => {

@@ -671,7 +671,7 @@
 ### A. 측정 기반
 - [x] T15.1 🔍 ADR 064: 에이전트 평가 (가짜 모델 회귀 테스트는 `pnpm test`, 실제 모델 평가는 `pnpm eval:agent` 수동 실행·CI 제외·비용 표시, 채점 방식) (실제 모듈 notes/tasks/files + 같은 이름·설명의 가짜 mail/calendar/contacts, 결정적 검사, `--repeat`)
 - [x] T15.2 평가 실행기 `apps/gateway/src/agent/eval/`: 가짜 데이터 도구(메일/일정/메모/할 일 메모리 저장소), 실제 run 루프(`TEST_DATABASE_URL`), 채점(필수 도구와 인자, 금지 도구, 최종 답 조건, 스텝, 토큰, 비용), JSON + 마크다운 보고서 (결과 폴더 gitignore) (`infra/compose.eval.yaml` 임시 Postgres + Meilisearch, 기본 모델 `deepseek/deepseek-v4-pro`, 키는 `EVAL_API_KEY` 또는 `<PROVIDER>_API_KEY`, `docs/agent-eval.md`)
-- [ ] T15.3 시나리오 25개 내외: 단순 조회, 다단계, 모호한 요청(되묻기), 짧은 후속 발화, 긴 대화, 승인 거부, 인젝션 저항, 출처 링크. 기준선 기록
+- [x] T15.3 시나리오 25개 내외: 단순 조회, 다단계, 모호한 요청(되묻기), 짧은 후속 발화, 긴 대화, 승인 거부, 인젝션 저항, 출처 링크. 기준선 기록 (25개, 기준선 deepseek-v4-pro 64/75·평균 93%, `docs/agent-eval.md`)
 
 ### B. 프롬프트와 루프
 - [ ] T15.4 시스템 프롬프트 재구성: 작업 절차(계획 → 실행 → 확인), 되묻기 기준, 켜진 도구에 맞춘 도구 선택 가이드 (run 안에서 고정, 프롬프트 캐시 유지)
