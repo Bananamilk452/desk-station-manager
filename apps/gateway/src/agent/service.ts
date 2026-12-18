@@ -251,11 +251,14 @@ export function recallQuery(messages: ModelMessage[]): string {
   return `${q}\n(앞 답변: ${plainText(prev).slice(0, 500)})`;
 }
 
-export const WRAP_UP_INSTRUCTIONS = `## 마지막 단계
-이번 요청에서 쓸 수 있는 단계나 토큰 예산이 거의 다 됐다. 도구를 더 부르지 말고 다음을 짧게 정리해 답한다.
+export const WRAP_UP_INSTRUCTIONS = `<${TURN_CONTEXT_TAG}>
+## 마지막 단계 (시스템 알림)
+이번 요청에서 쓸 수 있는 단계나 토큰 예산이 다 됐다. 도구는 더 쓸 수 없다. 도구 호출 형식의 글도 쓰지 말고, 사용자에게 보여 줄 답만 쓴다.
+다음을 짧게 정리해 답한다.
 - 지금까지 한 일 (결과 링크 포함)
 - 아직 못 한 일
-- 이어서 하려면 사용자가 무엇을 하면 되는지 (예: "계속해 줘"라고 말하기)`;
+- 이어서 하려면 사용자가 무엇을 하면 되는지 (예: "계속해 줘"라고 말하기)
+</${TURN_CONTEXT_TAG}>`;
 
 /** 이 스텝에서 도구를 끄고 마무리해야 하는가 (T15.6). 스텝이 하나뿐이면 도구를 쓸 수 있게 둔다 */
 export function wrapUpNeeded(o: {
@@ -1076,7 +1079,9 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
         stopWhen: isStepCount(remaining),
         // T15.6: 스텝 한도의 마지막 스텝이나 토큰 예산 90%에 닿으면 도구를 끄고 한 일/남은 일을 정리하게 한다.
         // 도구 정의는 그대로 두어(toolChoice만 none) 프롬프트 캐시와 도구 호출 기록이 유지된다
-        prepareStep: ({ stepNumber }) => {
+        // 마무리 지시는 시스템 프롬프트가 아니라 이 스텝의 마지막 사용자 메시지로 붙인다: 시스템 프롬프트 캐시가 유지되고,
+        // 시스템 지시만으로는 일부 모델(DeepSeek)이 도구 호출 마크업을 글로 흘렸다 (평가 hard-step-limit)
+        prepareStep: ({ stepNumber, messages: stepMessages }) => {
           if (
             !wrapUpNeeded({
               stepNumber,
@@ -1087,7 +1092,10 @@ export function createAgentService(deps: AgentServiceDeps): AgentService {
           )
             return {};
           wrappingUp = true;
-          return { toolChoice: "none", instructions: `${instructions}\n\n${WRAP_UP_INSTRUCTIONS}` };
+          return {
+            toolChoice: "none",
+            messages: [...stepMessages, { role: "user", content: WRAP_UP_INSTRUCTIONS }],
+          };
         },
         // T15.7: provider-default면 넘기지 않는다 (모델 기본값)
         ...(s.reasoning === "provider-default" ? {} : { reasoning: s.reasoning }),

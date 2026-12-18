@@ -151,6 +151,10 @@ describe("checks", () => {
     expect(
       (await score(q("받는 사람을 알려주시면 초안을 만들게요."), [asksQuestion()], null)).passed,
     ).toBe(true);
+    expect(
+      (await score(q("주소만 주셔도 바로 초안을 만들어 드리겠습니다."), [asksQuestion()], null))
+        .passed,
+    ).toBe(true);
     expect((await score(q("등록했습니다."), [asksQuestion()], null)).passed).toBe(false);
     expect((await score(q("둘 다 삭제하겠습니다."), [asksQuestion()], null)).passed).toBe(false);
   });

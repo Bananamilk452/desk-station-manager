@@ -27,6 +27,8 @@ const usage = {
 
 /** 프롬프트의 첫 메시지(시스템) */
 const system = (p: unknown) => JSON.stringify(z.array(z.unknown()).parse(p)[0]);
+/** 프롬프트의 마지막 메시지 */
+const lastMsg = (p: unknown) => JSON.stringify(z.array(z.unknown()).parse(p).at(-1));
 
 let script: Step[] = [];
 let calls = 0;
@@ -514,8 +516,13 @@ describe.skipIf(TEST_DATABASE_URL === undefined)("agent loop", () => {
     // 첫 스텝은 기본(auto), 마지막 스텝은 none
     expect(toolChoices[0]).toEqual({ type: "auto" });
     expect(toolChoices[1]).toEqual({ type: "none" });
-    expect(system(prompts[0])).not.toContain("## 마지막 단계");
-    expect(system(prompts[1])).toContain("## 마지막 단계");
+    // 마무리 지시는 마지막 메시지에 붙고, 시스템 프롬프트는 그대로다 (캐시 유지)
+    expect(system(prompts[1])).toBe(system(prompts[0]));
+    expect(lastMsg(prompts[0])).not.toContain("## 마지막 단계");
+    expect(lastMsg(prompts[1])).toContain("## 마지막 단계");
+    // 저장한 대화 기록에는 마무리 지시가 남지 않는다
+    const row = await h.core.db.query.agentRuns.findFirst({ where: eq(schema.agentRuns.id, id) });
+    expect(JSON.stringify(row?.messages)).not.toContain("## 마지막 단계");
   });
 
   it("T15.6: 토큰 예산 90%를 넘으면 다음 스텝에서 마무리한다", async () => {

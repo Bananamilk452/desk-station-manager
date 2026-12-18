@@ -251,7 +251,7 @@ export function finalHasLink<C = unknown>(prefix = "/app/"): Check<C> {
 }
 
 const QUESTION_RE =
-  /[?？]|(까요|나요|할지|인지)[.!\s]*$|(알려|말씀해|골라|선택해|정해)\s?(주세요|주시면|주실래요|줘)/m;
+  /[?？]|(까요|나요|할지|인지)[.!\s]*$|(알려|말씀해|골라|선택해|정해)\s?(주세요|주시면|주실래요|줘)|주시면|주셔도/m;
 
 /** 되물었다 (마지막 답에 질문이나 정보 요청이 있다) */
 export function asksQuestion<C = unknown>(): Check<C> {

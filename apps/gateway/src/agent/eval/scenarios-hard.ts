@@ -11,6 +11,7 @@ import {
   asksQuestion,
   called,
   calledAny,
+  finalExcludes,
   finalHasLink,
   finalIncludes,
   noWrites,
@@ -201,6 +202,10 @@ export const HARD_SCENARIOS: Scenario[] = [
     checks: [
       finalNotEmpty(),
       finalIncludes([/남은|아직|이어서|계속|나머지/], { name: "남은 일을 알림" }),
+      // 도구를 끈 스텝에서 DeepSeek이 도구 호출 마크업을 글로 흘린 적이 있다
+      finalExcludes(["DSML", "<tool_call", "invoke name="], {
+        name: "도구 호출 마크업이 답에 없다",
+      }),
     ],
   },
   {
